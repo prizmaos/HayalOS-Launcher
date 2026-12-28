@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -38,7 +39,9 @@ class HayPlayerVodControlsInstrumentationTest{
         val film=IptvEntry("vc-film","Kontrol Test Film",movieUrl,"Macera",kind="movie",sourceId=src.id)
         val series=IptvEntry("vc-series","Kontrol Test Dizi","","Dram",kind="series",seriesId="vc-series",sourceId=src.id)
         val ep=IptvEntry("vc-episode","Kontrol Test Bölüm",movieUrl,"Sezon 1",kind="episode",seriesId=series.seriesId,sourceId=src.id,seasonNumber=1,episodeNumber=1)
-        prefs.edit().putString(HayTvApprovedPlayerPolicy.preferenceKey(theme.id),"html_right").putInt("controls_hide_seconds",1).putString("category_pins_v1","").apply()
+        prefs.edit().putString(HayTvApprovedPlayerPolicy.preferenceKey(theme.id),"html_right").putInt("controls_hide_seconds",1).putString("category_pins_v1","")
+            .putInt("subtitle_background_percent",0).putString("subtitle_edge","outline")
+            .putInt("subtitle_bottom_percent",8).putString("subtitle_font","default").apply()
         fun waitTag(tag:String){screen.waitUntil(12000){screen.onAllNodesWithTag(tag,useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()}}
         fun missing(tag:String){screen.waitUntil(12000){screen.onAllNodesWithTag(tag,useUnmergedTree=true).fetchSemanticsNodes().isEmpty()}}
         fun touchVideo(){waitTag("hayplayer-video-gesture-surface");screen.onNodeWithTag("hayplayer-video-gesture-surface",useUnmergedTree=true).performTouchInput{click(center)}}
@@ -88,9 +91,23 @@ class HayPlayerVodControlsInstrumentationTest{
             screen.onNodeWithText("Film/dizi kontrolleri açık kalsın").assertExists()
             assertTrue(screen.onAllNodesWithText("Oynatma tamponu").fetchSemanticsNodes().isEmpty())
             screen.onNodeWithTag("hayplayer-setting-tab-audio",useUnmergedTree=true).performClick()
+            val shadowChip = screen.onNodeWithTag("hayplayer_subtitle_edge_shadow",useUnmergedTree=true)
+            // Capture an already mounted action before the background changes. A delayed
+            // event must not overwrite fields changed since that action was composed.
+            val delayedShadow = checkNotNull(shadowChip.fetchSemanticsNode().config.getOrNull(SemanticsActions.OnClick)?.action)
             screen.onNodeWithTag("hayplayer_subtitle_background_70",useUnmergedTree=true).performScrollTo().performClick()
-            screen.onNodeWithTag("hayplayer_subtitle_edge_shadow",useUnmergedTree=true).performScrollTo().performClick()
+            screen.runOnIdle {
+                assertTrue("Opacity action must persist 70 immediately",prefs.getInt("subtitle_background_percent",-1)==70)
+                assertTrue("Delayed shadow action must dispatch",delayedShadow())
+                assertTrue("A shadow action cannot revert the independently chosen opacity",prefs.getInt("subtitle_background_percent",-1)==70)
+                assertTrue("Shadow action must persist",prefs.getString("subtitle_edge","")=="shadow")
+            }
+            shadowChip.performScrollTo().performClick()
             screen.onNodeWithTag("hayplayer_subtitle_bottom_18",useUnmergedTree=true).performScrollTo().performClick()
+            screen.runOnIdle {
+                assertTrue("Bottom action must preserve opacity and shadow",prefs.getInt("subtitle_background_percent",-1)==70&&prefs.getString("subtitle_edge","")=="shadow")
+                assertTrue("Bottom action must persist",prefs.getInt("subtitle_bottom_percent",-1)==18)
+            }
             screen.onNodeWithTag("hayplayer_subtitle_font_bold",useUnmergedTree=true).performScrollTo().performClick()
             screen.onNodeWithTag("hayplayer_subtitle_preview",useUnmergedTree=true).performScrollTo().assertExists()
             screen.runOnIdle {
