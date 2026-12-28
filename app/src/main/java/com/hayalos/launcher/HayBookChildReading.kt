@@ -49,6 +49,8 @@ internal object HayBookChildMode {
     var preview by remember{mutableStateOf<ChildStory?>(null)}
     var status by remember{mutableStateOf("")}
     var filter by remember{mutableStateOf("Tümü")}
+    var clubPlan by remember(owner){mutableStateOf(HayBookFamilyClubStore.read(ctx))}
+    var clubNotice by remember(owner){mutableStateOf("")}
     LaunchedEffect(owner){
         if(owner)rows=withContext(Dispatchers.IO){runCatching{storyCatalog(ctx)}.getOrDefault(emptyList())}
         else{preview=null;onDismiss()}
@@ -77,6 +79,35 @@ internal object HayBookChildMode {
             val allowed=rows.filter{HayBookChildPolicy.eligible(HayBookChildMode.story(it),config.maxAge)}
             val visible=allowed.filter{filter=="Tümü"||HayBookChildPolicy.approved(HayBookChildMode.story(it),config.maxAge,config.approved)}
             Text("${allowed.count{HayBookChildPolicy.approved(HayBookChildMode.story(it),config.maxAge,config.approved)}} onaylı yerel metin • ${allowed.size} yaş aralığına uygun",fontSize=12.sp)
+            Text("Aile kitap kulübü",fontWeight=FontWeight.Bold)
+            Text("Bu cihazda yalnız ayrı onay verdiğin hikâyeler planlanabilir. Çocuk son sayfada bitirdiğini işaretler; okuduğu otomatik varsayılmaz.",fontSize=11.sp)
+            val approvedStories=allowed.filter{HayBookChildPolicy.approved(HayBookChildMode.story(it),config.maxAge,config.approved)}
+            val approvedKeys=approvedStories.map{HayBookChildPolicy.fingerprint(HayBookChildMode.story(it))}.toSet()
+            clubPlan?.let{plan->
+                Text("${HayBookFamilyClubPolicy.progress(plan,approvedKeys)}/${plan.goal} hedef • ${plan.stories.size}/${HayBookFamilyClubPolicy.MAX_STORIES} plan",fontSize=12.sp)
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    HayBookFamilyClubPolicy.goals.sorted().forEach{goal->
+                        GlassButton("$goal",Icons.Rounded.MenuBook,Modifier.weight(1f),selected=goal==plan.goal){
+                            clubNotice=if(HayBookFamilyClubStore.goal(ctx,plan,goal))"Hedef güncellendi."else"Plan değişti."
+                            clubPlan=HayBookFamilyClubStore.read(ctx)
+                        }
+                    }
+                }
+                approvedStories.forEach{story->
+                    val key=HayBookChildPolicy.fingerprint(HayBookChildMode.story(story))
+                    GlassButton(story.title+if(key in plan.stories)" • Planda"else" • Ekle",Icons.Rounded.MenuBook,Modifier.fillMaxWidth(),selected=key in plan.stories){
+                        clubNotice=if(HayBookFamilyClubStore.toggle(ctx,plan,story))"Plan güncellendi."else"Plan veya onay değişti."
+                        clubPlan=HayBookFamilyClubStore.read(ctx)
+                    }
+                }
+                (plan.stories-approvedKeys).sorted().forEachIndexed{index,key->
+                    GlassButton("Artık onaylı olmayan plan kaydını kaldır ${index+1}",Icons.Rounded.Delete,Modifier.fillMaxWidth()){
+                        clubNotice=if(HayBookFamilyClubStore.remove(ctx,plan,key))"Plan kaydı kaldırıldı; kitap ve onay değişmedi."else"Plan değişti."
+                        clubPlan=HayBookFamilyClubStore.read(ctx)
+                    }
+                }
+            }?:Text("Plan okunamadı; mevcut kayıt değiştirilmez.",fontSize=11.sp)
+            if(clubNotice.isNotBlank())Text(clubNotice,fontSize=11.sp)
             visible.forEach{s->
                 val approved=HayBookChildPolicy.approved(HayBookChildMode.story(s),config.maxAge,config.approved)
                 GlassButton(s.title+" • "+s.age+if(approved)" • Onaylı"else" • Önizle",Icons.Rounded.MenuBook,Modifier.fillMaxWidth(),selected=approved){preview=s}
@@ -107,6 +138,8 @@ internal object HayBookChildMode {
     var source by remember{mutableStateOf<List<ChildStory>>(emptyList())}
     var chosen by remember{mutableStateOf<String?>(null)}
     var storyPage by remember{mutableIntStateOf(0)}
+    var clubPlan by remember{mutableStateOf(HayBookFamilyClubStore.read(ctx))}
+    var clubStatus by remember{mutableStateOf("")}
     var left by remember{mutableLongStateOf(config.minutes*60L)}
     val deadline=remember{HayBookChildPolicy.deadline(config.minutes,SystemClock.elapsedRealtime())?:SystemClock.elapsedRealtime()}
     val p=remember{HayBookChildMode.prefs(ctx)}
@@ -114,6 +147,12 @@ internal object HayBookChildMode {
         val listener=SharedPreferences.OnSharedPreferenceChangeListener{_,_->config=HayBookChildMode.read(ctx)}
         p.registerOnSharedPreferenceChangeListener(listener)
         onDispose{p.unregisterOnSharedPreferenceChangeListener(listener)}
+    }
+    val clubPrefs=remember{HayBookFamilyClubStore.prefs(ctx)}
+    DisposableEffect(clubPrefs){
+        val listener=SharedPreferences.OnSharedPreferenceChangeListener{_,_->clubPlan=HayBookFamilyClubStore.read(ctx)}
+        clubPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose{clubPrefs.unregisterOnSharedPreferenceChangeListener(listener)}
     }
     LaunchedEffect(Unit){source=withContext(Dispatchers.IO){runCatching{storyCatalog(ctx)}.getOrDefault(emptyList())}}
     LaunchedEffect(deadline){
@@ -130,7 +169,7 @@ internal object HayBookChildMode {
     fun open(s:ChildStory){
         val fresh=HayBookChildMode.read(ctx)
         if(HayBookChildMode.restricted(ctx)&&HayBookChildPolicy.secondsLeft(deadline,SystemClock.elapsedRealtime())>0&&HayBookChildPolicy.approved(HayBookChildMode.story(s),fresh.maxAge,fresh.approved)){
-            chosen=s.id;storyPage=0
+            chosen=s.id;storyPage=0;clubStatus=""
         }
     }
     Column(Modifier.fillMaxSize().padding(15.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
@@ -140,7 +179,18 @@ internal object HayBookChildMode {
         else if(selected==null){
             Text("Bir hikâye seç",color=homeInk(LocalTheme.current),fontSize=18.sp,fontWeight=FontWeight.Bold)
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                books.forEach{s->GlassButton(s.title+" • "+s.age,Icons.Rounded.MenuBook,Modifier.fillMaxWidth().heightIn(min=58.dp)){open(s)}}
+                val eligibleKeys=books.map{HayBookChildPolicy.fingerprint(HayBookChildMode.story(it))}.toSet()
+                val plan=clubPlan
+                val clubBooks=if(plan!=null)books.filter{HayBookChildPolicy.fingerprint(HayBookChildMode.story(it)) in plan.stories}else emptyList()
+                if(plan!=null&&clubBooks.isNotEmpty()){
+                    Text("Aile kitap kulübü • ${HayBookFamilyClubPolicy.progress(plan,eligibleKeys)}/${plan.goal} hedef",color=homeInk(LocalTheme.current),fontSize=17.sp,fontWeight=FontWeight.Bold)
+                    clubBooks.forEach{s->
+                        val key=HayBookChildPolicy.fingerprint(HayBookChildMode.story(s))
+                        GlassButton(s.title+if(key in plan.marked)" • Okudum işaretli"else" • Kulüp",Icons.Rounded.MenuBook,Modifier.fillMaxWidth().heightIn(min=58.dp)){open(s)}
+                    }
+                    if(books.size>clubBooks.size)Text("Diğer onaylı hikâyeler",color=homeMuted(LocalTheme.current),fontSize=14.sp)
+                }
+                books.filterNot{it in clubBooks}.forEach{s->GlassButton(s.title+" • "+s.age,Icons.Rounded.MenuBook,Modifier.fillMaxWidth().heightIn(min=58.dp)){open(s)}}
                 if(books.isEmpty())Text("Henüz ebeveynin bu yaş grubu için bir metin onaylamadı.",color=homeMuted(LocalTheme.current),fontSize=16.sp)
             }
         }else{
@@ -150,6 +200,15 @@ internal object HayBookChildMode {
             Text(selected.author+" • "+(index+1)+"/"+paragraphs.size,color=homeMuted(LocalTheme.current),fontSize=13.sp)
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text(paragraphs[index],color=homeInk(LocalTheme.current),fontSize=23.sp,lineHeight=32.sp)
+            }
+            val plan=clubPlan
+            val storyKey=HayBookChildPolicy.fingerprint(HayBookChildMode.story(selected))
+            if(plan!=null&&storyKey in plan.stories&&index==paragraphs.lastIndex){
+                GlassButton(if(storyKey in plan.marked)"Okudum işaretli" else "Hikâyeyi bitirdiğimi işaretle",Icons.Rounded.CheckCircle,Modifier.fillMaxWidth(),enabled=storyKey !in plan.marked){
+                    if(HayBookFamilyClubStore.mark(ctx,plan,selected,deadline,index==paragraphs.lastIndex))clubStatus="Okudum işareti eklendi."else clubStatus="Plan veya izin değişti."
+                    clubPlan=HayBookFamilyClubStore.read(ctx)
+                }
+                if(clubStatus.isNotBlank())Text(clubStatus,color=homeMuted(LocalTheme.current),fontSize=12.sp)
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)){
                 GlassButton("Önceki",Icons.Rounded.KeyboardArrowLeft,Modifier.weight(1f),enabled=index>0){if(index>0)storyPage=index-1}
