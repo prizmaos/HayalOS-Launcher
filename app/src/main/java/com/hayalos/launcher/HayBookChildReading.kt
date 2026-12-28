@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -51,8 +54,29 @@ internal object HayBookChildMode {
     var filter by remember{mutableStateOf("Tümü")}
     var clubPlan by remember(owner){mutableStateOf(HayBookFamilyClubStore.read(ctx))}
     var clubNotice by remember(owner){mutableStateOf("")}
-    LaunchedEffect(owner){
-        if(owner)rows=withContext(Dispatchers.IO){runCatching{storyCatalog(ctx)}.getOrDefault(emptyList())}
+    val customScope=rememberCoroutineScope()
+    var customRevision by remember{mutableIntStateOf(0)}
+    var customText by remember(owner){mutableStateOf<String?>(null)}
+    var customTitle by remember(owner){mutableStateOf("Özel hikâye")}
+    var customAuthor by remember(owner){mutableStateOf("")}
+    var customAge by remember(owner){mutableStateOf("7–9")}
+    var customBusy by remember{mutableStateOf(false)}
+    val customPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        if(uri!=null&&HayBookChildMode.isOwner(ctx)&&!customBusy){
+            customBusy=true
+            customScope.launch{
+                try{
+                    val text=withContext(Dispatchers.IO){HayBookChildCustomStore.selectedText(ctx,uri)}
+                    if(HayBookChildMode.isOwner(ctx)){
+                        customText=text;customTitle="Özel hikâye";customAuthor="";customAge="7–9";status=""
+                        if(text==null)status="Geçersiz veya büyük UTF-8 metin dosyası."
+                    }
+                }finally{customBusy=false}
+            }
+        }
+    }
+    LaunchedEffect(owner,customRevision){
+        if(owner)rows=withContext(Dispatchers.IO){runCatching{storyCatalog(ctx)+HayBookChildCustomStore.read(ctx).orEmpty()}.getOrDefault(emptyList())}
         else{preview=null;onDismiss()}
     }
     fun change(next:HayBookChildMode.Config){
@@ -72,6 +96,10 @@ internal object HayBookChildMode {
             Text("Tek okuma oturumu: ${config.minutes} dakika",fontWeight=FontWeight.Bold)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){HayBookChildPolicy.minutes.forEach{m->GlassButton("$m dk",Icons.Rounded.Timer,Modifier.weight(1f),selected=m==config.minutes){change(config.copy(minutes=m))}}}
             Text("Yaş etiketleri öneridir. Her metni okuyup ayrı onayla; yaş etiketi tek başına izin vermez. Seçili oturum süresi günlük cihaz kilidi değildir.",fontSize=11.sp)
+            GlassButton(if(customBusy)"Metin okunuyor…" else "Kendi UTF-8 hikâyeni ekle",Icons.Rounded.FolderOpen,Modifier.fillMaxWidth(),enabled=!customBusy){
+                if(HayBookChildMode.isOwner(ctx))customPicker.launch(arrayOf("text/plain","application/octet-stream"))
+            }
+            Text("Yalnız düz metin, en fazla 100.000 karakter. Kaynak dosya/link paylaşılmaz; yeni hikâye ayrıca onaylanmadıkça çocuk göremez.",fontSize=11.sp)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                 GlassButton("Tüm uygun",Icons.Rounded.MenuBook,Modifier.weight(1f),selected=filter=="Tümü"){filter="Tümü"}
                 GlassButton("Onaylı",Icons.Rounded.CheckCircle,Modifier.weight(1f),selected=filter=="Onaylı"){filter="Onaylı"}
@@ -115,6 +143,23 @@ internal object HayBookChildMode {
             if(visible.isEmpty())Text("Bu filtrede okunabilir metin yok.",fontSize=12.sp)
             if(status.isNotBlank())Text(status,fontSize=12.sp)
         }},confirmButton={TextButton(onClick=onDismiss){Text("Kapat")}})
+    customText?.let{text->
+        AlertDialog(onDismissRequest={customText=null},title={Text("Yerel hikâyeyi incele")},
+            text={Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(7.dp)){
+                HayalGatedTextField(customTitle,{customTitle=it.take(100)},singleLine=true,label={Text("Başlık")},modifier=Modifier.fillMaxWidth())
+                HayalGatedTextField(customAuthor,{customAuthor=it.take(100)},singleLine=true,label={Text("Yazar (isteğe bağlı)")},modifier=Modifier.fillMaxWidth())
+                HayBookChildPolicy.ages.chunked(3).forEach{group->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    group.forEach{age->GlassButton(age,Icons.Rounded.Person,Modifier.weight(1f),selected=age==customAge){customAge=age}}
+                }}
+                Text(text,fontSize=14.sp)
+                Text("Kaydetmek çocuk onayı değildir. Yaşa uygunluğu değerlendirip sonraki listeden ayrı onayla.",fontSize=11.sp)
+                if(status.isNotBlank())Text(status,fontSize=11.sp)
+            }},confirmButton={TextButton(onClick={
+                if(HayBookChildCustomStore.save(ctx,customTitle.trim(),customAuthor.trim(),customAge,text)){
+                    customRevision++;customText=null;status="Hikâye eklendi. Çocuğa açmak için ayrı onay ver."
+                }else status="Hikâye kaydedilemedi: ad, sınır veya erişimi kontrol et."
+            }){Text("Yerel hikâyeyi kaydet")}},dismissButton={TextButton(onClick={customText=null}){Text("Vazgeç")}})
+    }
     preview?.let{s->
         val key=HayBookChildPolicy.fingerprint(HayBookChildMode.story(s))
         val approved=key in config.approved
@@ -123,6 +168,9 @@ internal object HayBookChildMode {
                 Text(s.author+" • "+s.age+" yaş önerisi",fontSize=12.sp)
                 Text(s.text,fontSize=15.sp)
                 Text("Bu metnin tam içeriğini inceleyip çocuğun için uygun olduğuna karar ver.",fontSize=12.sp)
+                if(s.id.startsWith("local-child-")&&!approved)TextButton(onClick={
+                    if(HayBookChildCustomStore.remove(ctx,s)){customRevision++;preview=null;status="Onaysız yerel hikâye kaldırıldı."}else status="Kaldırılamadı."
+                }){Text("Onaysız yerel hikâyeyi kaldır")}
             }},confirmButton={TextButton(onClick={
                 if(HayBookChildMode.isOwner(ctx)&&HayBookChildPolicy.eligible(HayBookChildMode.story(s),config.maxAge)){
                     change(config.copy(approved=if(approved)config.approved-key else config.approved+key))
@@ -154,7 +202,16 @@ internal object HayBookChildMode {
         clubPrefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose{clubPrefs.unregisterOnSharedPreferenceChangeListener(listener)}
     }
-    LaunchedEffect(Unit){source=withContext(Dispatchers.IO){runCatching{storyCatalog(ctx)}.getOrDefault(emptyList())}}
+    val customPrefs=remember{HayBookChildCustomStore.prefs(ctx)}
+    var childCustomRevision by remember{mutableIntStateOf(0)}
+    DisposableEffect(customPrefs){
+        val listener=SharedPreferences.OnSharedPreferenceChangeListener{_,_->childCustomRevision++}
+        customPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose{customPrefs.unregisterOnSharedPreferenceChangeListener(listener)}
+    }
+    LaunchedEffect(config,childCustomRevision){
+        source=withContext(Dispatchers.IO){runCatching{storyCatalog(ctx)+HayBookChildCustomStore.read(ctx).orEmpty()}.getOrDefault(emptyList())}
+    }
     LaunchedEffect(deadline){
         while(true){
             left=HayBookChildPolicy.secondsLeft(deadline,SystemClock.elapsedRealtime())

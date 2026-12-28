@@ -1,0 +1,3 @@
+# BX22 · Ebeveynin yerel metin kitapları
+
+Ana profil, sistem dosya seçiciden UTF-8 düz metin seçer; gösterilen metni okur, başlık/yazar/yaş etiketi belirler ve değişmez yerel bir kopyayı kaydeder. En fazla 8 kitap, 100.000 karakter/400 KB; dış bağlantı veya kaynak dosya yolu çocukta yok. Ekleme otomatik onay değildir: mevcut tam içerik parmak izi ve yaş onayını ayrıca gerektirir. Onaylı yerel kitaplar çocuk alanı ve aile kulübünde aynı kurallarla açılır; onay kaldırılınca görünmez. Onaysız yerel kopya açıkça kaldırılabilir; orijinal dosyaya dokunulmaz. PDF/EPUB dosyasını doğrudan içe aktarmak değil, okunabilir UTF-8 metin desteğidir. JVM test sınıfı hazır; Android dosya seçici, iki profil ve fiziksel cihaz kabulü bekliyor.
