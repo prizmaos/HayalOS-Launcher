@@ -19,6 +19,21 @@ class GeminiReleaseAccessTest {
             access.save(sample)
             assertEquals(sample, access.optionalToken())
             assertEquals(sample, GeminiReleaseAccess(context, store).token())
+            // Simulate a previous release storing a key before the owner migration.
+            val legacy = androidx.security.crypto.EncryptedSharedPreferences.create(
+                context, store,
+                androidx.security.crypto.MasterKey.Builder(context).setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM).build(),
+                androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+            assertTrue(legacy.edit().remove("access_repo").commit())
+            val migrated = GeminiReleaseAccess(context, store)
+            assertTrue(migrated.hasStoredCredential())
+            assertFalse(migrated.configured())
+            assertEquals("", migrated.optionalToken())
+            assertThrows(IllegalStateException::class.java) { migrated.token() }
+            migrated.save(sample)
+            assertEquals(sample, migrated.optionalToken())
             val raw = context.getSharedPreferences(store, 0).all
             assertTrue(raw.isNotEmpty())
             assertFalse(raw.toString().contains(sample))

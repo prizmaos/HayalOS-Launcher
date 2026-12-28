@@ -4,7 +4,9 @@ from pathlib import Path
 import unittest
 
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/android.yml"
-PUBLISH = WORKFLOW.read_text().split("\n  publish:\n", 1)[1]
+W = WORKFLOW.read_text()
+PUBLISH = W.split("\n  publish:\n", 1)[1].split("\n  publish-extras:\n", 1)[0]
+EXTRAS = W.split("\n  publish-extras:\n", 1)[1]
 
 
 class ReleaseChannelOrder(unittest.TestCase):
@@ -21,6 +23,15 @@ class ReleaseChannelOrder(unittest.TestCase):
         positions = [PUBLISH.index("- name: " + name) for name in names]
         self.assertEqual(sorted(positions), positions)
         self.assertNotIn("continue-on-error:", PUBLISH)
+
+    def test_missing_optional_archives_cannot_block_the_signed_update_channel(self):
+        self.assertNotIn("Publish verified on-demand HayBook editions", PUBLISH)
+        self.assertNotIn("Publish optional component ABI v1", PUBLISH)
+        self.assertIn("needs: [build, publish]", EXTRAS)
+        self.assertIn("needs.publish.result == 'success'", EXTRAS)
+        self.assertIn("Publish verified on-demand HayBook editions", EXTRAS)
+        self.assertIn("scripts/haybook_editions.py --publish", EXTRAS)
+        self.assertNotIn("continue-on-error:", EXTRAS)
 
     def test_digest_signing_and_runtime_gates_remain_strict(self):
         self.assertIn("needs: [build, release-runtime-test]", PUBLISH)

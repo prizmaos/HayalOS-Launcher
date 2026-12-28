@@ -9,6 +9,15 @@ plugins {
 }
 
 val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")
+val publishedSequenceBase = if (System.getenv("GITHUB_REPOSITORY") == "prizmaos/HayalOS-Launcher") 100_000 else 0
+val ciReleaseSequence = ciRunNumber?.let { value ->
+    val raw = requireNotNull(value.toIntOrNull()) { "Invalid CI run number" }
+    require(raw in 1..(2_100_000_000 - 9 - publishedSequenceBase)) { "CI versionCode exceeds Android limit" }
+    raw + publishedSequenceBase
+}
+System.getenv("HAYALOS_RELEASE_RUN")?.let { sequence ->
+    require(sequence.toIntOrNull() == ciReleaseSequence) { "CI release sequence and APK version mismatch" }
+}
 val localReleaseCodeProperty = providers.gradleProperty("hayalLocalReleaseCode").orNull
 val localReleaseCode = localReleaseCodeProperty?.toIntOrNull()
 require(localReleaseCodeProperty == null || (localReleaseCode != null && localReleaseCode in 1..2100000000 && ciRunNumber == null)) {
@@ -28,7 +37,7 @@ android {
         applicationId = "com.hayalos.launcher"
         minSdk = 26
         targetSdk = 34
-        versionCode = localReleaseCode ?: (9 + (ciRunNumber?.toIntOrNull() ?: 0))
+        versionCode = localReleaseCode ?: (9 + (ciReleaseSequence ?: 0))
         versionName = "4.4.0"
         buildConfigField("String", "GOOGLE_DRIVE_OAUTH_CLIENT_ID", "\"${googleDriveAndroidClientId.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "GOOGLE_CAST_RECEIVER_ID", "\"${googleCastReceiverId.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
@@ -80,7 +89,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug.${ciRunNumber ?: "local"}"
+            versionNameSuffix = "-debug.${ciReleaseSequence ?: "local"}"
             // Keep CI debug updates installable over one another when the persistent signing key is configured.
             signingConfig = when {
                 hayalSigningReady -> signingConfigs.getByName("release")
@@ -89,7 +98,7 @@ android {
             }
         }
         release {
-            versionNameSuffix = localReleaseCode?.let { "-local.$it" } ?: ciRunNumber?.let { "-ci.$it" } ?: ""
+            versionNameSuffix = localReleaseCode?.let { "-local.$it" } ?: ciReleaseSequence?.let { "-ci.$it" } ?: ""
             if (hayalSigningReady) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true

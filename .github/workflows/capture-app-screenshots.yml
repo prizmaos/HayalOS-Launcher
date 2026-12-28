@@ -50,8 +50,6 @@ jobs:
     env:
       PROFILE: ${{ matrix.device }}
       APK_SHA: ${{ needs.source.outputs.sha }}
-      APK_VERSION: 4.4.0-ci.${{ needs.source.outputs.number }}
-      APK_PATH: release/HayalOS-4.4.0-ci.${{ needs.source.outputs.number }}.apk
     steps:
       - uses: actions/checkout@v4
         with:
@@ -69,6 +67,16 @@ jobs:
           path: proof
           run-id: ${{ needs.source.outputs.run_id }}
           github-token: ${{ github.token }}
+      - name: Resolve immutable universal APK version
+        run: |
+          if [ -f scripts/release_sequence.py ]; then
+            seq=$(python3 scripts/release_sequence.py --run "${{ needs.source.outputs.number }}" --artifact-dir release)
+          else
+            seq="${{ needs.source.outputs.number }}"
+          fi
+          test -s "release/HayalOS-4.4.0-ci.$seq.apk"
+          echo "APK_VERSION=4.4.0-ci.$seq" >> "$GITHUB_ENV"
+          echo "APK_PATH=release/HayalOS-4.4.0-ci.$seq.apk" >> "$GITHUB_ENV"
       - name: İmzayı ve test edilen APK'nın özetini doğrula
         run: |
           set -euo pipefail

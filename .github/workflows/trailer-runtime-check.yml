@@ -79,6 +79,10 @@ jobs:
           run-id: ${{ needs.source.outputs.run_id }}
           github-token: ${{ github.token }}
 
+      - name: Resolve immutable universal APK version
+        run: |
+          seq=$(python3 scripts/release_sequence.py --run "${{ needs.source.outputs.number }}" --artifact-dir release-apks)
+          echo "APK_PATH=release-apks/HayalOS-4.4.0-ci.$seq.apk" >> "$GITHUB_ENV"
       - name: Free disk space for Android 13 emulator
         run: |
           df -h "$HOME"
@@ -108,7 +112,7 @@ jobs:
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
           emulator-boot-timeout: 600
-          script: python3 scripts/verify_release_runtime.py --suite trailers --apk "release-apks/HayalOS-4.4.0-ci.${{ needs.source.outputs.number }}.apk" --output-dir "$RUNNER_TEMP/trailer-runtime" --mapping release-mapping/mapping.txt
+          script: python3 scripts/verify_release_runtime.py --suite trailers --apk "$APK_PATH" --output-dir "$RUNNER_TEMP/trailer-runtime" --mapping release-mapping/mapping.txt
 
       - name: Upload trailer runtime diagnostics and screenshots
         if: always()

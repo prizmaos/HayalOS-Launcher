@@ -63,7 +63,7 @@ if __name__ == "__main__":
     releases = list((ROOT / "release").glob("HayalOS-*.apk"))
     if os.environ["SIGNED"] == "true":
         assert len(releases) == 5
-        prefix = "HayalOS-4.4.0-ci." + os.environ["GITHUB_RUN_NUMBER"]
+        prefix = "HayalOS-4.4.0-ci." + os.environ["HAYALOS_RELEASE_RUN"]
         check(ROOT / "release" / (prefix + ".apk"), ABIS)
         for abi in sorted(ABIS):
             check(ROOT / "release" / f"{prefix}-{abi}.apk", {abi})

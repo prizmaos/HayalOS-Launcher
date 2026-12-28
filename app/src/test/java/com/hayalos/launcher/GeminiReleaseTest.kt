@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GeminiReleaseTest {
-    private val api = "https://api.github.com/repos/yataypak/HayalOS-Launcher/releases"
+    private val api = "https://api.github.com/repos/prizmaos/HayalOS-Launcher/releases"
 
     @Test fun privateAssetIsBoundToTheExactRepository() {
         val asset = "$api/assets/123"
@@ -12,6 +12,7 @@ class GeminiReleaseTest {
         listOf(
             asset.replace("https:", "http:"), asset.replace(".com/", ".com:8443/"),
             asset.replace(".com/", ".com.example.org/"), asset.replace(".com/", ".com@evil.org/"),
+            asset.replace("prizmaos", "yataypak"),
             asset.replace("HayalOS-Launcher", "HayalOSLauncher"),
             asset.replace("HayalOS-Launcher", "HayalOS-Gemini-V2"),
             asset.replace("api.github.com", "release-assets.githubusercontent.com"),
@@ -20,7 +21,7 @@ class GeminiReleaseTest {
     }
 
     @Test fun publicAssetsUseOnlyOfficialRepositoryAndSafePaths() {
-        assertEquals("https://github.com/yataypak/HayalOS-Launcher/releases/download/v4.4.0-ci.26/HayalOS-4.4.0-ci.26.apk",
+        assertEquals("https://github.com/prizmaos/HayalOS-Launcher/releases/download/v4.4.0-ci.26/HayalOS-4.4.0-ci.26.apk",
             GeminiRelease.publicAssetUrl("v4.4.0-ci.26", "HayalOS-4.4.0-ci.26.apk"))
         assertThrows(IllegalArgumentException::class.java) { GeminiRelease.publicAssetUrl("v4.4.0-ci.26", "../evil") }
         assertThrows(IllegalArgumentException::class.java) { GeminiRelease.publicAssetUrl("latest", "a?token=b") }

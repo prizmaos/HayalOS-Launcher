@@ -7,7 +7,7 @@ import java.util.Locale
 internal object HayalInformationContent {
     const val WEBSITE = "https://hayalos.tech"
     const val EMAIL = "info@hayalos.tech"
-    const val REPOSITORY = "https://github.com/yataypak/HayalOS-Launcher"
+    const val REPOSITORY = "https://github.com/prizmaos/HayalOS-Launcher"
     const val RELEASES = REPOSITORY + "/releases"
     const val ISSUES = REPOSITORY + "/issues"
     const val NEW_ISSUE = ISSUES + "/new"
@@ -90,7 +90,7 @@ internal object HayalInformationContent {
             "Güncelleme Merkezi kurulu sürümü ve uygun GitHub yayın kanalını kontrol eder. Yayımlanmamış bir derlemeyi hazır sürüm olarak göstermez.",
             "APK'yı yalnız resmi depodan ve doğru ABI/Android sürümü için indir. Uygulama içi güncelleme paketin bütünlüğünü ve imza uyumunu kontrol eder; Android kurulum onayı gerekebilir.",
             "Debug ve normal dağıtım kanalları birbirinin yerine geçmeyebilir. İmza uyumsuzluğu olduğunda verileri silmeden önce yedeğini al ve doğru imzalı yayınla devam et.",
-            "Güncelleme hatası, indirme durumu ve hata açıklaması Raporlar/Güncelleme Geçmişi alanında görünür. GitHub okuma anahtarı isteğe bağlıdır; herkese açık sürümlere erişim için normalde gerekli değildir."
+            "Güncelleme hatası, indirme durumu ve hata açıklaması Raporlar/Güncelleme Geçmişi alanında görünür. Genel imzalı dağıtım henüz yapılandırılmadı; özel depo erişimi yalnız yetkili depo sahibinin cihazında şifreli okuma anahtarıyla mümkündür."
         )),
         GuideSection("troubleshoot", "Sorun giderme", "Sorun giderme, performans ve destek", listOf(
             "Ana ekranda boş içerik veya yüklenmeyen widget için ağ bağlantısını, ilgili özelliğin açık olduğunu ve gereken cihaz izinlerini kontrol et.",

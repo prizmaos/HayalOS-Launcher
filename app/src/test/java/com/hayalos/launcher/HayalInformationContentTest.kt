@@ -47,8 +47,8 @@ class HayalInformationContentTest {
     }
 
     @Test fun allCanonicalProjectDestinationsMatchTheOfficialRepository() {
-        assertEquals("https://github.com/yataypak/HayalOS-Launcher/releases", HayalInformationContent.RELEASES)
-        assertEquals("https://github.com/yataypak/HayalOS-Launcher/issues/new", HayalInformationContent.NEW_ISSUE)
+        assertEquals("https://github.com/prizmaos/HayalOS-Launcher/releases", HayalInformationContent.RELEASES)
+        assertEquals("https://github.com/prizmaos/HayalOS-Launcher/issues/new", HayalInformationContent.NEW_ISSUE)
         assertEquals("info@hayalos.tech", HayalInformationContent.EMAIL)
     }
 }

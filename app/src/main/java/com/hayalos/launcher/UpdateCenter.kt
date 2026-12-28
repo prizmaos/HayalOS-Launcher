@@ -706,12 +706,18 @@ private fun UpdateSettingRow(
 @Composable
 private fun GeminiAccessSetting(context: Context, onChanged: () -> Unit) {
     var configured by remember { mutableStateOf(false) }
+    var hasStored by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(context) {
-        configured = withContext(Dispatchers.IO) { runCatching { GeminiReleaseAccess(context).configured() }.getOrDefault(false) }
+        val status = withContext(Dispatchers.IO) {
+            runCatching { GeminiReleaseAccess(context).let { it.configured() to it.hasStoredCredential() } }
+                .getOrDefault(false to false)
+        }
+        configured = status.first
+        hasStored = status.second
     }
-    GlassButton(if (configured) "GitHub erişimini yönet" else "İsteğe bağlı GitHub okuma anahtarı",
+    GlassButton(if (configured) "GitHub erişimini yönet" else "GitHub erişimi (depo sahibi)",
         Icons.Rounded.Settings, Modifier.fillMaxWidth()) { editing = true }
     if (!editing) return
 
@@ -726,6 +732,7 @@ private fun GeminiAccessSetting(context: Context, onChanged: () -> Unit) {
             busy = false
             if (saved) {
                 configured = value.isNotEmpty()
+                hasStored = configured
                 input = ""
                 editing = false
                 onChanged()
@@ -737,10 +744,10 @@ private fun GeminiAccessSetting(context: Context, onChanged: () -> Unit) {
             securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn
         ),
         onDismissRequest = { if (!busy) editing = false },
-        title = { Text("GitHub erişimi (isteğe bağlı)") },
+        title = { Text("GitHub erişimi (depo sahibi)") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Destek • info@hayalos.tech\nGüncellemeler için anahtar gerekmez. API kotası için istersen yalnızca bu depoya Contents → Read-only izinli fine-grained token oluştur. Anahtar cihazda şifreli saklanır.")
+                Text("Destek • info@hayalos.tech\nGenel imzalı dağıtım kanalı henüz yapılandırılmadı. Bu özel depo erişimi yalnızca yetkili depo sahipleri içindir; prizmaos/HayalOS-Launcher için Contents → Read-only izinli kısa süreli fine-grained anahtar kullanılabilir. Anahtar cihazda şifreli saklanır; kimseyle paylaşma.")
                 androidx.compose.material3.OutlinedTextField(
                     value = input, onValueChange = { input = it }, enabled = !busy, singleLine = true,
                     label = { Text("GitHub okuma anahtarı") },
@@ -750,7 +757,8 @@ private fun GeminiAccessSetting(context: Context, onChanged: () -> Unit) {
                     )
                 )
                 if (error.isNotEmpty()) Text(error)
-                if (configured) androidx.compose.material3.TextButton(enabled = !busy, onClick = { save("") }) {
+                if (hasStored && !configured) Text("Önceki depoya ait kayıtlı anahtar bu depoda otomatik kullanılmaz.")
+                if (hasStored) androidx.compose.material3.TextButton(enabled = !busy, onClick = { save("") }) {
                     Text("Kayıtlı anahtarı sil")
                 }
             }

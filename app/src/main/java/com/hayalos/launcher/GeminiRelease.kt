@@ -5,9 +5,11 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
 internal object GeminiRelease {
-    const val OWNER = "yataypak"
+    // Canonical release source; the former owner is no longer reachable.
+    const val OWNER = "prizmaos"
     const val REPO = "HayalOS-Launcher"
-    const val WEB = "https://github.com/$OWNER/$REPO/releases"
+    const val SOURCE_ID = "$OWNER/$REPO"
+    const val WEB = "https://github.com/$SOURCE_ID/releases"
     private const val API = "https://api.github.com/repos/$OWNER/$REPO/releases"
     private val versionPattern = Regex("""([0-9]+(?:\.[0-9]+){1,3})-(debug|ci)\.([0-9]+)""")
     private val assetPattern = Regex("""${Regex.escape(API)}/assets/[0-9]+""")
@@ -53,12 +55,14 @@ internal class GeminiReleaseAccess(
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
     )
 
-    fun configured() = preferences.contains("access")
+    fun hasStoredCredential() = preferences.contains("access")
+    fun configured() = hasStoredCredential() && preferences.getString("access_repo", null) == GeminiRelease.SOURCE_ID
 
-    // Public releases require no credential. An optional device-local token raises API limits.
-    fun optionalToken(): String = preferences.getString("access", null).orEmpty()
+    // Do not reuse an old owner-scoped credential after migration. Only repository owners
+    // with access to this private repository can explicitly configure a device-local token.
+    fun optionalToken(): String = if (configured()) preferences.getString("access", null).orEmpty() else ""
 
-    fun token(): String = checkNotNull(preferences.getString("access", null)) {
+    fun token(): String = checkNotNull(optionalToken().takeIf { it.isNotBlank() }) {
         "Güncelleme Merkezi → Ayarlar bölümünde HayalOS okuma anahtarını tanımla."
     }
 
@@ -67,10 +71,11 @@ internal class GeminiReleaseAccess(
             "Yalnızca HayalOS-Launcher için oluşturduğun fine-grained erişim anahtarını gir."
         }
         val edit = preferences.edit()
-        if (value.isEmpty()) edit.remove("access") else edit.putString("access", value)
+        if (value.isEmpty()) edit.remove("access").remove("access_repo")
+        else edit.putString("access", value).putString("access_repo", GeminiRelease.SOURCE_ID)
         check(edit.commit()) { "Erişim anahtarı kaydedilemedi." }
         context.getSharedPreferences("hayalos_update", Context.MODE_PRIVATE).edit()
             .remove("hayalos_release_catalog").remove("hayalos_release_catalog_saved_at")
-            .remove("hayalos_release_catalog_channel").apply()
+            .remove("hayalos_release_catalog_channel").remove("hayalos_release_catalog_source").apply()
     }
 }

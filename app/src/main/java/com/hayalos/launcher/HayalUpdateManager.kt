@@ -173,7 +173,8 @@ internal object HayalUpdateManager {
         val alias = if (channel == "debug") "latest-debug" else "latest"
         val cachedRaw = prefs.getString("hayalos_release_catalog", null)
         val cachedChannel = prefs.getString("hayalos_release_catalog_channel", "")
-        val cachedCatalog = if (cachedChannel == channel) runCatching { JSONArray(cachedRaw.orEmpty()) }.getOrNull() else null
+        val cachedSource = prefs.getString("hayalos_release_catalog_source", "")
+        val cachedCatalog = if (cachedSource == GeminiRelease.SOURCE_ID && cachedChannel == channel) runCatching { JSONArray(cachedRaw.orEmpty()) }.getOrNull() else null
         val cachedAt = prefs.getLong("hayalos_release_catalog_saved_at", 0L)
         // Reopening the update center should not wait for two GitHub API round-trips when
         // the exact same verified immutable release was checked moments ago. The refresh
@@ -241,6 +242,7 @@ internal object HayalUpdateManager {
             prefs.edit()
                 .putString("hayalos_release_catalog", normalized.toString())
                 .putString("hayalos_release_catalog_channel", channel)
+                .putString("hayalos_release_catalog_source", GeminiRelease.SOURCE_ID)
                 .putLong("hayalos_release_catalog_saved_at", System.currentTimeMillis())
                 .apply()
             return normalized to false
@@ -282,10 +284,17 @@ internal object HayalUpdateManager {
         try {
             val code = connection.responseCode
             if (code == 401 || (code == 403 && connection.getHeaderField("X-RateLimit-Remaining") != "0")) {
-                throw SecurityException("HayalOS yayınına erişilemedi (HTTP $code). İsteğe bağlı okuma anahtarını ve erişim iznini kontrol et.")
+                throw SecurityException("HayalOS yayınına erişilemedi (HTTP $code). Özel depo için yetkili cihaz okuma anahtarını ve erişim iznini kontrol et.")
             }
             if (code == 403 || code == 429) {
                 throw IllegalStateException("GitHub geçici istek sınırına ulaşıldı (HTTP $code). Biraz sonra tekrar dene.")
+            }
+            if (code == 404) {
+                // GitHub deliberately also returns 404 for unauthorized private repositories.
+                // Do not mistake an inaccessible or unpublished channel for an up-to-date app.
+                throw SecurityException(if (token.isBlank())
+                    "Güncelleme yayınına erişilemiyor (HTTP 404). Kaynak depo özel; doğrulanmış genel dağıtım henüz yok. Depo sahibi için Güncelleme Merkezi → Ayarlar → GitHub erişimi." else
+                    "Güncelleme yayını bulunamadı (HTTP 404). İmzalı sürüm henüz yayımlanmamış olabilir veya cihaz anahtarının bu özel depoya okuma izni yok.")
             }
             require(code == HttpURLConnection.HTTP_OK) {
                 "Güncelleme kataloğu alınamadı (HTTP $code)."
