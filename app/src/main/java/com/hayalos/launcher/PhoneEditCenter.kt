@@ -62,6 +62,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -83,7 +84,8 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
     val context = LocalContext.current
     val theme = LocalTheme.current
     val approvedLayout = HayCastApprovedLayout.forTheme(theme.id)
-    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
+    val configuration = LocalConfiguration.current
+    val compact = configuration.screenWidthDp < 600
     val uiScope = rememberCoroutineScope()
     val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -231,7 +233,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
         Modifier.fillMaxSize().background(homeBackgroundBrush(theme)).verticalScroll(rememberHayalScrollState("haycast_scroll")).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        if(!compact&&PremiumHomeLayout.forWindow(theme.id,context.resources.configuration.screenWidthDp.toFloat(),context.resources.configuration.screenHeightDp.toFloat()).htmlReference)
+        if(!compact&&PremiumHomeLayout.forWindow(theme.id,configuration.screenWidthDp.toFloat(),configuration.screenHeightDp.toFloat()).htmlReference)
             HtmlModuleHeader(theme,"haycast",Modifier.height(49.dp),onBack)
         else PageHeader("HayCast", "HayalOS  •  hayalos.tech  •  info@hayalos.tech", onBack)
         if(compact&&approvedLayout!=null)Row(Modifier.fillMaxWidth().focusGroup(),horizontalArrangement=Arrangement.spacedBy(8.dp)){

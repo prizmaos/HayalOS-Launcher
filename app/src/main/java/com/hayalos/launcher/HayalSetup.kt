@@ -55,6 +55,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -501,7 +502,7 @@ fun HayalSetupPage(ui: UiCtx, onFinish: () -> Unit, onExit: () -> Unit) {
     var practice by rememberSaveable { mutableIntStateOf(-1) }
     val tv = ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) || ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
     val fire = Build.MANUFACTURER.equals("Amazon",true) || Build.BRAND.equals("Amazon",true) || Build.DEVICE.startsWith("aft",true)
-    val device = when { fire -> "Fire TV"; tv -> "Android TV / Google TV / TV Box"; ctx.resources.configuration.smallestScreenWidthDp >= 600 -> "Tablet"; else -> "Telefon" }
+    val device = when { fire -> "Fire TV"; tv -> "Android TV / Google TV / TV Box"; LocalConfiguration.current.smallestScreenWidthDp >= 600 -> "Tablet"; else -> "Telefon" }
     val primaryAbi = remember { Build.SUPPORTED_ABIS.firstOrNull().orEmpty().ifBlank { "Bilinmiyor" } }
     val hayBookCount = remember(ctx) { HayalComponentCatalog.hayBookEditionCount(ctx) }
     val freeStorage = remember(refresh) { HayalComponentCatalog.freeStorageBytes(ctx.cacheDir) }

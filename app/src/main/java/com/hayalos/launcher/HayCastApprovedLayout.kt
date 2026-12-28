@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -254,7 +255,7 @@ internal fun HayCastApprovedPanel(
                 val left=layout in setOf(HayCastApprovedLayout.ECLIPSE,HayCastApprovedLayout.GOLD_AURORA,HayCastApprovedLayout.NEON)
                 val columns=if(layout in setOf(HayCastApprovedLayout.TERRA,HayCastApprovedLayout.SKY))2 else 3
                 val pairFraction=when(layout){HayCastApprovedLayout.NEON->.209f;HayCastApprovedLayout.THEATER->.251f;HayCastApprovedLayout.TERRA->.291f;else->.267f}
-                val stageHeight=(context.resources.configuration.screenHeightDp*(558f/720f)).dp.coerceIn(280.dp,510.dp)
+                val stageHeight=(LocalConfiguration.current.screenHeightDp*(558f/720f)).dp.coerceIn(280.dp,510.dp)
                 val tileHeight=(stageHeight-7.dp*(6/columns-1))/(6/columns)
                 val refActions=listOf(
                     HayCastConceptAction("pwa","Telefon kumandası","İzinli TV kontrolü",Icons.Rounded.PhoneAndroid,onPwa),

@@ -350,7 +350,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
     var autoRead by rememberSaveable{mutableStateOf(true)}
     var animate by rememberSaveable{mutableStateOf(true)}
     var showLibrary by rememberSaveable{mutableStateOf(true)}
-    var drawerOpen by rememberSaveable(bookLayout.name){mutableStateOf(bookLayout.initialDrawer(ctx.resources.configuration.screenWidthDp >= 650 && ctx.resources.configuration.screenWidthDp > ctx.resources.configuration.screenHeightDp))}
+    var drawerOpen by rememberSaveable(bookLayout.name){mutableStateOf(bookLayout.initialDrawer(cfg.screenWidthDp >= 650 && cfg.screenWidthDp > cfg.screenHeightDp))}
     var popularShelf by rememberSaveable{mutableStateOf(false)}
     val referenceAtlas=rememberShelfDecor()
     var pageSound by rememberSaveable{mutableStateOf(prefs.getBoolean("pageSound",true))}
