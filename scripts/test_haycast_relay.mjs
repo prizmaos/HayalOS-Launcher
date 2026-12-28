@@ -283,3 +283,45 @@ await inFlight;assert.equal(summaryBox.textContent,'TV bildirim özeti alınamad
 summaryVisible=false;const callsBeforeClose=summaryCalls;
 await summaryRefresh();assert.equal(summaryCalls,callsBeforeClose);
 console.log('HayCast notification summary consent, count-only rendering, stale-response rejection and visibility passed.');
+
+/* Diagnostics must retain only fixed categories, not even partially redacted remote messages. */
+const diagnosticSource=pwaHtml.slice(pwaHtml.indexOf('const remoteErrorLog=[];'),pwaHtml.indexOf('let commandTail='));
+const diagnosticRenderSource=pwaHtml.slice(pwaHtml.indexOf('function paintDiagErrors()'),pwaHtml.indexOf('function showConnectionDiagnostics()'));
+const diagNode=()=>({children:[],textContent:'',style:{},append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]}});
+const diagBox=diagNode(),feedback={textContent:'',classList:{toggle(){}}},vibrations=[];
+const secret='f'.repeat(64),privatePath='/private/family-picture.png',pairingPin='719284',ipv6='2001:db8:abcd::4455';
+const sensitive='TV hata '+secret+' PIN '+pairingPin+' '+ipv6+' '+privatePath+' https://secret.example/session';
+const diagCtx=vm.createContext({
+ $:id=>id==='remoteFeedback'?feedback:id==='connectionErrorHistory'?diagBox:null,
+ document:{createElement:diagNode},navigator:{onLine:true,vibrate:pattern=>vibrations.push(JSON.parse(JSON.stringify(pattern)))},
+ pwaPrefs:{haptics:true},base:'https://'+ipv6,token:secret,pairCode:pairingPin,approved:true,localMode:()=>true,
+ pwaVersion:version[1],window:{isSecureContext:true},sensitive
+});
+vm.runInContext(diagnosticSource+diagnosticRenderSource,diagCtx);
+vm.runInContext("commandFeedback(sensitive,true,true,'command')",diagCtx);
+assert.equal(feedback.textContent,sensitive,'Keep immediate warning visible to the user');
+assert.deepEqual(vibrations.at(-1),[38,24,38]);
+const readDiag=()=>JSON.parse(vm.runInContext('JSON.stringify(remoteErrorLog)',diagCtx));
+const summary=()=>vm.runInContext('buildDiagSummary()',diagCtx);
+const assertPrivateAbsent=value=>{for(const fragment of [secret,privatePath,pairingPin,ipv6,'secret.example','TV hata'])assert.ok(!value.includes(fragment),'Diagnostic retained private content')};
+assertPrivateAbsent(JSON.stringify(readDiag()));assertPrivateAbsent(summary());
+assert.equal(readDiag()[0].code,'command');assert.deepEqual(Object.keys(readDiag()[0]).sort(),['code','count','time']);
+assert.match(summary(),/TV komutu başarısız/);
+vm.runInContext("commandFeedback(sensitive+' again',true,true,'command')",diagCtx);
+assert.equal(readDiag().length,1);assert.equal(readDiag()[0].count,2);
+vm.runInContext("recordDiagError(sensitive); recordDiagError('constructor'); recordDiagError('__proto__');",diagCtx);
+assert.equal(readDiag()[0].code,'other');assert.equal(readDiag()[0].count,3);
+assertPrivateAbsent(JSON.stringify(readDiag()));assertPrivateAbsent(summary());
+vm.runInContext("paintDiagErrors()",diagCtx);assertPrivateAbsent(JSON.stringify(diagBox));assert.match(JSON.stringify(diagBox),/Bağlantı veya komut uyarısı/);
+for(let i=0;i<20;i++)vm.runInContext(i%2?"recordDiagError('offline')":"recordDiagError('timeout')",diagCtx);
+assert.equal(readDiag().length,12);assert.equal(summary().split('\n').slice(7).length,8);
+vm.runInContext("for(let i=0;i<10010;i++)recordDiagError('offline')",diagCtx);
+assert.equal(readDiag()[0].count,9999);
+const beforeHaptics=vibrations.length;vm.runInContext("pwaPrefs.haptics=false;commandFeedback(sensitive,true,true,'textSend')",diagCtx);
+assert.equal(vibrations.length,beforeHaptics);assert.match(summary(),/Metin gönderimi doğrulanamadı/);
+vm.runInContext("pwaPrefs.haptics=true; triggerHaptic('ok'); triggerHaptic('disconnect')",diagCtx);
+assert.deepEqual(vibrations.slice(-2),[[12,18,22],[28,22,28]]);
+vm.runInContext("remoteErrorLog.length=0; paintDiagErrors()",diagCtx);
+assert.equal(readDiag().length,0);assert.match(summary(),/Uyarı sayısı: 0/);
+console.log('HayCast diagnostics fixed categories, privacy, bounded history, and haptics passed.');
+

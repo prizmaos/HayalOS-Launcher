@@ -134,6 +134,7 @@ internal class HayPlayerRefreshRateSession(private val activity:Activity?) {
     }
 }
 
+@androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
 @Composable
 internal fun rememberHayPlayerRefreshRate(context:Context,player:ExoPlayer,mediaKey:String,url:String,eligible:Boolean):HayPlayerRefreshRateSession {
     val activity=context as? Activity
