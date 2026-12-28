@@ -1446,20 +1446,24 @@ private fun HayTvPlayerSession.PlayerContent(
     val isLiveContent = currentChannel?.kind == "live" && currentChannel?.let(::hayIsRadioEntry) != true
     val guideSource = if (isLiveContent) sources.firstOrNull { it.id == currentChannel?.sourceId } else null
     val programs = epgSnapshot?.takeIf { it.first == guideSource }?.second ?: initialPrograms.orEmpty().filter { it.sourceId == guideSource?.id }
-    LaunchedEffect(guideSource, epgRefreshSignal) {
+    LaunchedEffect(guideSource, epgRefreshSignal, allEntries) {
         val source = guideSource
         epgLoading = false
         epgError = ""
         epgSnapshot = null
         if (source == null) return@LaunchedEffect
+        var forceGuideRefresh = epgRefreshSignal > 0
         while (true) {
             val cached = epgCache[source]
             val age = cached?.let { android.os.SystemClock.elapsedRealtime() - it.first } ?: Long.MAX_VALUE
             if (cached != null) epgSnapshot = source to cached.second
-            if (age >= 15 * 60_000L) {
+            if (forceGuideRefresh || age >= 15 * 60_000L) {
                 epgLoading = true
                 try {
-                    val loaded = withContext(Dispatchers.IO) { loadHayTvEpg(source) }
+                    val force = forceGuideRefresh
+                    forceGuideRefresh = false
+                    val guideEntries = allEntries.filter { it.sourceId == source.id && it.kind == "live" }
+                    val loaded = withContext(Dispatchers.IO) { loadHayTvEpg(source, guideEntries, force) }
                         .filter { it.endMillis > System.currentTimeMillis() - 7 * 24 * 60 * 60_000L && it.endMillis > it.startMillis }
                         .distinctBy { Triple(it.channelId, it.startMillis, it.endMillis) }
                     if (loaded.isNotEmpty()) {
@@ -1478,7 +1482,7 @@ private fun HayTvPlayerSession.PlayerContent(
                                 }
                             }
                         }
-                    } else epgError = "Kaynak program bilgisi döndürmedi."
+                    } else epgError = "Kaynak güncel program bilgisi döndürmedi. Kaynak Merkezi’nde XMLTV adresini kontrol et."
                 } catch (cancel: kotlinx.coroutines.CancellationException) {
                     throw cancel
                 } catch (_: Exception) {
@@ -5087,14 +5091,22 @@ private fun HayTvPlayerSession.PlayerContent(
             recordingMeta=HayRecordingMeta(currentChannel?.kind.orEmpty(),selectedSeries?.name.orEmpty(),recordSeason,recordEpisode,recordYear,recordDate)
             recordVodDialog=false;beginRecording(7200);recordFocusPulse++
         }){Text("Kaydet")}},dismissButton={HayTvTextButton(onClick={recordVodDialog=false}){Text("Vazgeç")}})
-        if(recordPlanDialog)HayTvAlertDialog(onDismissRequest={recordPlanDialog=false;recordPlanError="";scheduleRights=false;recordPlanProgram=null},title={Text("Kayıt • "+(currentChannel?.name.orEmpty()))},text={
+        if(recordPlanDialog)HayTvAlertDialog(onDismissRequest={recordPlanDialog=false;recordPlanError="";scheduleRights=false;recordPlanProgram=null},title={Text("Kayıt merkezi • "+(currentChannel?.name.orEmpty()))},text={
             LaunchedEffect(Unit){
                 val fmt=SimpleDateFormat("HH:mm",Locale.getDefault())
                 if(recordPlanDate.isBlank())recordPlanDate=SimpleDateFormat("yyyy-MM-dd",Locale.ROOT).format(Date())
                 if(recordStartText.isBlank())recordStartText=fmt.format(Date(System.currentTimeMillis()+60000L))
                 if(recordEndText.isBlank())recordEndText=fmt.format(Date(System.currentTimeMillis()+31*60000L))
             }
-            Column(Modifier.heightIn(max=390.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(7.dp)){
+            LaunchedEffect(Unit){
+                while(true){recordPlans=HayTvScheduledRecording.plans(context);scheduleStatus=HayTvScheduledRecording.status(context);delay(2000L)}
+            }
+            Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)){
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(LocalTheme.current.panelFill).padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    Text(if(recordingActive)"Kayıt sürüyor" else "Kayıt hazır",fontWeight=FontWeight.Bold,color=playerPanelInk())
+                    Text(currentChannel?.name.orEmpty(),fontSize=13.sp,color=playerPanelMuted())
+                    Text(scheduleStatus,fontSize=11.sp,color=playerPanelMuted())
+                }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     (if(canLocalTimeshift)listOf("Hızlı","Saat","EPG")else listOf("Hızlı","Saat")).forEach{mode->HayPlayerKey(null,if(mode=="Hızlı")"Şimdi kaydet" else if(mode=="Saat")"Saat / tarih" else "EPG seç",32.dp,Modifier.weight(1f),selected=recordPlanMode==mode){recordPlanMode=mode;recordPlanError=""}}
                 }
@@ -5120,8 +5132,10 @@ private fun HayTvPlayerSession.PlayerContent(
                         }
                     }
                     else->{
-                        Text("Şimdi başlat • kayıt süresi",color=HayTextMuted)
-                        listOf(listOf(5,10,15,30),listOf(45,60,90,120)).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){row.forEach{m->HayPlayerKey(null,"$m dk",32.dp,Modifier.weight(1f),selected=recordDuration==m){recordDuration=m}}}}
+                        Text("Başlangıç: hemen • gecikme yok",color=HayPurpleBright,fontWeight=FontWeight.Bold)
+                        Text("Aşağıdaki süre, başlamadan önce bekleme değil kayıt süresidir.",color=HayTextMuted,fontSize=11.sp)
+                        HayTvRecordingStartPolicy.durations.filter{it!=120}.chunked(4).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){row.forEach{m->HayPlayerKey(null,"$m dk",32.dp,Modifier.weight(1f),selected=recordDuration==m){recordDuration=m}}}}
+                        HayPlayerKey(null,"Elle durdur • en fazla 2 saat",34.dp,Modifier.fillMaxWidth(),selected=recordDuration==120){recordDuration=120}
                     }
                 }
                 if(currentChannel?.kind=="episode"){
@@ -5130,11 +5144,14 @@ private fun HayTvPlayerSession.PlayerContent(
                     HayalGatedTextField(recordEpisode,{recordEpisode=it.take(160)},label={Text("Bölüm adı / numarası")},singleLine=true,modifier=Modifier.fillMaxWidth())
                 }
                 Text("Kayıt yeri",color=HayTextMuted)
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                    listOf("Cihaz","USB","Bulut").forEach{target->
-                        HayPlayerKey(null,target,34.dp,Modifier.weight(1f),selected=recordTargetMode==target){
-                            recordTargetMode=target;recordTargetUri="";recordTargetError=""
-                            if(target=="Bulut")recordingActions.chooseDrive() else if(target=="USB")runCatching{recordingActions.pickTarget()}.onFailure{recordTargetError="Android klasör seçici açılamadı."}
+                listOf(listOf("Cihaz","USB"),listOf("Bulut","Bulut klasörü")).forEach{targets->
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                        targets.forEach{target->
+                            HayPlayerKey(null,if(target=="Bulut")"Google Drive API" else target,34.dp,Modifier.weight(1f),
+                                selected=recordTargetMode==target,enabled=target!="Bulut klasörü"||canManageHayTvSources(context)){
+                                recordTargetMode=target;recordTargetUri="";recordTargetError=""
+                                if(target=="Bulut")recordingActions.chooseDrive() else if(target in setOf("USB","Bulut klasörü"))runCatching{recordingActions.pickTarget()}.onFailure{recordTargetError="Android klasör seçici açılamadı."}
+                            }
                         }
                     }
                 }
@@ -5143,18 +5160,28 @@ private fun HayTvPlayerSession.PlayerContent(
                         if(recordTargetMode=="Bulut")recordingActions.chooseDrive() else runCatching{recordingActions.pickTarget()}.onFailure{recordTargetError="Android klasör seçici açılamadı."}
                     }
                     if(recordTargetMode=="Bulut"&&recordTargetUri.startsWith(HayTvDriveRecording.PREFIX))Text("Hesap: "+recordTargetUri.removePrefix(HayTvDriveRecording.PREFIX),fontSize=11.sp,color=HayTextMuted)
-                    Text("Kayıt cihazda hazırlanır; bitince USB klasörüne veya seçilen Google Drive hesabına aktarılır. Yerel kopya korunur.",fontSize=11.sp,color=HayTextMuted)
+                    Text("Kayıt önce cihazda hazırlanır; bitince hedefe aktarılır. Bulut klasörü, Android yazılabilir klasör sağlayıcısı sunuyorsa Drive, OneDrive, Dropbox veya ağ depolamasını kullanabilir. Yerel kopya korunur.",fontSize=11.sp,color=HayTextMuted)
                 }
                 if(recordTargetError.isNotBlank())Text(recordTargetError,color=Color(0xFFFFA099),fontSize=11.sp)
-                HayPlayerKey(null,if(backgroundRecordPlan)"Arka plan kaydı: Açık" else "Arka plan kaydı: Kapalı",36.dp,Modifier.fillMaxWidth(),selected=backgroundRecordPlan){backgroundRecordPlan=!backgroundRecordPlan}
+                if(recordPlanMode!="Hızlı")HayPlayerKey(null,if(backgroundRecordPlan)"Arka plan kaydı: Açık" else "Arka plan kaydı: Kapalı",36.dp,Modifier.fillMaxWidth(),selected=backgroundRecordPlan){backgroundRecordPlan=!backgroundRecordPlan}
                 HayPlayerKey(null,if(scheduleRights)"Kayıt hakkım var ✓" else "Kayıt hakkım olduğunu onaylıyorum",36.dp,Modifier.fillMaxWidth(),selected=scheduleRights){scheduleRights=!scheduleRights}
-                Text(if(backgroundRecordPlan)"En fazla 20 plan, aynı anda 4 arka plan kaydı. Android uyku, ağ ve pil kısıtları başlangıcı geciktirebilir." else "Bu seçenek yalnız Player açık ve aynı içerik seçiliyken çalışır.",fontSize=11.sp,color=HayTextMuted)
+                Text(if(HayTvRecordingStartPolicy.background(recordPlanMode,backgroundRecordPlan))"En fazla 20 plan, aynı anda 4 arka plan kaydı. Android uyku, ağ ve pil kısıtları başlangıcı geciktirebilir." else if(recordPlanMode=="Hızlı")"Kayıt hemen başlar; Player açık ve aynı içerik seçiliyken sürer." else "Seçilen saatte başlar; Player açık ve aynı içerik seçili olmalıdır.",fontSize=11.sp,color=HayTextMuted)
                 Text("Yalnız kayıt izni bulunan şifresiz yayınlar. Kayıt başına sınır: 2 saat / 2048 MB.",fontSize=11.sp,color=HayTextMuted)
                 Text(HayTvPlaybackPresentation.recordingCapacityLabel(context.filesDir.usableSpace),fontSize=11.sp,color=HayTextMuted)
                 HayTvRecordingBudgetPanel(context)
                 if (HayTvRecordings.directExtension(providerPlaybackUrl) != null)
                     Text("Doğrudan video dosyası, tamamen alınırsa kaydedilir; erken durdurulan veya eksik dosya saklanmaz.",fontSize=11.sp,color=HayTextMuted)
                 if(recordPlanError.isNotBlank())Text(recordPlanError,color=Color(0xFFFFA099),fontSize=12.sp)
+                Text("Planlı kayıtlar • "+recordPlans.count{it.active},color=HayPurpleBright,fontWeight=FontWeight.Bold)
+                if(recordPlans.none{it.active})Text("Bekleyen arka plan kaydı yok.",color=HayTextMuted,fontSize=11.sp)
+                recordPlans.filter{it.active}.take(20).forEach{plan->
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(LocalTheme.current.panelFill).padding(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                        Text(plan.title,fontWeight=FontWeight.Bold,color=playerPanelInk())
+                        Text(java.text.DateFormat.getDateTimeInstance().format(Date(plan.start))+" – "+java.text.DateFormat.getDateTimeInstance().format(Date(plan.end)),color=HayTextMuted,fontSize=11.sp)
+                        Text(plan.status,color=HayTextMuted,fontSize=11.sp)
+                        HayPlayerKey(Icons.Rounded.Close,"Planı iptal et",32.dp,Modifier.fillMaxWidth()){HayTvScheduledRecording.cancel(context,plan.id);recordPlans=HayTvScheduledRecording.plans(context);scheduleStatus=HayTvScheduledRecording.status(context)}
+                    }
+                }
             }
         },confirmButton={HayTvTextButton(onClick={
             val now=System.currentTimeMillis()
@@ -5171,7 +5198,7 @@ private fun HayTvPlayerSession.PlayerContent(
             when(recordPlanMode){
                 "EPG"->{val program=recordPlanProgram?.takeIf{it in guide.channelPrograms&&it.endMillis>now};start=program?.startMillis?.coerceAtLeast(now);end=program?.endMillis}
                 "Saat"->{val offset=0;start=parseClock(recordStartText,offset);val sameDay=parseClock(recordEndText,offset);end=if(start!=null&&sameDay!=null&&sameDay<start)parseClock(recordEndText,offset+1)else sameDay}
-                else->{start=now;end=start+recordDuration*60000L}
+                else->{start=now;end=HayTvRecordingStartPolicy.quickEnd(now,recordDuration)}
             }
             val actualStart=start?.coerceAtLeast(now)
             if(actualStart==null||end==null||start<now-60000L||end-actualStart !in 60000L..7200000L){recordPlanError="Geçerli bir başlangıç ve bitiş seç. Kayıt süresi 1–120 dakika olmalı."}
@@ -5179,9 +5206,9 @@ private fun HayTvPlayerSession.PlayerContent(
             else if(actualStart<=now+1000L&&!HayTvRecordingBudget.canStart(context)){recordPlanError="Kayıt için ayrılması gereken boş alan yetersiz."}
             else if(!canRecord||entryPlaybackKey in lockedChannelKeys||!mayPlaySelectedEntry){recordPlanError="Bu yayın kayıt için uygun değil."}
             else if(driveSelectionBusy){recordPlanError="Google hesap yetkilendirmesinin tamamlanmasını bekle."}
-            else if(recordTargetMode!="Cihaz"&&recordTargetUri.isBlank()){recordPlanError="USB klasörünü veya Google Drive hesabını seç."}
+            else if(recordTargetMode!="Cihaz"&&recordTargetUri.isBlank()){recordPlanError="USB/bulut klasörünü veya Google Drive hesabını seç."}
             else if(currentChannel?.kind=="episode"&&(recordSeason.isBlank()||recordEpisode.isBlank())){recordPlanError="Sezon ve bölüm bilgisi gerekli."}
-            else if(backgroundRecordPlan){
+            else if(HayTvRecordingStartPolicy.background(recordPlanMode,backgroundRecordPlan)){
                 val channel=currentChannel
                 if(channel==null||localTimeshiftSource==null||localTimeshiftSource.type in setOf("stalker","stremio")||channel.sourceId in setOf("external-share","haycast-received","haytv-recording")||channel.sourceId.isBlank()){recordPlanError="Bu kaynak arka plan kaydı için uygun değil. Şimdi kaydet ve arka planı kapat seçeneğini kullan."}
                 else if(HayTvScheduledRecording.schedule(context,channel.sourceId,channel.id,
@@ -5203,7 +5230,7 @@ private fun HayTvPlayerSession.PlayerContent(
                 if(actualStart<=now+1000L)beginRecording(recordingLimit)else{recordScheduledAt=android.os.SystemClock.elapsedRealtime()+(actualStart-now);scheduleRemaining=((actualStart-now+999L)/1000L).toInt()}
                 recordFocusPulse++
             }
-        }){Text("Kaydı planla")}},dismissButton={HayTvTextButton(onClick={recordPlanDialog=false;recordPlanError="";scheduleRights=false;recordPlanProgram=null}){Text("Vazgeç")}})
+        }){Text(if(recordPlanMode=="Hızlı")"Şimdi başlat" else "Kaydı planla")}},dismissButton={HayTvTextButton(onClick={recordPlanDialog=false;recordPlanError="";scheduleRights=false;recordPlanProgram=null}){Text("Vazgeç")}})
         if (recordingsDialog) HayTvAlertDialog(onDismissRequest = { recordingsDialog = false }, title = { Text("Kayıtlarım") }, text = {
             LaunchedEffect(recordings.size,recordingDelete){if(recordings.isNotEmpty()&&recordingDelete==null){withFrameNanos{};runCatching{recordListFocus.requestFocus()}}}
             LaunchedEffect(Unit){
@@ -6896,8 +6923,8 @@ private fun HayTvPlayerSession.rememberPlayerRecordingActions(scope:kotlinx.coro
         }.onFailure{driveSelectionError("Google hesap seçici bu cihazda açılamadı.")}
     }
     val recordTargetPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){uri->
-        if(uri!=null){
-            val result=runCatching{context.contentResolver.takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)}
+        if(uri!=null&&recordPlanDialog&&recordTargetMode in setOf("USB","Bulut klasörü")&&(recordTargetMode!="Bulut klasörü"||canManageHayTvSources(context))){
+            val result=runCatching{context.contentResolver.takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);require(context.contentResolver.persistedUriPermissions.any{it.uri==uri&&it.isWritePermission})}
             if(result.isSuccess){recordTargetUri=uri.toString();recordTargetError=""}
             else{recordTargetUri="";recordTargetError="Klasör için kalıcı yazma izni alınamadı."}
         }

@@ -2673,7 +2673,7 @@ private fun MosaicMediaPanels(
                         featuredTouchPreviewIndex = featuredIndex
                     } else {
                         featuredTouchPreviewIndex = -1
-                        openHomeMediaEntry(featured)
+                        if(featured!=null) heroDetails=featured else ui.go("haytv")
                     }
                 }
             ) { focused ->
@@ -2941,8 +2941,8 @@ private fun MosaicMediaPanels(
                         FocusBox(Modifier.fillMaxHeight().width(refWidth), shape,
                             selected = index == featuredIndex, bareSurface = true, showFocusBorder = false,
                             focusSection = "scenic_featured_posters", focusIndex = index, contentId = entry.id,
-                            onClick = { if (featuredIndex == index) openHomeMediaEntry(entry) else featuredIndex = index },
-                            onLongClick = { openHomeMediaEntry(entry) }) { focused ->
+                            onClick = { featuredIndex = index; heroDetails = entry },
+                            onLongClick = { heroDetails = entry }) { focused ->
                             Box(Modifier.fillMaxSize().clip(shape).background(hayalSurfaceBrush(homeTheme, focused))
                                 .border(if (focused || index == featuredIndex) 2.dp else 1.dp,
                                     if (focused || index == featuredIndex) homeFocus(homeTheme) else hayalOutline(homeTheme), shape)) {
@@ -2977,7 +2977,7 @@ private fun MosaicMediaPanels(
                     itemsIndexed(entries.take(12),key={i,e->"${scenicPosterKey(e)}-$i"}){i,entry->
                         val shape=RoundedCornerShape(9.dp)
                         FocusBox(Modifier.width(height*premiumLayout.referencePosterAspectRatio()).fillMaxHeight(),shape,bareSurface=true,
-                            focusSection="web_shelf_$title",focusIndex=i,contentId=entry.id,onClick={openHomeMediaEntry(entry)},onLongClick={openHomeMediaEntry(entry)}){focused->
+                            focusSection="web_shelf_$title",focusIndex=i,contentId=entry.id,onClick={heroDetails=entry},onLongClick={heroDetails=entry}){focused->
                             Box(Modifier.fillMaxSize().clip(shape).background(hayalSurfaceBrush(homeTheme,focused)).border(if(focused)2.dp else 1.dp,hayalOutline(homeTheme),shape)){
                                 val model=entry.artwork.takeIf{it.isNotBlank()}?:entry.artworkBitmap
                                 if(model!=null)AsyncImage(model,entry.title,Modifier.fillMaxSize(),contentScale=androidx.compose.ui.layout.ContentScale.Crop)
@@ -3052,7 +3052,7 @@ private fun MosaicMediaPanels(
                     Box(Modifier.fillMaxSize().background(hayalSurfaceBrush(homeTheme,focused)),contentAlignment=Alignment.Center){Text("HayPlayer kaynaklarını aç",color=homeInk(homeTheme),fontSize=11.sp)}
                 }else LazyRow(Modifier.fillMaxWidth().weight(1f).focusGroup(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                     itemsIndexed(entries.take(20),key={i,e->"${scenicPosterKey(e)}-$i"}){i,entry->
-                        FocusBox(Modifier.width((if(premiumLayout==PremiumHomeLayout.THEATER)104.dp else 117.dp)*(if(htmlCardStyle.width>2)1.20f else 1f)).fillMaxHeight().then(if(htmlCardStyle.shadow>0)Modifier.shadow((htmlCardStyle.shadow*2).dp,homeTheme.shape())else Modifier),homeTheme.shape(),onClick={openHomeMediaEntry(entry)},onLongClick={openHomeMediaEntry(entry)}){focused->
+                        FocusBox(Modifier.width((if(premiumLayout==PremiumHomeLayout.THEATER)104.dp else 117.dp)*(if(htmlCardStyle.width>2)1.20f else 1f)).fillMaxHeight().then(if(htmlCardStyle.shadow>0)Modifier.shadow((htmlCardStyle.shadow*2).dp,homeTheme.shape())else Modifier),homeTheme.shape(),onClick={heroDetails=entry},onLongClick={heroDetails=entry}){focused->
                             Box(Modifier.fillMaxSize().clip(homeTheme.shape()).background(hayalSurfaceBrush(homeTheme,focused))){
                                 val model=entry.artwork.takeIf{it.isNotBlank()}?:entry.artworkBitmap
                                 if(tab=="Kanallar")Column(Modifier.fillMaxSize().padding(3.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){

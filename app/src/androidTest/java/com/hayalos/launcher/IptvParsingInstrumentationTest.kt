@@ -176,6 +176,24 @@ class IptvParsingInstrumentationTest {
     }
 
     @Test
+    fun explicitGuideUsesUnambiguousDisplayNameWhenIdsDoNotMatch() {
+        val entry=IptvEntry(id="actual",name="TRT 1 HD",streamUrl="https://stream.example/trt.m3u8",epgId="local-trt")
+        val xml="""<tv><programme channel="provider42" start="20261228180000 +0000" stop="20261228190000 +0000"><title>Program</title></programme><channel id="provider42"><display-name>TR: TRT 1</display-name></channel></tv>"""
+        val programs=IptvNexusCatalog.parseGuideForTest(xml,listOf(entry),"s")
+        assertEquals("local-trt",programs.single().channelId)
+        assertEquals("s",programs.single().sourceId)
+        assertTrue(IptvNexusCatalog.parseGuideForTest(xml,listOf(entry,entry.copy(id="other",epgId="other-trt")),"s").isEmpty())
+    }
+
+    @Test
+    fun xmltvDoesNotAttachUnmatchedOrWrongSourcePrograms() {
+        val entry=IptvEntry(id="one",name="Kanal D",streamUrl="https://stream.example/a.m3u8",epgId="channel")
+        val xml="""<tv><channel id="remote"><display-name>Show TV</display-name></channel><programme channel="remote" start="20261228180000 +0000" stop="20261228190000 +0000"><title>Program</title></programme></tv>"""
+        assertTrue(IptvNexusCatalog.parseGuideForTest(xml,listOf(entry),"one-source").isEmpty())
+        assertTrue(IptvNexusCatalog.parseGuideForTest(xml,listOf(entry.copy(name="Show TV",sourceId="other-source")),"one-source").isEmpty())
+    }
+
+    @Test
     fun parsesLargeFlatJsonCatalogWithoutDroppingEntries() {
         val json = buildString {
             append('[')

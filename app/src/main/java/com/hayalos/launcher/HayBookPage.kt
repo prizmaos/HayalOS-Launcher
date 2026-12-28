@@ -357,6 +357,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
     var autoRead by rememberSaveable{mutableStateOf(true)}
     var animate by rememberSaveable{mutableStateOf(true)}
     var showLibrary by rememberSaveable{mutableStateOf(true)}
+    var libraryFullscreen by rememberSaveable{mutableStateOf(false)}
     var drawerOpen by rememberSaveable(bookLayout.name){mutableStateOf(bookLayout.initialDrawer(cfg.screenWidthDp >= 650 && cfg.screenWidthDp > cfg.screenHeightDp))}
     var popularShelf by rememberSaveable{mutableStateOf(false)}
     val referenceAtlas=rememberShelfDecor()
@@ -420,13 +421,14 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
     var returningFromReader by rememberSaveable{mutableStateOf(false)}
     val visibleLines=remember(chosen){mutableStateMapOf<Int,List<Int>>()}
     fun spreadStart(index:Int):Int=if(doublePage&&landscape)index.coerceAtLeast(0)/2*2 else index.coerceAtLeast(0)
-    LaunchedEffect(controls,showLibrary,drawerOpen,examOpen,dialog,tab,book?.id){
+    LaunchedEffect(controls,showLibrary,libraryFullscreen,drawerOpen,examOpen,dialog,tab,book?.id){
         if(!examOpen&&dialog.isBlank()){
             textFocus=false
             withFrameNanos{}
             runCatching{
                 if(showLibrary&&controls){
-                    if(drawerOpen) {
+                    if(libraryFullscreen) requestBookFocus(featuredFocus,referenceFirst,menuToggle)
+                    else if(drawerOpen) {
                         if(bookLayout==HayBookLayout.NOVA)requestBookFocus(tabMenuFocus,first,menuToggle) else first.requestFocus()
                     }
                     else if(returningFromReader){
@@ -840,7 +842,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
         HayBookLibrary.marks(ctx,chosen,marks)
     }
     fun toggleFavorite(){if(book==null)return;favorites=if(chosen in favorites)favorites-chosen else favorites+chosen;HayBookLibrary.favorites(ctx,favorites)}
-    fun back(){when{dialog.isNotBlank()->{if(previewing)stopSpeech();dialog="";textFocus=false};!controls->{controls=true};!showLibrary->{returnToLibrary()};drawerOpen->{drawerOpen=false};else->{savePosition();stopSpeech();onBack()}}}
+    fun back(){when{dialog.isNotBlank()->{if(previewing)stopSpeech();dialog="";textFocus=false};showLibrary&&libraryFullscreen->{libraryFullscreen=false};!controls->{controls=true};!showLibrary->{returnToLibrary()};drawerOpen->{drawerOpen=false};else->{savePosition();stopSpeech();onBack()}}}
     BackHandler{back()}
     DisposableEffect(ctx){var current:Context?=ctx;while(current!=null&&current !is MainActivity)current=(current as? ContextWrapper)?.baseContext;val owner=current as? MainActivity;var last=0L;val h:(MotionEvent)->Boolean={e->val code=bookAxisDirection(e.getAxisValue(MotionEvent.AXIS_X),e.getAxisValue(MotionEvent.AXIS_Y))?:bookAxisDirection(e.getAxisValue(MotionEvent.AXIS_HAT_X),e.getAxisValue(MotionEvent.AXIS_HAT_Y));if(code!=null&&android.os.SystemClock.uptimeMillis()-last>170){last=android.os.SystemClock.uptimeMillis();dispatchPhoneRemoteKey(ctx,code)};true};owner?.bookJoystickHandler=h;onDispose{if(owner!=null&&owner.bookJoystickHandler===h)owner.bookJoystickHandler=null}}
     if(examOpen){HayBookExamPage(onBack={examOpen=false},onPdf={source->if(!busy){busy=true;scope.launch{try{val record=withContext(Dispatchers.IO){HayBookLibrary.downloadDrivingPdf(ctx,source)};books=HayBookLibrary.books(ctx);examOpen=false;selectBook(record.id);tab=0}catch(c:CancellationException){throw c}catch(ex:Exception){error=ex.message.orEmpty().ifBlank{"Belge açılamadı."};examOpen=false}finally{busy=false}}}});return}
@@ -862,7 +864,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                 val trackRepeat=!controls&&!showLibrary&&code in setOf(NativeKey.KEYCODE_DPAD_UP,NativeKey.KEYCODE_DPAD_DOWN)
                 if(openMenu){if(e.type==KeyEventType.KeyUp&&!e.nativeKeyEvent.isCanceled)controls=true}
                 else if(e.type==KeyEventType.KeyDown&&(e.nativeKeyEvent.repeatCount==0||trackRepeat))when(code){
-                NativeKey.KEYCODE_MENU,NativeKey.KEYCODE_BUTTON_START->if(!showLibrary)controls=true else drawerOpen=!drawerOpen
+                NativeKey.KEYCODE_MENU,NativeKey.KEYCODE_BUTTON_START->if(!showLibrary)controls=true else if(libraryFullscreen)libraryFullscreen=false else drawerOpen=!drawerOpen
                 NativeKey.KEYCODE_F1->if(!speaking)toggleRead()
                 NativeKey.KEYCODE_F2->stopSpeech()
                 NativeKey.KEYCODE_F3->moveReadingOffset(-1)
@@ -1176,13 +1178,24 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
 
                     if(!audio&&textPages.isNotEmpty()&&loadedId==book?.id)BookKey("Metinde ara",Icons.Rounded.Search,Modifier.fillMaxWidth()){dialog="Kitap içinde ara"}
                     if(wordbookAllowed)BookKey("Kelime defteri",Icons.Rounded.Quiz,Modifier.fillMaxWidth(),contentId="wordbook_candidates"){openWordbook()}
-                }}else BookKey("Okuma menüsü",Icons.Rounded.FullscreenExit,Modifier.fillMaxWidth().focusRequester(readerFocus)){controls=true}
+                }}else Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    if(!audio){BookKey("Önceki",Icons.Rounded.SkipPrevious,Modifier.weight(1f)){turn(-1,spread)};Text("Sayfa ${if(total>0)page+1 else 0} / $total",color=BookMuted,fontSize=12.sp,modifier=Modifier.weight(1f))}
+                    BookKey("Okuma menüsü",Icons.Rounded.FullscreenExit,Modifier.weight(1.5f).focusRequester(readerFocus)){controls=true}
+                    if(!audio)BookKey("Sonraki",Icons.Rounded.SkipNext,Modifier.weight(1f)){turn(1,spread)}
+                }
             }
         }
         Column(Modifier.fillMaxSize().padding(if(showLibrary&&controls)0.dp else 6.dp),verticalArrangement=Arrangement.spacedBy(if(showLibrary&&controls)0.dp else 4.dp)){
             if(busy){if(operationProgress>=0f)LinearProgressIndicator(progress={operationProgress.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth(),color=BookGold)else LinearProgressIndicator(Modifier.fillMaxWidth(),color=BookGold);if(operationLabel.isNotBlank())Text(operationLabel,color=BookGold,fontSize=11.sp)}
             if(error.isNotBlank())Text(error,color=Color(0xFFFFBBA5),fontSize=12.sp)
             if(showLibrary&&controls){
+                if(libraryFullscreen){
+                    Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        Text("HayBook • Tam ekran kütüphane",color=BookGold,fontSize=15.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+                        BookKey("Tam ekrandan çık",Icons.Rounded.FullscreenExit,Modifier.width(160.dp).focusRequester(menuToggle),contentId="book_library_fullscreen_exit"){libraryFullscreen=false}
+                    }
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberHayalScrollState("haybook_fullscreen_shelf_$tab"))){shelf()}
+                }else{
                 if(htmlBook)HtmlModuleHeader(LocalTheme.current,"haybook",Modifier.height(htmlHeaderHeight),{savePosition();stopSpeech();onBack()},{htmlBookTools=!htmlBookTools})
                 if(!htmlBook||htmlBookTools)Row(Modifier.fillMaxWidth().height(if(htmlBook)38.dp else if(wide)52.dp else 48.dp).background(Brush.horizontalGradient(if(bookLayout==HayBookLayout.LEGACY)listOf(Color(0xFF2C201C),Color(0xFF192337),Color(0xFF111722)) else listOf(visiblePalette.panel,visiblePalette.surface))).padding(horizontal=10.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
                     BookKey("",if(drawerOpen)Icons.Rounded.Close else Icons.Rounded.Menu,Modifier.width(39.dp).focusRequester(menuToggle)){drawerOpen=!drawerOpen}
@@ -1191,6 +1204,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                     if(wide){Box(Modifier.width(1.dp).height(23.dp).background(BookGold.copy(.65f)));Text("Dijital Kütüphane",color=if(bookLayout==HayBookLayout.LEGACY)Color(0xFFE3D7C5) else BookMuted,fontFamily=FontFamily.Serif,fontSize=14.sp);Spacer(Modifier.width(14.dp))}
                     BookKey(if(query.isBlank())"Kitap veya yazar ara" else query,Icons.Rounded.Search,Modifier.weight(1f)){tab=0;drawerOpen=false;dialog="Kitap ara"}
                     BookKey(if(wide)"Filtrele" else "",Icons.Rounded.FilterList,Modifier.width(if(wide)106.dp else 38.dp)){tab=0;drawerOpen=false;dialog="Kitap filtreleri"}
+                    BookKey("",Icons.Rounded.Fullscreen,Modifier.width(40.dp),contentId="book_library_fullscreen"){drawerOpen=false;libraryFullscreen=true}
                 }
                 if(bookLayout.topCategories&&!drawerOpen){
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberHayalScrollState("haybook_mosaic_tabs")).focusGroup().padding(horizontal=8.dp,vertical=4.dp),horizontalArrangement=Arrangement.spacedBy(5.dp)){
@@ -1287,6 +1301,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                     if(showIvoryReading&&bookLayout!=HayBookLayout.THEATER)Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberHayalScrollState("haybook_shelf_$tab"))){shelf()}
                 }
                 if(htmlBook)HtmlModuleDock(Modifier.fillMaxWidth().padding(horizontal=htmlFrameInset,vertical=4.dp).height(39.dp))
+                }
             }
             else{Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberHayalScrollState("haybook_reader_${book?.id ?: "none"}"))){
                 if(controls)BookKey("Kütüphanem",Icons.Rounded.ArrowBack,Modifier.fillMaxWidth()){returnToLibrary()}

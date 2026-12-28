@@ -2525,6 +2525,7 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
     var backupVerifyOnly by remember { mutableStateOf(false) }
     var backupRestoreBusy by remember { mutableStateOf(false) }
     var cloudFolder by remember { mutableStateOf<android.net.Uri?>(null) }
+    var cloudManualFile by remember { mutableStateOf<android.net.Uri?>(null) }
     var cloudEncryptedImport by remember { mutableStateOf<String?>(null) }
     var cloudPassword by remember { mutableStateOf("") }
     var cloudBusy by remember { mutableStateOf(false) }
@@ -2623,6 +2624,9 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
     }
     val cloudFolderPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){uri->
         if(uri!=null){cloudPassword="";cloudFolder=uri}
+    }
+    val cloudManualPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->
+        if(uri!=null&&uri.scheme=="content"&&AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN){cloudPassword="";cloudManualFile=uri}
     }
     var showSettingsResetConfirm by rememberSaveable { mutableStateOf(false) }
     var showChildReadingSettings by remember{mutableStateOf(false)}
@@ -3132,6 +3136,7 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
         )
         13 -> listOf(
             SRow("Otomatik şifreli yedekleme","Bulut eşitlemesi destekleyen belge sağlayıcısı veya yerel klasör seç; parola yalnız cihazda şifreli saklanır",if(HayalCloudBackup.enabled(ctx))"Klasörü değiştir" else "Kur"){cloudFolderPicker.launch(null)},
+            SRow("Buluta şifreli dosya kaydet","Drive, OneDrive, Dropbox veya başka bir yazılabilir Android belge sağlayıcısını seç. Uygulamasının oturumu gerekir; doğrudan OAuth gerekmez.","Konum seç"){if(AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN&&!cloudBusy)cloudManualPicker.launch("HayalOS-Sifreli-"+java.text.SimpleDateFormat("yyyyMMdd-HHmmss",java.util.Locale.ROOT).format(java.util.Date())+".json")},
             SRow("Yedekleme sıklığı","Otomatik yedek internet bağlantısı varken planlanır",if(HayalCloudBackup.interval(ctx)==1L)"Günlük" else "Haftalık"){HayalCloudBackup.setInterval(ctx);backupSettingsRevision++},
             SRow("Şimdi yedekle",cloudStatus,"Başlat"){if(HayalCloudBackup.enabled(ctx)){HayalCloudBackup.now(ctx);cloudStatus="Yedekleme sırada"}else cloudFolderPicker.launch(null)},
             SRow("Yedek geçmişi","Bu cihazın doğruladığı son 20 dosya","Göster"){cloudHistory=true},
@@ -3828,18 +3833,18 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
             dismissButton = { TextButton(onClick = { showSettingsResetConfirm = false }) { Text("Vazgeç") } }
         )
     }
-    if(cloudFolder!=null||cloudEncryptedImport!=null||driveUploadRequested||driveRestoreFile!=null){
+    if(cloudFolder!=null||cloudManualFile!=null||cloudEncryptedImport!=null||driveUploadRequested||driveRestoreFile!=null){
         val importing=cloudEncryptedImport!=null||driveRestoreFile!=null
         val uploadingToDrive=driveUploadRequested
         HayalDialogFocusGuard("settings_cloud_backup_pass")
-        AlertDialog(onDismissRequest={if(!cloudBusy){cloudFolder=null;cloudEncryptedImport=null;driveUploadRequested=false;driveRestoreFile=null;cloudPassword=""}},
-            title={Text(if(importing)"Şifreli yedeği aç" else if(uploadingToDrive)"Drive’a şifreli yedek yükle" else "Otomatik yedek parolası")},
+        AlertDialog(onDismissRequest={if(!cloudBusy){cloudFolder=null;cloudManualFile=null;cloudEncryptedImport=null;driveUploadRequested=false;driveRestoreFile=null;cloudPassword=""}},
+            title={Text(if(importing)"Şifreli yedeği aç" else if(uploadingToDrive)"Drive’a şifreli yedek yükle" else if(cloudManualFile!=null)"Buluta şifreli dosya kaydet" else "Otomatik yedek parolası")},
             text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text(when { importing -> "Yedek oluşturulurken belirlenen parolayı gir. Drive dosyası indirilip yerel olarak çözülecek."; uploadingToDrive -> "En az 10 karakterli bir yedek parolası gir. Yedek Google’a gönderilmeden önce cihazda AES-256-GCM ile şifrelenir; parolayı kaydetmez ve unutursan geri yüklenemez."; else -> "En az 10 karakterli parola belirle ve güvenli yerde sakla. Başka cihazda geri yüklemek için gerekir. Bulut eşitlemesini seçilen depolama sağlayıcısı yapar." })
                 OutlinedTextField(value=cloudPassword,onValueChange={cloudPassword=it},singleLine=true,label={Text("Yedek parolası")},visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation(),enabled=!cloudBusy)
             }},
             confirmButton={TextButton(enabled=!cloudBusy&&cloudPassword.length>=10,onClick={
-                val folder=cloudFolder;val input=cloudEncryptedImport;val restoreFile=driveRestoreFile;val uploadDrive=driveUploadRequested;val password=cloudPassword;val token=driveAccessToken
+                val folder=cloudFolder;val manualFile=cloudManualFile;val input=cloudEncryptedImport;val restoreFile=driveRestoreFile;val uploadDrive=driveUploadRequested;val password=cloudPassword;val token=driveAccessToken
                 cloudBusy=true
                 scope.launch{
                     val result=withContext(Dispatchers.IO){runCatching{
@@ -3852,24 +3857,34 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
                                 driveClient.uploadEncryptedBackup(requireNotNull(token),name,encrypted).getOrThrow()
                                 "__DRIVE_UPLOAD_SUCCESS__"
                             }
+                            manualFile!=null -> {
+                                check(AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN){"Ana kullanıcı gerekli."}
+                                val encrypted=HayalCloudBackup.createEncryptedBackup(ctx,password)
+                                check(AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN)
+                                ctx.contentResolver.openOutputStream(manualFile,"wt")?.bufferedWriter(Charsets.UTF_8)?.use{it.write(encrypted)}
+                                    ?: error("Belge sağlayıcısı yazmaya izin vermiyor.")
+                                check(HayalCloudBackup.readBounded(ctx,manualFile)==encrypted){"Yazılan belge doğrulanamadı."}
+                                "__DOCUMENT_UPLOAD_SUCCESS__"
+                            }
                             else -> {HayalCloudBackup.configure(ctx,requireNotNull(folder),password);""}
                         }
                     }}
                     cloudBusy=false
                     result.onSuccess{decoded->
-                        cloudFolder=null;cloudEncryptedImport=null;driveUploadRequested=false;driveRestoreFile=null;cloudPassword=""
+                        cloudFolder=null;cloudManualFile=null;cloudEncryptedImport=null;driveUploadRequested=false;driveRestoreFile=null;cloudPassword=""
                         when {
                             input!=null||restoreFile!=null -> pendingBackupRestore=decoded
                             uploadDrive -> { driveStatus="Şifreli yedek Drive appDataFolder’a yüklendi";Toast.makeText(ctx,"Yedek şifrelendi ve Google Drive’a yüklendi.",Toast.LENGTH_LONG).show();driveAccessToken?.let(::loadDriveBackups) }
+                            manualFile!=null -> {cloudStatus="Şifreli dosya sağlayıcıda doğrulandı";Toast.makeText(ctx,"Şifreli dosya yazıldı ve geri okunarak doğrulandı. Bulut eşitlemesini sağlayıcı yönetir.",Toast.LENGTH_LONG).show()}
                             else -> {backupSettingsRevision++;cloudStatus=HayalCloudBackup.status(ctx)}
                         }
                     }.onFailure{error->
                         if(error.message.orEmpty().contains("süresi doldu",ignoreCase=true))driveAccessToken=null
-                        Toast.makeText(ctx,when { restoreFile!=null -> "Drive’dan indirme/parola doğrulama başarısız. Parolayı, bağlantıyı ve Drive erişimini kontrol et.";uploadDrive -> "Drive yedeği yüklenemedi: ${error.message.orEmpty()}";importing -> "Parola yanlış veya yedek bozuk.";else -> "Yedekleme kurulamadı. Yazılabilir bir klasör seç." },Toast.LENGTH_LONG).show()
+                        Toast.makeText(ctx,when { restoreFile!=null -> "Drive’dan indirme/parola doğrulama başarısız. Parolayı, bağlantıyı ve Drive erişimini kontrol et.";uploadDrive -> "Drive yedeği yüklenemedi: ${error.message.orEmpty()}";importing -> "Parola yanlış veya yedek bozuk.";manualFile!=null -> "Şifreli dosya yazılamadı veya doğrulanamadı. Sağlayıcının oturumunu ve yazma iznini kontrol et.";else -> "Yedekleme kurulamadı. Yazılabilir bir klasör seç." },Toast.LENGTH_LONG).show()
                     }
                 }
-            }){Text(if(cloudBusy)"İşleniyor…" else if(importing)"İndir ve aç" else if(uploadingToDrive)"Şifrele ve yükle" else "Etkinleştir")}},
-            dismissButton={TextButton(enabled=!cloudBusy,onClick={cloudFolder=null;cloudEncryptedImport=null;driveUploadRequested=false;driveRestoreFile=null;cloudPassword=""}){Text("Vazgeç")}})
+            }){Text(if(cloudBusy)"İşleniyor…" else if(importing)"İndir ve aç" else if(uploadingToDrive||cloudManualFile!=null)"Şifrele ve kaydet" else "Etkinleştir")}},
+            dismissButton={TextButton(enabled=!cloudBusy,onClick={cloudFolder=null;cloudManualFile=null;cloudEncryptedImport=null;driveUploadRequested=false;driveRestoreFile=null;cloudPassword=""}){Text("Vazgeç")}})
     }
     if(showChildReadingSettings)HayBookChildSettingsDialog(onDismiss={showChildReadingSettings=false})
     if(showSettingsDependencies){
