@@ -33,3 +33,23 @@ Ekran görüntüsü ve UI testleri için etiketler:
 
 Fiziksel TV ve Android emulator doğrulaması, gerçek yayın değil yerel izinli
 test medyası ve EPG fixture'larıyla yapılmalıdır.
+
+## Kontrol katmanı kenarları ve panel sınırları
+
+Atlas, Prizma, İmza ve İçeriğe Özel düzenlerinin üst menü, yan katalog ve alt
+kontrol şeritleri kalibre edilmiş kullanılabilir alanın kenarlarına oturur.
+Onaylı HTML düzenlerindeki orantılı dış kenar boşluğu (34/1280), panel aralığı
+(13/1280) ve görüntü içi yüzen EPG korunur. Kontrollerin açılması ve gizlenmesi
+aynı oynatma oturumunu kullanır.
+
+Alt yığının gerçek ölçülen yüksekliği; kategori, kanal/poster şeridi, zaman
+çizgisi ve taşıma düğmeleri dahil olmak üzere yan paneller ile çerçeveli
+görüntünün alt sınırını belirler. Üst araç satırı ölçülerek panel başlangıcı
+hesaplanır; dizi kategori şeridi gerçek sağ katalog genişliğinden kalan
+alana sığar. Bölüm ekranında sezon filtresi yalnızca kanal/bölüm panelindedir.
+Güvenli alan açıksa, çerçeveli görüntü ile kontrol panelleri aynı koordinat
+sistemine oturur; kontroller gizlenince tam ekran görüntü değişmez.
+
+Yerel fixture UI denetimleri önceki yedi ekran yakalamasını korurken alt/yan
+kenar hizasını, video-katalog sınırını, kategori ile sağ panel ayrımını ve
+alt şeritlerin üst üste binmemesini de kontrol eder. Fiziksel TV kabulü ayrıdır.

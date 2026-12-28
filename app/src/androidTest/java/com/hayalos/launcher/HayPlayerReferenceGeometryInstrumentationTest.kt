@@ -99,6 +99,26 @@ class HayPlayerReferenceGeometryInstrumentationTest {
             fun await(tag:String){
                 screen.waitUntil(timeoutMillis=15000){screen.onAllNodesWithTag(tag,useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()}
             }
+            // Use the calibrated control layer (not the device window) as the edge contract.
+            fun bounds(tag:String)=screen.onNodeWithTag(tag,useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
+            fun assertBottomDock(tag:String){
+                await(tag)
+                val root=bounds("hayplayer_control_dock_area")
+                val footer=bounds(tag)
+                assertTrue("$tag must reach the usable bottom edge",kotlin.math.abs(footer.bottom-root.bottom)<=3f)
+                assertTrue("$tag must span the usable left and right edges",kotlin.math.abs(footer.left-root.left)<=3f&&kotlin.math.abs(footer.right-root.right)<=3f)
+            }
+            fun assertSideDock(tag:String,left:Boolean){
+                await(tag)
+                val root=bounds("hayplayer_control_dock_area")
+                val panel=bounds(tag)
+                assertTrue("$tag must reach the usable ${if(left) "left" else "right"} edge",kotlin.math.abs(if(left)panel.left-root.left else panel.right-root.right)<=3f)
+                assertTrue("$tag must remain visible",panel.height>0f&&panel.width>0f&&panel.top>=root.top-3f&&panel.bottom<=root.bottom+3f)
+            }
+            fun assertAbove(upper:String,lower:String){
+                await(upper);await(lower)
+                assertTrue("$upper must not cover $lower",bounds(upper).bottom<=bounds(lower).top+3f)
+            }
             var previousPanel:String?=null
             fun capture(style:String,kind:String,tag:String){
                 checkpoint="capture $style/$kind ($tag)"
@@ -172,18 +192,40 @@ class HayPlayerReferenceGeometryInstrumentationTest {
             await("hayplayer_atlas_video")
             await("hayplayer_compact_live_guide")
             await("hayplayer_reference_tv_footer")
+            assertBottomDock("hayplayer_context_tv_controls")
+            assertSideDock("hayplayer_context_atlas_rail",true)
+            assertAbove("hayplayer_context_atlas_rail","hayplayer_context_tv_controls")
+            assertAbove("hayplayer_atlas_video","hayplayer_context_tv_controls")
+            assertTrue("Atlas video must stay right of the left catalog",bounds("hayplayer_context_atlas_rail").right<=bounds("hayplayer_atlas_video").left+3f)
             capture("prism","live","hayplayer_context_prism_modes")
             await("hayplayer_prism_card")
             await("hayplayer_prism_transport")
             await("hayplayer_compact_live_guide")
             assertInlineCatalog("prism","hayplayer_context_prism_rail")
+            assertBottomDock("hayplayer_context_tv_controls")
+            assertSideDock("hayplayer_context_prism_modes",false)
+            assertAbove("hayplayer_context_prism_modes","hayplayer_inline_categories_prism")
+            assertAbove("hayplayer_context_prism_rail","hayplayer_context_tv_controls")
             capture("signature","live","hayplayer_context_signature_grid")
             await("hayplayer_signature_epg_column")
             assertInlineCatalog("signature","hayplayer_context_signature_rail")
             val grid=screen.onNodeWithTag("hayplayer_context_signature_grid",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
             val epg=screen.onNodeWithTag("hayplayer_context_tv_info",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
             assertTrue("Signature EPG must be right of its grid",grid.right<=epg.left+2f)
+            assertBottomDock("hayplayer_context_tv_controls")
+            assertSideDock("hayplayer_context_tv_info",false)
+            assertAbove("hayplayer_context_signature_rail","hayplayer_context_tv_controls")
+            assertTrue("Signature video must not cover its central catalog",bounds("hayplayer_signature_video").right<=bounds("hayplayer_context_signature_rail").left+3f)
             capture("content_adaptive","live","hayplayer_content_tv_separate_categories")
+            assertBottomDock("hayplayer_context_tv_controls")
+            assertSideDock("hayplayer_context_content_adaptive_rail",true)
+            assertAbove("hayplayer_context_content_adaptive_rail","hayplayer_context_tv_controls")
+            checkpoint="content series category strip"
+            screen.onNodeWithContentDescription("Dizi",useUnmergedTree=true).performClick()
+            await("hayplayer_series_top_categories")
+            await("hayplayer_context_content_adaptive_rail")
+            assertTrue("Series category strip must stop before the right catalog",bounds("hayplayer_series_top_categories").right<=bounds("hayplayer_context_content_adaptive_rail").left+3f)
+            assertTrue("Series categories must not be duplicated in the side panel",screen.onAllNodesWithTag("hayplayer_inline_categories_side",useUnmergedTree=true).fetchSemanticsNodes().isEmpty())
             capture("content_adaptive","movie","hayplayer_content_film_categories")
             await("hayplayer_reference_vod_title")
             await("hayplayer_context_film_controls")
@@ -192,10 +234,17 @@ class HayPlayerReferenceGeometryInstrumentationTest {
             val timeline=screen.onNodeWithTag("hayplayer_reference_vod_timeline",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
             val transport=screen.onNodeWithTag("hayplayer_reference_vod_transport",useUnmergedTree=true).fetchSemanticsNode().boundsInRoot
             assertTrue("Content VOD timeline must be above the dedicated action strip",timeline.bottom<=transport.top+2f)
+            assertBottomDock("hayplayer_context_film_controls")
+            assertAbove("hayplayer_context_film_info","hayplayer_content_film_categories")
+            assertAbove("hayplayer_context_content_adaptive_rail","hayplayer_context_film_controls")
             capture("content_adaptive","episode","hayplayer_context_series_seasons")
             await("hayplayer_context_series_controls")
             await("hayplayer_reference_vod_timeline")
             await("hayplayer_reference_vod_transport")
+            assertBottomDock("hayplayer_context_series_controls")
+            assertSideDock("hayplayer_context_content_adaptive_rail",false)
+            assertAbove("hayplayer_context_content_adaptive_rail","hayplayer_context_series_controls")
+            assertTrue("Episode mode uses one season strip, not a duplicate category strip",screen.onAllNodesWithTag("hayplayer_series_top_categories",useUnmergedTree=true).fetchSemanticsNodes().isEmpty())
             capture("content_adaptive","radio","hayradio-full-station-stage")
         }catch(t:Throwable){
             failure=t
