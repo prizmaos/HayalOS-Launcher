@@ -1181,6 +1181,12 @@ private fun HayTvPlayerSession.PlayerContent(
     var localRecordId by remember(entryPlaybackKey){mutableStateOf("")}
     var localRecordTitle by remember(entryPlaybackKey){mutableStateOf("")}
     var localRecordTarget by remember(entryPlaybackKey){mutableStateOf("")}
+    var webDavAddress by remember(entryPlaybackKey){mutableStateOf("")}
+    var webDavUser by remember(entryPlaybackKey){mutableStateOf("")}
+    var webDavPassword by remember(entryPlaybackKey){mutableStateOf("")}
+    LaunchedEffect(recordPlanDialog){
+        if(!recordPlanDialog){webDavAddress="";webDavUser="";webDavPassword=""}
+    }
 
     var recordSeason by remember(entryPlaybackKey){mutableStateOf(Regex("(?i)S([0-9]+)E").find(currentChannel?.name.orEmpty())?.groupValues?.get(1)?:Regex("[0-9]+").find(currentChannel?.group.orEmpty())?.value.orEmpty())}
     var recordEpisode by remember(entryPlaybackKey){mutableStateOf(currentChannel?.name.orEmpty())}
@@ -5144,18 +5150,35 @@ private fun HayTvPlayerSession.PlayerContent(
                     HayalGatedTextField(recordEpisode,{recordEpisode=it.take(160)},label={Text("Bölüm adı / numarası")},singleLine=true,modifier=Modifier.fillMaxWidth())
                 }
                 Text("Kayıt yeri",color=HayTextMuted)
-                listOf(listOf("Cihaz","USB"),listOf("Bulut","Bulut klasörü")).forEach{targets->
+                listOf(listOf("Cihaz","USB"),listOf("Bulut","Bulut klasörü"),listOf("Sunucu")).forEach{targets->
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                         targets.forEach{target->
                             HayPlayerKey(null,if(target=="Bulut")"Google Drive API" else target,34.dp,Modifier.weight(1f),
-                                selected=recordTargetMode==target,enabled=target!="Bulut klasörü"||canManageHayTvSources(context)){
+                                selected=recordTargetMode==target,enabled=target !in setOf("Bulut klasörü","Sunucu")||canManageHayTvSources(context)){
+                                if(recordTargetMode=="Sunucu")HayTvWebDavRecording.forget(context,recordTargetUri)
                                 recordTargetMode=target;recordTargetUri="";recordTargetError=""
                                 if(target=="Bulut")recordingActions.chooseDrive() else if(target in setOf("USB","Bulut klasörü"))runCatching{recordingActions.pickTarget()}.onFailure{recordTargetError="Android klasör seçici açılamadı."}
                             }
                         }
                     }
                 }
-                if(recordTargetMode!="Cihaz"){
+                if(recordTargetMode=="Sunucu"){
+                    Text("HTTPS WebDAV • Nextcloud, NAS veya kendi sunucun",color=HayTextMuted,fontSize=12.sp)
+                    if(recordTargetUri.startsWith(HayTvWebDavRecording.PREFIX)){
+                        Text("Sunucu hedefi hazır. Kayıt tamamlanınca ayrı klasöre gönderilir ve dosyalar doğrulanır.",color=HayTextMuted,fontSize=11.sp)
+                        HayPlayerKey(null,"Hedefi değiştir",34.dp,Modifier.fillMaxWidth()){HayTvWebDavRecording.forget(context,recordTargetUri);recordTargetUri=""}
+                    }else{
+                        OutlinedTextField(webDavAddress,{webDavAddress=it.take(2048)},label={Text("HTTPS WebDAV klasör adresi")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(webDavUser,{webDavUser=it.take(256)},label={Text("Kullanıcı adı (isteğe bağlı)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(webDavPassword,{webDavPassword=it.take(1024)},label={Text("Parola / uygulama parolası")},singleLine=true,visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
+                        HayPlayerKey(null,"Sunucu hedefini Kaydet",36.dp,Modifier.fillMaxWidth(),enabled=canManageHayTvSources(context)&&HayTvWebDavRecording.endpoint(webDavAddress)!=null){
+                            val result=runCatching{HayTvWebDavRecording.save(context,webDavAddress,webDavUser,webDavPassword)}
+                            if(result.isSuccess){recordTargetUri=result.getOrThrow();webDavPassword="";webDavUser="";webDavAddress="";recordTargetError=""}
+                            else recordTargetError="Sunucu hedefi kaydedilemedi. HTTPS adresini ve giriş bilgilerini kontrol et."
+                        }
+                        Text("Parola yalnızca bu cihazda şifreli saklanır. Sunucu bağlantısı kayıt aktarılırken doğrulanır; yerel kayıt silinmez.",color=HayTextMuted,fontSize=11.sp)
+                    }
+                }else if(recordTargetMode!="Cihaz"){
                     HayPlayerKey(Icons.Rounded.FolderOpen,if(recordTargetMode=="Bulut"){if(recordTargetUri.isBlank())"Google Drive hesabı seç" else "Google Drive hesabı seçildi • değiştir"}else if(recordTargetUri.isBlank())"Hedef klasör seç" else "Hedef klasör seçildi • değiştir",36.dp,Modifier.fillMaxWidth()){
                         if(recordTargetMode=="Bulut")recordingActions.chooseDrive() else runCatching{recordingActions.pickTarget()}.onFailure{recordTargetError="Android klasör seçici açılamadı."}
                     }
@@ -5206,7 +5229,8 @@ private fun HayTvPlayerSession.PlayerContent(
             else if(actualStart<=now+1000L&&!HayTvRecordingBudget.canStart(context)){recordPlanError="Kayıt için ayrılması gereken boş alan yetersiz."}
             else if(!canRecord||entryPlaybackKey in lockedChannelKeys||!mayPlaySelectedEntry){recordPlanError="Bu yayın kayıt için uygun değil."}
             else if(driveSelectionBusy){recordPlanError="Google hesap yetkilendirmesinin tamamlanmasını bekle."}
-            else if(recordTargetMode!="Cihaz"&&recordTargetUri.isBlank()){recordPlanError="USB/bulut klasörünü veya Google Drive hesabını seç."}
+            else if(recordTargetMode in setOf("Sunucu","Bulut klasörü")&&!canManageHayTvSources(context)){recordPlanError="Bu hedef yalnızca ana kullanıcıya açık."}
+            else if(recordTargetMode!="Cihaz"&&recordTargetUri.isBlank()){recordPlanError="Kayıt hedefini seç veya sunucu bilgilerini kaydet."}
             else if(currentChannel?.kind=="episode"&&(recordSeason.isBlank()||recordEpisode.isBlank())){recordPlanError="Sezon ve bölüm bilgisi gerekli."}
             else if(HayTvRecordingStartPolicy.background(recordPlanMode,backgroundRecordPlan)){
                 val channel=currentChannel

@@ -36,6 +36,10 @@ internal object HayTvRecordingStorage {
     }
     suspend fun copyToTree(ctx:Context,address:String,id:String)=withContext(Dispatchers.IO){
         if(address.isBlank())return@withContext
+        if(address.startsWith(HayTvWebDavRecording.PREFIX)){
+            HayTvWebDavRecording.copy(ctx,address,id)
+            return@withContext
+        }
         if(address.startsWith(HayTvDriveRecording.PREFIX)){
             HayTvDriveRecording.copy(ctx,address.removePrefix(HayTvDriveRecording.PREFIX),id)
             return@withContext
