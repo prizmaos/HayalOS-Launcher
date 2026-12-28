@@ -1617,7 +1617,13 @@ private fun HayTvPlayerSession.PlayerContent(
     val visibleChannels = shownChannels
     val channelRailItemIds = remember(visibleChannels) { visibleChannels.map { "${it.sourceId}|${it.id}" } }
     val channelRailSection = "hayplayer_rail_${mediaMode}_${category}"
-    val channelRailState = rememberHayalLazyListState(channelRailSection, itemCount = visibleChannels.size, itemIds = channelRailItemIds)
+    // LazyListState owns orientation-specific remeasurement and pinned-item internals.
+    // Atlas uses a vertical LazyColumn; Prism uses a horizontal LazyRow. Preserve the
+    // durable logical section while giving each renderer a fresh live state on a style
+    // or theme switch, so the new viewport cannot inherit a detached focus pin.
+    val channelRailState = key(LocalTheme.current.id, LocalPlayerVisualStyle.current) {
+        rememberHayalLazyListState(channelRailSection, itemCount = visibleChannels.size, itemIds = channelRailItemIds)
+    }
 
     fun setMediaMode(mode: String, sourceId: String? = null) {
         nextEpisodeOffer = null
@@ -4202,7 +4208,7 @@ private fun HayTvPlayerSession.PlayerContent(
                         }
                     }
                 }
-                LaunchedEffect(browseFocusSignal, activeRailSection, visibleChannels.isEmpty()) {
+                LaunchedEffect(browseFocusSignal, activeRailSection, visibleChannels.isEmpty(), channelRailState, gridState) {
                     if (browseFocusSignal > 0 && visibleChannels.isNotEmpty()) {
                         ensureRailItemVisible(browseChannelIndex.coerceIn(0, visibleChannels.lastIndex))
                         withFrameNanos { }
@@ -4334,7 +4340,7 @@ private fun HayTvPlayerSession.PlayerContent(
                         }
                     }
                 }
-                LaunchedEffect(browseFocusSignal, channelRailSection, visibleChannels.isEmpty()) {
+                LaunchedEffect(browseFocusSignal, channelRailSection, visibleChannels.isEmpty(), channelRailState) {
                     if (browseFocusSignal > 0 && visibleChannels.isNotEmpty()) {
                         val index = browseChannelIndex.coerceIn(0, visibleChannels.lastIndex)
                         if (channelRailState.layoutInfo.visibleItemsInfo.none { it.index == index }) channelRailState.scrollToItem(index)
