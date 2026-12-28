@@ -48,6 +48,19 @@ internal object HayBookSavedCollections {
         if(rules.size>=MAX_RULES || rules.any{it.name.equals(rule.name,true)} || !allowed(c))return false
         return write(c,rules+rule)
     }
+    /** Exact snapshot replacement; no delete-and-recreate or silent overwrite. */
+    internal fun replaceRule(rules:List<Rule>,expected:Rule,next:Rule):List<Rule>? {
+        if(rules.size !in 1..MAX_RULES||!next.valid()||!expected.valid()||next==expected||
+            rules.any{!it.valid()}||rules.indices.any{i->rules.take(i).any{it.name.equals(rules[i].name,true)}}||
+            rules.count{it==expected}!=1||rules.any{it!=expected&&it.name.equals(next.name,true)})return null
+        return rules.map{if(it==expected)next else it}
+    }
+    @Synchronized fun replace(c:Context,expected:Rule,next:Rule):Boolean{
+        val rules=read(c)?:return false
+        val updated=replaceRule(rules,expected,next)?:return false
+        return allowed(c)&&write(c,updated)&&read(c)==updated
+    }
+
     @Synchronized fun remove(c:Context,expected:Rule):Boolean{
         val rules=read(c) ?: return false
         if(rules.none{it==expected} || !allowed(c))return false

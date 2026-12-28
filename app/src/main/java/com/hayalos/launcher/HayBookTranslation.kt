@@ -28,6 +28,20 @@ internal object HayBookTranslation {
         }
     }
 
+    /** Explicit view of one loaded page, using the same installed local component. */
+    suspend fun bilingualPage(ctx:Context,request:HayBookBilingualPagePolicy.Request):String = withContext(Dispatchers.IO){
+        require(HayBookBilingualPagePolicy.request(request.source,request.original)==request)
+        HayalBinding.translation(ctx).use { service ->
+            require(request.source in service.api.languages()) { "Bu kaynak dil desteklenmiyor." }
+            coroutineContext.ensureActive()
+            service.api.prepare(request.source, "tr", false)
+            coroutineContext.ensureActive()
+            val translated=service.api.translate(request.source,"tr",request.original)
+            coroutineContext.ensureActive()
+            HayBookBilingualPagePolicy.acceptResult(translated)?:error("Çeviri boş veya çok uzun.")
+        }
+    }
+
     suspend fun translate(ctx:Context,book:HayBookRecord,language:String,firstPage:Int=0,lastPage:Int=-1,onProgress:suspend (Int,Int)->Unit):HayBookRecord = withContext(Dispatchers.IO){
         val source = java.util.Locale.forLanguageTag(language).language
         require(source != "tr") { "Kitap zaten Türkçe." }

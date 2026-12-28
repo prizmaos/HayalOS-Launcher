@@ -41,6 +41,45 @@ internal object HayBookCollectionIndex {
         }
     }
 
+    internal data class SeriesKey(val series:String,val author:String,val publisher:String)
+    internal data class SeriesEntry(val record:HayBookRecord,val volume:Int?)
+    internal data class SeriesGroup(val key:SeriesKey,val label:String,val author:String,val publisher:String,val entries:List<SeriesEntry>)
+
+    /** Explicit local labels only; differently labelled authors/publishers do not silently merge. */
+    fun series(records:List<Pair<HayBookRecord,HayBookBibliographic>>):List<SeriesGroup>{
+        val counts=records.groupingBy{it.first.id}.eachCount()
+        val collator=Collator.getInstance(turkish)
+        fun key(v:String)=label(v).lowercase(turkish)
+        val valid=records.mapNotNull{(record,raw)->
+            val meta=HayBookBibliographicPolicy.normalize(raw)?:return@mapNotNull null
+            if(meta.series.isBlank()||record.id.isBlank()||counts[record.id]!=1)return@mapNotNull null
+            Triple(SeriesKey(key(meta.series),key(record.author),key(meta.publisher)),record,meta)
+        }
+        return valid.groupBy{it.first}.map{(id,rows)->
+            val first=rows.first()
+            val entries=rows.map{SeriesEntry(it.second,it.third.volume.toIntOrNull())}.sortedWith{a,b->
+                val order=(a.volume?:Int.MAX_VALUE).compareTo(b.volume?:Int.MAX_VALUE)
+                if(order!=0)order else collator.compare(a.record.title,b.record.title).takeIf{it!=0}?:a.record.id.compareTo(b.record.id)
+            }
+            SeriesGroup(id,label(first.third.series),label(first.second.author),label(first.third.publisher),entries)
+        }.sortedWith{a,b->
+            collator.compare(a.label,b.label).takeIf{it!=0}?:collator.compare(a.author,b.author).takeIf{it!=0}?:
+                collator.compare(a.publisher,b.publisher).takeIf{it!=0}?:compareValuesBy(a.key,b.key,{it.series},{it.author},{it.publisher})
+        }
+    }
+    fun filterSeries(groups:List<SeriesGroup>,query:String):List<SeriesGroup>{
+        if(query.isBlank())return groups
+        val needles=terms(query)
+        if(needles.isEmpty())return emptyList()
+        return groups.filter{group->
+            val common=fold(group.label+" "+group.author+" "+group.publisher)
+            needles.all{common.contains(it)}||group.entries.any{entry->
+                val title=fold(entry.record.title)
+                needles.all{common.contains(it)||title.contains(it)}
+            }
+        }
+    }
+
     fun filterNotes(notes:List<HayBookNote>,query:String,checkCancelled:()->Unit={}):List<IndexedValue<HayBookNote>>{
         if(query.isBlank())return notes.withIndex().toList()
         val needles=terms(query)
