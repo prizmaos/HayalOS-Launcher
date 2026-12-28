@@ -93,9 +93,11 @@ private class BookPaperSound {
 @Composable private fun BookShelfRow(rowKey: String = "default", content:@Composable RowScope.()->Unit){
     val layout=LocalHayBookLayout.current
     val palette=LocalHayBookPalette.current
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp)).background(Brush.verticalGradient(if(layout==HayBookLayout.LEGACY||layout==HayBookLayout.NOVA)listOf(Color(0xFF151111),Color(0xFF38271C),Color(0xFF1B120E)) else listOf(palette.panel,palette.surface)))){
+    val style=LocalHayBookShelfStyle.current
+    val defaultWood=layout==HayBookLayout.LEGACY||layout==HayBookLayout.NOVA
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp)).background(if(style==HayBookShelfStyle.THEME)Brush.verticalGradient(if(defaultWood)listOf(Color(0xFF151111),Color(0xFF38271C),Color(0xFF1B120E)) else listOf(palette.panel,palette.surface)) else style.surface(palette))){
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberHayalScrollState("haybook_row_$rowKey")).focusGroup().padding(horizontal=12.dp,vertical=9.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Bottom,content=content)
-        Box(Modifier.fillMaxWidth().height(if(layout==HayBookLayout.LEGACY||layout==HayBookLayout.NOVA)9.dp else 3.dp).background(Brush.verticalGradient(if(layout==HayBookLayout.LEGACY||layout==HayBookLayout.NOVA)listOf(Color(0xFFC09058),Color(0xFF80512D),Color(0xFF2F1A10)) else listOf(palette.edge,palette.surface))))
+        Box(Modifier.fillMaxWidth().height(if(style==HayBookShelfStyle.THEME){if(defaultWood)9.dp else 3.dp}else style.edgeDp.dp).background(if(style==HayBookShelfStyle.THEME)Brush.verticalGradient(if(defaultWood)listOf(Color(0xFFC09058),Color(0xFF80512D),Color(0xFF2F1A10)) else listOf(palette.edge,palette.surface)) else style.ledge(palette)))
     }
 }
 @Composable private fun BookShelfTile(title:String,author:String,cover:Any?,label:String,wide:Boolean,selected:Boolean=false,contentId:String=title,modifier:Modifier=Modifier,onClick:()->Unit){
@@ -260,7 +262,8 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
     val ctx=LocalContext.current
     val cfg=androidx.compose.ui.platform.LocalConfiguration.current
     val landscape=cfg.screenWidthDp>=cfg.screenHeightDp
-    val bookLayout=HayBookLayout.forTheme(LocalTheme.current.id)
+    val bookThemeId=LocalTheme.current.id
+    val bookLayout=HayBookLayout.forTheme(bookThemeId)
     val prefs=remember{ctx.getSharedPreferences("haybook_appearance",Context.MODE_PRIVATE)}
     val scope=rememberCoroutineScope()
     var books by remember{mutableStateOf<List<HayBookRecord>>(emptyList())}
@@ -290,6 +293,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
     var sleepSeconds by remember{mutableLongStateOf(0)}
     var sleepMessage by remember{mutableStateOf("")}
     val studyProfile=AdvancedPrefs.get(ctx).profile
+    var shelfStyle by remember(studyProfile,bookThemeId){mutableStateOf(HayBookShelfStyleStore.read(ctx,bookThemeId))}
     val studyToken=remember(studyProfile){Any()}
     var progressWritingId by remember{mutableStateOf<String?>(null)}
     var study by remember(studyProfile){mutableStateOf<HayBookStudyPolicy.Session?>(null)}
@@ -843,7 +847,8 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
     androidx.compose.runtime.CompositionLocalProvider(
         LocalFocusSection provides if (showLibrary) "haybook_tab_$tab" else "haybook_reader",
         LocalHayBookLayout provides visibleLayout,
-        LocalHayBookPalette provides visiblePalette
+        LocalHayBookPalette provides visiblePalette,
+        LocalHayBookShelfStyle provides if(showLibrary&&studyProfile==HayalProfile.MAIN)shelfStyle else HayBookShelfStyle.THEME
     ) {
     BoxWithConstraints(Modifier.fillMaxSize().background(if(showLibrary&&bookLayout!=HayBookLayout.LEGACY)Brush.verticalGradient(listOf(visiblePalette.surface,visiblePalette.panel)) else if(showLibrary)homeBackgroundBrush(LocalTheme.current) else Brush.radialGradient(listOf(Color(0xFF352416),Color(0xFF100D0C),Color(0xFF090B0D)))).onPreviewKeyEvent{e->
         val code=e.nativeKeyEvent.keyCode
@@ -909,6 +914,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                 BookKey("Kitap ekle",Icons.Rounded.FolderOpen,Modifier.fillMaxWidth()){dialog="Kitap ekle"}
                 if(wordbookAllowed) BookKey("Kelime defteri",Icons.Rounded.Quiz,Modifier.fillMaxWidth(),contentId="wordbook_library"){openWordbook()}
                 if(HayBookLearningStats.allowed(ctx))BookKey("Öğrenme panosu",Icons.Rounded.Quiz,Modifier.fillMaxWidth(),contentId="book_learning_dashboard"){dialog="Öğrenme panosu"}
+                if(studyProfile==HayalProfile.MAIN)BookKey("Kitaplık görünümü",Icons.Rounded.AutoStories,Modifier.fillMaxWidth(),contentId="shelf_appearance"){dialog="Kitaplık görünümü"}
                 BookKey("Kitaplık denetimi",Icons.Rounded.Info,Modifier.fillMaxWidth()){dialog="Kitaplık denetimi"}
                 BookKey("Kitap bilgileri / yaş / dil / tür",Icons.Rounded.Edit,Modifier.fillMaxWidth()){showBookMetadata(chosen)}
                 BookKey("Telefonda devam et",Icons.Rounded.PhoneAndroid,Modifier.fillMaxWidth()){dialog="Cihazlar arası aktarım"}
@@ -1573,6 +1579,27 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                     }
                     BookKey("Aktarım seçeneklerine dön",Icons.Rounded.ArrowBack,Modifier.fillMaxWidth()){dialog="Cihazlar arası aktarım"}
                 }
+                "Kitaplık görünümü"->{
+                    if(studyProfile!=HayalProfile.MAIN)Text("Bu ayar ana profile özeldir.",color=BookMuted)
+                    else{
+                        var draftStyle by remember(bookThemeId,shelfStyle){mutableStateOf(shelfStyle)}
+                        val palette=LocalHayBookPalette.current
+                        Text("Bu temadaki raf yüzeyi ve derinliği. Kart konumu, kumanda odak sırası ve içerik değişmez.",color=BookMuted,fontSize=12.sp)
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(draftStyle.surface(palette)).padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            Text(draftStyle.label,color=BookInk,fontWeight=FontWeight.Bold)
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                repeat(3){Box(Modifier.weight(1f).height(70.dp).clip(RoundedCornerShape(5.dp)).background(palette.panel).border(1.dp,palette.edge,RoundedCornerShape(5.dp)))}
+                            }
+                            Box(Modifier.fillMaxWidth().height(if(draftStyle==HayBookShelfStyle.THEME)4.dp else draftStyle.edgeDp.dp).background(draftStyle.ledge(palette)))
+                        }
+                        HayBookShelfStyle.entries.forEach{style->BookKey(style.label,Icons.Rounded.MenuBook,Modifier.fillMaxWidth(),draftStyle==style){draftStyle=style}}
+                        BookKey("Bu temaya uygula",Icons.Rounded.Check,Modifier.fillMaxWidth()){
+                            if(HayBookShelfStyleStore.save(ctx,bookThemeId,draftStyle)){shelfStyle=draftStyle;dialog=""}
+                            else error="Raf görünümü kaydedilemedi."
+                        }
+                        BookKey("Vazgeç",Icons.Rounded.Close,Modifier.fillMaxWidth()){dialog=""}
+                    }
+                }
                 "Öğrenme panosu" -> HayBookLearningDashboard(ctx)
                 "Kitaplık denetimi" -> {
                     var report by remember { mutableStateOf<HayBookAuditReport?>(null) }
@@ -1669,7 +1696,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                     }
                     languages.sortedBy{Locale.forLanguageTag(it).getDisplayLanguage(Locale("tr","TR"))}.forEach{code->BookKey(Locale.forLanguageTag(code).getDisplayLanguage(Locale("tr","TR")),Icons.Rounded.Language,Modifier.fillMaxWidth(),translationSource==code){translationSource=code;dialog="Türkçeye çevir"}}}
                 "Kitap ara"->{BookKey("Yazar koleksiyonları",Icons.Rounded.Person,Modifier.fillMaxWidth()){dialog="Yazar koleksiyonları"};HayalGatedTextField(query,{query=it.take(100)},singleLine=true,label={Text("Kitap veya yazar")},modifier=Modifier.fillMaxWidth());BookKey("Ara",Icons.Rounded.Search,Modifier.fillMaxWidth()){dialog=""};BookKey("Aramayı temizle",Icons.Rounded.Close,Modifier.fillMaxWidth()){query="";dialog=""}}
-                "Kitap filtreleri"->{BookKey("Akıllı koleksiyon",Icons.Rounded.MenuBook,Modifier.fillMaxWidth()){dialog="Akıllı koleksiyon"};BookKey("Yazar koleksiyonları",Icons.Rounded.Person,Modifier.fillMaxWidth()){dialog="Yazar koleksiyonları"};if(HayBookBibliographicStore.allowed(ctx))BookKey("Seri koleksiyonları",Icons.Rounded.AutoStories,Modifier.fillMaxWidth()){dialog="Seri koleksiyonları"};Text("Yaş grubu",color=BookGold);(listOf("Tümü")+hayBookAges).forEach{v->BookKey(v,Icons.Rounded.Person,Modifier.fillMaxWidth(),ageFilter==v){ageFilter=v}};Text("Dil",color=BookGold);(listOf("Tümü")+hayBookLanguages).forEach{v->BookKey(v,Icons.Rounded.Language,Modifier.fillMaxWidth(),languageFilter==v){languageFilter=v}};Text("Tür",color=BookGold);(listOf("Tümü")+hayBookGenres+catalog.map{it.category}+"Hikâye").distinct().forEach{v->BookKey(v,Icons.Rounded.MenuBook,Modifier.fillMaxWidth(),genreFilter==v){genreFilter=v}}}
+                "Kitap filtreleri"->{if(studyProfile==HayalProfile.MAIN)BookKey("Kitaplık görünümü",Icons.Rounded.AutoStories,Modifier.fillMaxWidth()){dialog="Kitaplık görünümü"};BookKey("Akıllı koleksiyon",Icons.Rounded.MenuBook,Modifier.fillMaxWidth()){dialog="Akıllı koleksiyon"};BookKey("Yazar koleksiyonları",Icons.Rounded.Person,Modifier.fillMaxWidth()){dialog="Yazar koleksiyonları"};if(HayBookBibliographicStore.allowed(ctx))BookKey("Seri koleksiyonları",Icons.Rounded.AutoStories,Modifier.fillMaxWidth()){dialog="Seri koleksiyonları"};Text("Yaş grubu",color=BookGold);(listOf("Tümü")+hayBookAges).forEach{v->BookKey(v,Icons.Rounded.Person,Modifier.fillMaxWidth(),ageFilter==v){ageFilter=v}};Text("Dil",color=BookGold);(listOf("Tümü")+hayBookLanguages).forEach{v->BookKey(v,Icons.Rounded.Language,Modifier.fillMaxWidth(),languageFilter==v){languageFilter=v}};Text("Tür",color=BookGold);(listOf("Tümü")+hayBookGenres+catalog.map{it.category}+"Hikâye").distinct().forEach{v->BookKey(v,Icons.Rounded.MenuBook,Modifier.fillMaxWidth(),genreFilter==v){genreFilter=v}}}
                 "Akıllı koleksiyon"->{
                     val entries=remember(books,openedRevision,tagRefresh,favorites,studyProfile){
                         books.map{record->HayBookSmartCollections.Entry(

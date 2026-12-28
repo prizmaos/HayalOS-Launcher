@@ -142,6 +142,8 @@ internal data class ReferenceShelfBook(
     height:Dp,wide:Boolean,atlas:ImageBitmap?,hint:String="",firstFocus:FocusRequester?=null,onMore:()->Unit
 ){
     val layout=LocalHayBookLayout.current
+    val style=LocalHayBookShelfStyle.current
+    val palette=LocalHayBookPalette.current
     if(layout.topCategories || layout.readingSidebar || layout.posterShelf){
         ModernReferenceShelf(title,icon,books,wide,hint,firstFocus,onMore,layout)
         return
@@ -156,8 +158,9 @@ internal data class ReferenceShelfBook(
         val available=(w-left-right-10.dp).coerceAtLeast(80.dp)
         val count=if(hero)4 else 6
         val tileWidth=if(wide)minOf((available-12.dp*(count-1))/count,bookHeight*.72f).coerceAtLeast(65.dp) else 100.dp
-        ShelfWood(Modifier.fillMaxSize())
-        if(wide&&row in 0..4){
+        if(style==HayBookShelfStyle.THEME)ShelfWood(Modifier.fillMaxSize())
+        else Box(Modifier.fillMaxSize().background(style.surface(palette)))
+        if(style==HayBookShelfStyle.THEME&&wide&&row in 0..4){
             ShelfDecorImage(atlas,row,false,Modifier.align(Alignment.BottomStart).padding(bottom=ledge).width(left).height((height-26.dp-ledge).coerceAtLeast(20.dp)))
             ShelfDecorImage(atlas,row,true,Modifier.align(Alignment.BottomEnd).padding(bottom=ledge).width(right).height((height-13.dp-ledge).coerceAtLeast(20.dp)))
         }
@@ -172,7 +175,8 @@ internal data class ReferenceShelfBook(
             }
         }
         if(hint.isNotBlank()&&books.isEmpty())Text(hint,color=shelfGold,fontSize=9.sp,maxLines=1,modifier=Modifier.align(Alignment.BottomStart).padding(start=7.dp,bottom=ledge+2.dp).background(Color(0xB0201008)).padding(3.dp))
-        ShelfWood(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(ledge),edge=true)
+        if(style==HayBookShelfStyle.THEME)ShelfWood(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(ledge),edge=true)
+        else Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(style.edgeDp.dp).background(style.ledge(palette)))
 
     }
 }
@@ -183,7 +187,8 @@ internal data class ReferenceShelfBook(
     firstFocus:FocusRequester?,onMore:()->Unit,layout:HayBookLayout
 ){
     val palette=LocalHayBookPalette.current
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(palette.surface)
+    val style=LocalHayBookShelfStyle.current
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).then(if(style==HayBookShelfStyle.THEME)Modifier.background(palette.surface)else Modifier.background(style.surface(palette)))
         .border(1.dp,palette.edge,RoundedCornerShape(12.dp)).padding(8.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
         if(layout==HayBookLayout.IVORY)FocusBox(Modifier.fillMaxWidth().height(30.dp)
             .then(if(books.isEmpty()&&firstFocus!=null)Modifier.focusRequester(firstFocus)else Modifier),RoundedCornerShape(6.dp),
@@ -219,6 +224,7 @@ internal data class ReferenceShelfBook(
                 }
             }
         }
+        if(style!=HayBookShelfStyle.THEME)Box(Modifier.fillMaxWidth().height(style.edgeDp.dp).background(style.ledge(palette)))
     }
 }
 
@@ -226,7 +232,8 @@ internal data class ReferenceShelfBook(
 @Composable internal fun MosaicReferenceBookGrid(books:List<ReferenceShelfBook>,wide:Boolean,viewport:Dp,firstFocus:FocusRequester?,wideColumns:Int=5){
     val palette=LocalHayBookPalette.current
     val columns=if(wide)wideColumns else 2
-    BoxWithConstraints(Modifier.fillMaxWidth().testTag("haybook-mosaic-cover-grid")){
+    val style=LocalHayBookShelfStyle.current
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("haybook-mosaic-cover-grid").then(if(style==HayBookShelfStyle.THEME)Modifier else Modifier.background(style.surface(palette)))){
         val cardWidth=(maxWidth-7.dp*(columns-1))/columns
         val cardHeight=minOf(cardWidth*1.46f,(viewport-16.dp)/2).coerceAtLeast(105.dp)
         Column(verticalArrangement=Arrangement.spacedBy(7.dp)){

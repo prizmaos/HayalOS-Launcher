@@ -1,0 +1,3 @@
+# BX01 · Kütüphane raf yüzeyleri
+
+Tema varsayılanını değiştirmeyen, ana profile özel ve tema başına saklanan dört ek raf yüzeyi: derin ahşap, buzlu cam, modern ve minimal. Ayar penceresinde örnek yüzey/raf kenarı ve kaydet/vazgeç seçimi. Gerçek yerel raf, klasik ve modern referans rafları, Mozaik kapak duvarında uygulanır. Kart sırası, tema yerleşimi, kaynak ve kumanda odak hedefleri korunur. Varsayılan tema çizimi aynı kalır. Görseller statik 2.5D raf derinliği; tam 3D fizik motoru veya gerçek dünya simülasyonu değildir. JVM test sınıfı hazır; emülatör/TV ekran görüntüsü ve odak doğrulaması bekliyor.
