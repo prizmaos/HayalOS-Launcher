@@ -1,83 +1,99 @@
 package com.hayalos.launcher
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 
-/** Profile-scoped persistence for HayBookLeitnerPolicy spaced-repetition cards. */
+/** Profile-local, opt-in practice schedule. Never stores question text, titles or actual answers. */
 internal object HayBookLeitnerStore {
-    private const val MAX_CARDS = 2_000
+    private const val PREFS = "haybook_leitner_v1"
+    private fun prefs(ctx:Context)=ctx.getSharedPreferences(PREFS,Context.MODE_PRIVATE)
+    private fun key(profile:String)="schedule.$profile"
 
-    private fun prefName(profile: String): String? = when (profile) {
-        "MAIN" -> "haybook_leitner_v1"
-        "CHILD" -> "haybook_leitner_child_v1"
-        else -> null // Guest sessions never persist spaced-repetition history.
+    fun allowed(ctx:Context,profile:String):Boolean =
+        HayExamReviewPolicy.preferenceName(profile)!=null&&HayalSections.enabled(ctx,"book")&&
+            AdvancedPrefs.get(ctx).profile.name==profile
+
+    fun enabled(ctx:Context,profile:String):Boolean =
+        allowed(ctx,profile)&&runCatching{prefs(ctx).getBoolean("enabled.$profile",false)}.getOrDefault(false)
+
+    @Synchronized fun setEnabled(ctx:Context,profile:String,value:Boolean):Boolean{
+        if(!allowed(ctx,profile))return false
+        return runCatching{
+            allowed(ctx,profile)&&prefs(ctx).edit().putBoolean("enabled.$profile",value).commit()&&
+                allowed(ctx,profile)&&enabled(ctx,profile)==value
+        }.getOrDefault(false)
     }
 
-    private fun prefs(ctx: Context, profile: String) =
-        prefName(profile)?.let { ctx.getSharedPreferences(it, Context.MODE_PRIVATE) }
+    fun cardKey(q:HayExamQuestion)=HayBookLeitnerPolicy.cardKey(q.id,q.group,q.section,q.stem,q.options,q.correct,listOf(q.imageUrl,q.videoUrl,q.scene))
 
-    fun loadAll(ctx: Context, profile: String): Map<String, HayBookLeitnerPolicy.CardState> {
-        val p = prefs(ctx, profile) ?: return emptyMap()
-        val raw = p.getString("cards", null) ?: return emptyMap()
-        return runCatching {
-            val root = JSONObject(raw)
-            val result = LinkedHashMap<String, HayBookLeitnerPolicy.CardState>()
-            val keys = root.keys()
-            while (keys.hasNext() && result.size < MAX_CARDS) {
-                val id = keys.next()
-                val obj = root.optJSONObject(id) ?: continue
-                result[id] = HayBookLeitnerPolicy.CardState(
-                    cardId = id,
-                    box = obj.optInt("box", HayBookLeitnerPolicy.MIN_BOX).coerceIn(HayBookLeitnerPolicy.MIN_BOX, HayBookLeitnerPolicy.MAX_BOX),
-                    nextDueMs = obj.optLong("due", 0L).coerceAtLeast(0L),
-                    reviews = obj.optInt("rev", 0).coerceAtLeast(0)
-                )
-            }
-            result
-        }.getOrDefault(emptyMap())
+    fun sessionKey(questions:List<HayExamQuestion>):String?{
+        if(questions.isEmpty()||questions.size>HayBookLeitnerPolicy.MAX_ANSWERS)return null
+        val keys=questions.map{cardKey(it)?:return null}
+        return HayBookLeitnerPolicy.sessionKey(keys)
     }
 
-    fun recordResults(
-        ctx: Context,
-        profile: String,
-        results: List<Pair<String, Boolean>>,
-        nowMs: Long = System.currentTimeMillis()
-    ): Boolean {
-        val p = prefs(ctx, profile) ?: return false
-        if (results.isEmpty()) return false
-        val updated = LinkedHashMap(loadAll(ctx, profile))
-        for ((cardId, correct) in results) {
-            if (cardId.isBlank() || cardId.length > 160) continue
-            val current = updated[cardId] ?: HayBookLeitnerPolicy.CardState(cardId)
-            updated[cardId] = HayBookLeitnerPolicy.review(current, correct, nowMs)
-        }
-        val trimmed = if (updated.size > MAX_CARDS) {
-            updated.values.sortedByDescending { it.nextDueMs }.take(MAX_CARDS).associateBy { it.cardId }
-        } else updated
-        val root = JSONObject()
-        for ((id, card) in trimmed) {
-            root.put(
-                id,
-                JSONObject()
-                    .put("box", card.box)
-                    .put("due", card.nextDueMs)
-                    .put("rev", card.reviews)
+    @Synchronized fun read(ctx:Context,profile:String):HayBookLeitnerPolicy.Snapshot?{
+        if(!allowed(ctx,profile))return null
+        return runCatching{
+            val raw=prefs(ctx).getString(key(profile),null)?:return HayBookLeitnerPolicy.Snapshot()
+            require(raw.length<=131072)
+            val obj=JSONObject(raw);require(obj.length()==2)
+            val cards=obj.getJSONArray("cards");val attempts=obj.getJSONArray("attempts")
+            require(cards.length()<=HayBookLeitnerPolicy.MAX_RECORDS&&attempts.length()<=HayBookLeitnerPolicy.MAX_ATTEMPTS)
+            val state=HayBookLeitnerPolicy.Snapshot(
+                (0 until cards.length()).map{i->cards.getJSONObject(i).let{card->
+                    require(card.length()==4)
+                    HayBookLeitnerPolicy.CardState(card.getString("key"),card.getInt("box"),card.getLong("due"),card.getInt("reviews"))
+                }},
+                (0 until attempts.length()).map{attempts.getString(it)}
             )
-        }
-        return p.edit().putString("cards", root.toString()).commit()
+            state.takeIf{HayBookLeitnerPolicy.valid(it)&&allowed(ctx,profile)}
+        }.getOrNull()
     }
 
-    fun dueQuestions(
-        ctx: Context,
-        profile: String,
-        available: List<HayExamQuestion>,
-        nowMs: Long = System.currentTimeMillis(),
-        limit: Int = 20
-    ): List<HayExamQuestion> {
-        val cards = loadAll(ctx, profile)
-        if (cards.isEmpty() || available.isEmpty()) return emptyList()
-        val byId = available.associateBy { it.id }
-        val relevantCards = cards.values.filter { it.cardId in byId }
-        return HayBookLeitnerPolicy.dueCards(relevantCards, nowMs, limit).mapNotNull { byId[it.cardId] }
+    /** The caller passes the actual current answered practice session, including its saved fingerprint. */
+    @Synchronized fun record(ctx:Context,profile:String,id:String,questions:List<HayExamQuestion>,answers:List<Int>,expectedSession:String,nowMs:Long):HayBookLeitnerPolicy.Outcome?{
+        if(!enabled(ctx,profile)||expectedSession.isBlank()||questions.size!=answers.size||
+            questions.any{!HayExamReviewPolicy.canAccess(profile,it.group)}||
+            sessionKey(questions)!=expectedSession)return null
+        val reviewed=questions.mapIndexedNotNull{i,q->
+            val answer=answers[i]
+            if(answer==-1)null
+            else{
+                if(answer !in q.options.indices)return null
+                val card=cardKey(q)?:return null
+                HayBookLeitnerPolicy.Answer(card,answer==q.correct)
+            }
+        }
+        if(reviewed.isEmpty())return null
+        val current=read(ctx,profile)?:return null
+        val outcome=HayBookLeitnerPolicy.applyAttempt(current,id,reviewed,nowMs)?:return null
+        if(outcome.duplicate)return outcome
+        val items=JSONArray();outcome.snapshot.cards.forEach{card->
+            items.put(JSONObject().put("key",card.cardId).put("box",card.box).put("due",card.nextDueMs).put("reviews",card.reviews))
+        }
+        val recent=JSONArray();outcome.snapshot.attempts.forEach{recent.put(it)}
+        val raw=JSONObject().put("cards",items).put("attempts",recent).toString()
+        if(raw.length>131072)return null
+        return runCatching{
+            outcome.takeIf{enabled(ctx,profile)&&prefs(ctx).edit().putString(key(profile),raw).commit()&&
+                read(ctx,profile)==outcome.snapshot}
+        }.getOrNull()
+    }
+
+    /** Never shows removed/imported-forbidden/changed questions from the saved schedule. */
+    fun due(current:List<HayExamQuestion>,snapshot:HayBookLeitnerPolicy.Snapshot?,profile:String,nowMs:Long,limit:Int=20):List<HayExamQuestion>{
+        if(snapshot==null||!HayBookLeitnerPolicy.valid(snapshot)||HayExamReviewPolicy.preferenceName(profile)==null)return emptyList()
+        val wanted=snapshot.cards.associateBy{it.cardId}
+        val available=current.asSequence().filter{HayExamReviewPolicy.canAccess(profile,it.group)}
+            .groupBy{it.id}.values.asSequence().mapNotNull{it.singleOrNull()}.mapNotNull{q->cardKey(q)?.takeIf{it in wanted}?.let{it to q}}.toMap()
+        return HayBookLeitnerPolicy.dueCards(available.keys.mapNotNull{wanted[it]},nowMs,limit).mapNotNull{available[it.cardId]}
+    }
+
+    @Synchronized fun clear(ctx:Context,profile:String):Boolean{
+        if(!allowed(ctx,profile))return false
+        return runCatching{allowed(ctx,profile)&&prefs(ctx).edit().remove(key(profile)).commit()&&
+            allowed(ctx,profile)&&!prefs(ctx).contains(key(profile))}.getOrDefault(false)
     }
 }
