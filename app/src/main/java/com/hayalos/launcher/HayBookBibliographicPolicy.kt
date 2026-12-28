@@ -1,9 +1,9 @@
 package com.hayalos.launcher
 
 internal data class HayBookBibliographic(
-    val isbn:String="",val publisher:String="",val series:String="",val volume:String="",val description:String=""
+    val isbn:String="",val publisher:String="",val series:String="",val volume:String="",val description:String="",val year:String=""
 ){
-    fun searchFields()=listOf(isbn,publisher,series,volume,description)
+    fun searchFields()=listOf(isbn,publisher,series,volume,description,year)
 }
 internal object HayBookBibliographicPolicy{
     fun isbn(raw:String):String?{
@@ -17,12 +17,20 @@ internal object HayBookBibliographicPolicy{
             else->null
         }
     }
+    fun year(raw:String):String?{
+        val v=raw.trim()
+        if(v.isEmpty())return ""
+        if(v.length!=4||v.any{it !in '0'..'9'})return null
+        val n=v.toIntOrNull()?:return null
+        return v.takeIf{n in 1450..2100}
+    }
     fun normalize(v:HayBookBibliographic):HayBookBibliographic?{
         val isbn=isbn(v.isbn)?:return null
-        if(listOf(v.publisher,v.series,v.description,v.volume).any{it.any(Char::isISOControl)})return null
+        val year=year(v.year)?:return null
+        if(listOf(v.publisher,v.series,v.description,v.volume,v.year).any{it.any(Char::isISOControl)})return null
         val publisher=v.publisher.trim();val series=v.series.trim();val volume=v.volume.trim();val description=v.description.trim()
         if(publisher.length>120||series.length>120||description.length>1000)return null
         if(volume.isNotEmpty()&&(series.isEmpty()||(volume.toIntOrNull()?:0) !in 1..10000))return null
-        return HayBookBibliographic(isbn,publisher,series,volume.toIntOrNull()?.toString().orEmpty(),description)
+        return HayBookBibliographic(isbn,publisher,series,volume.toIntOrNull()?.toString().orEmpty(),description,year)
     }
 }

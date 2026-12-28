@@ -19,7 +19,8 @@ internal data class DetailMetadata(
     val year:String="",val runtime:String="",val rating:String="",val genres:List<String> = emptyList(),
     val cast:List<DetailActor> = emptyList(),val trailer:String="",val episodes:List<DetailEpisode> = emptyList(),
     val attribution:String="",val trailerLanguage:String="",val synopsisLanguage:String="",val originalTitle:String="",val turkishTitle:String="",val providers:List<DetailProvider> = emptyList(),val providerLink:String="",val collectionName:String="",val collectionFilms:List<String> = emptyList(),
-    val trailers:List<TrailerCandidate> = emptyList()
+    val trailers:List<TrailerCandidate> = emptyList(),
+    val ageRating:String=""
 )
 internal object HayalMediaDetailMetadata {
     private val cache=ConcurrentHashMap<String,Pair<Long,DetailMetadata>>()
@@ -170,7 +171,8 @@ internal object HayalMediaDetailMetadata {
             val season=v.optInt("season",-1);val number=v.optInt("episode",-1)
             if(season<0||number<1)null else DetailEpisode(season,number,v.field("title").ifBlank{v.field("name")},picture(v.field("thumbnail")),v.field("overview"))
         }.sortedWith(compareBy({it.season},{it.number})).distinctBy{it.season to it.number}
-        var result=DetailMetadata(id,picture(meta?.field("poster").orEmpty()),picture(meta?.field("background").orEmpty()),meta?.field("description").orEmpty(),meta?.field("releaseInfo").orEmpty(),meta?.field("runtime").orEmpty(),meta?.field("imdbRating").orEmpty(),meta?.optJSONArray("genres").strings(),meta?.optJSONArray("cast").strings().map{DetailActor(it)},trailer,episodes,if(meta!=null)"Cinemeta / IMDb" else "",originalTitle=meta?.field("name").orEmpty(),synopsisLanguage=if(meta?.field("description").orEmpty().isNotBlank())"en" else "",trailers=cinemetaTrailers)
+        val cinemetaAge=HayTvAgeRatingPolicy.firstKnown(listOf(meta?.field("certification"),meta?.field("ageRating"),meta?.field("rating"))).takeIf{it.known}?.label.orEmpty()
+        var result=DetailMetadata(id,picture(meta?.field("poster").orEmpty()),picture(meta?.field("background").orEmpty()),meta?.field("description").orEmpty(),meta?.field("releaseInfo").orEmpty(),meta?.field("runtime").orEmpty(),meta?.field("imdbRating").orEmpty(),meta?.optJSONArray("genres").strings(),meta?.optJSONArray("cast").strings().map{DetailActor(it)},trailer,episodes,if(meta!=null)"Cinemeta / IMDb" else "",originalTitle=meta?.field("name").orEmpty(),synopsisLanguage=if(meta?.field("description").orEmpty().isNotBlank())"en" else "",trailers=cinemetaTrailers,ageRating=cinemetaAge)
         if(token.isNotBlank()){
             val enriched=runCatching{
                 val type=if(kind=="series")"tv" else "movie"
@@ -178,7 +180,8 @@ internal object HayalMediaDetailMetadata {
                 val tmdbId=found.optInt("id");require(tmdbId>0)
                 val original=found.field("original_language").takeIf{it.matches(Regex("[a-z]{2}"))}.orEmpty()
                 val extraLanguage=if(original.isNotBlank() && original !in setOf("tr","en")) ",$original" else ""
-                val detail=json("https://api.themoviedb.org/3/"+type+"/"+tmdbId+"?language=tr-TR&append_to_response=credits,videos&include_video_language=tr,en,null"+extraLanguage,token)
+                val appendRatings=if(kind=="series")"credits,videos,content_ratings" else "credits,videos,release_dates"
+                val detail=json("https://api.themoviedb.org/3/"+type+"/"+tmdbId+"?language=tr-TR&append_to_response="+appendRatings+"&include_video_language=tr,en,null"+extraLanguage,token)
                 val actors=detail.optJSONObject("credits")?.optJSONArray("cast").objects().map{DetailActor(it.field("name"),it.field("character"),tmdbPicture(it.field("profile_path"),"w185"))}.filter{it.name.isNotBlank()}.take(50)
                 val tmdbTrailers=detail.optJSONObject("videos")?.optJSONArray("results").objects().mapNotNull{v->
                     val type=v.field("type")
@@ -202,6 +205,13 @@ internal object HayalMediaDetailMetadata {
                 }.distinctBy{it.name+"|"+it.access}
                 val collectionId=detail.optJSONObject("belongs_to_collection")?.optInt("id",0)?:0
                 val collection=if(kind=="movie"&&collectionId>0)runCatching{json("https://api.themoviedb.org/3/collection/"+collectionId+"?language=tr-TR",token)}.getOrNull() else null
+                val tmdbAge=if(kind=="series"){
+                    val rows=detail.optJSONObject("content_ratings")?.optJSONArray("results").objects()
+                    HayTvAgeRatingPolicy.firstKnown(listOf("TR","US").flatMap{cc->rows.filter{it.field("iso_3166_1").equals(cc,true)}.map{it.field("rating")}})
+                }else{
+                    val rows=detail.optJSONObject("release_dates")?.optJSONArray("results").objects()
+                    HayTvAgeRatingPolicy.firstKnown(listOf("TR","US").flatMap{cc->rows.filter{it.field("iso_3166_1").equals(cc,true)}.flatMap{it.optJSONArray("release_dates").objects().map{r->r.field("certification")}}})
+                }.takeIf{it.known}?.label.orEmpty()
                 result.copy(
                     collectionName=collection?.field("name").orEmpty(),
                     collectionFilms=collection?.optJSONArray("parts").objects().sortedBy{it.field("release_date")}.map{it.field("title").ifBlank{it.field("original_title")}}.filter{it.isNotBlank()},
@@ -216,7 +226,8 @@ internal object HayalMediaDetailMetadata {
                     trailers=rankedTrailers,
                     synopsisLanguage=if(detail.field("overview").isNotBlank())"tr" else result.synopsisLanguage,
                     turkishTitle=detail.field("title").ifBlank{detail.field("name")},originalTitle=detail.field("original_title").ifBlank{detail.field("original_name")}.ifBlank{result.originalTitle},
-                    attribution=if(meta!=null)"Cinemeta / IMDb • TMDB" else "TMDB"
+                    attribution=if(meta!=null)"Cinemeta / IMDb • TMDB" else "TMDB",
+                    ageRating=tmdbAge.ifBlank{result.ageRating}
                 )
             }.getOrNull()
             if(enriched!=null)result=enriched

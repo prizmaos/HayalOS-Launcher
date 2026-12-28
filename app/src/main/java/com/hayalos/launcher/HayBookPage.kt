@@ -1333,6 +1333,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                                     bib?.let{meta->
                                         if(meta.publisher.isNotBlank())Text(meta.publisher,color=BookMuted,fontSize=11.sp)
                                         if(meta.series.isNotBlank())Text(meta.series+if(meta.volume.isNotBlank())" · #"+meta.volume else "",color=BookMuted,fontSize=11.sp)
+                                        if(meta.year.isNotBlank())Text("Yayın yılı "+meta.year,color=BookMuted,fontSize=11.sp)
                                         if(meta.isbn.isNotBlank())Text("ISBN "+meta.isbn,color=BookMuted,fontSize=11.sp)
                                     }
                                 }

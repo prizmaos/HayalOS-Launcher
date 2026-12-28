@@ -1524,6 +1524,9 @@ internal fun HayalMediaDetailDialog(
                                         val rating = metadata?.rating.orEmpty()
                                         if (rating.isNotBlank()) DetailTag("IMDb $rating", gold = true)
                                         else if (activeMedia.rating.isNotBlank()) DetailTag(activeMedia.rating, gold = true)
+                                        val ageInfo = HayTvAgeRatingPolicy.normalize(metadata?.ageRating)
+                                        if (ageInfo.known) DetailTag(ageInfo.label)
+                                        else if (!live && lookupDone && metadata != null) DetailTag(ageInfo.label)
                                         listOf(
                                             metadata?.year.orEmpty().ifBlank { activeMedia.releaseYear },
                                             metadata?.runtime.orEmpty()

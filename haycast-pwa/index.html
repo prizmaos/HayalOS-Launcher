@@ -735,7 +735,7 @@ function newClientId(){return Array.from(crypto.getRandomValues(new Uint8Array(1
 function readStored(key){try{return localStorage.getItem(key)||''}catch{return ''}}
 function writeStored(key,value){try{localStorage.setItem(key,value)}catch{}}
 function removeStored(key){try{localStorage.removeItem(key)}catch{}}
-const pwaVersion='91';
+const pwaVersion='93';
 let notificationSummaryRequest=null, notificationSummarySequence=0;
 function clearNotificationSummary(message='Bildirim özeti kapalı.'){
  notificationSummarySequence++;notificationSummaryRequest?.abort();notificationSummaryRequest=null;
@@ -1069,7 +1069,24 @@ $('pwaGuide').onclick=()=>pwaOpen(()=>openDialog('KULLANIM KILAVUZU','<ol><li>TV
 $('pwaContact').onclick=()=>pwaOpen(()=>openDialog('İLETİŞİM','<p>HayalOS geliştirici ve proje bağlantıları:</p><p><a href="https://github.com/yataypak" target="_blank" rel="noopener noreferrer">Geliştirici profili</a></p><p><a href="https://github.com/yataypak/HayalOS-Launcher/issues" target="_blank" rel="noopener noreferrer">Destek ve geri bildirim</a></p><p class="muted"><a href="mailto:info@hayalos.tech">info@hayalos.tech</a> · <a href="https://hayalos.tech" target="_blank" rel="noopener noreferrer">hayalos.tech</a></p>'));
 $('pwaReport').onclick=()=>pwaOpen(()=>{openDialog('HATA BİLDİR','<p>Hatanın adımlarını, cihaz modelini ve beklenen davranışı yazın. Eşleştirme kodu, token veya özel bilgileri eklemeyin.</p><textarea id="pwaBugText" rows="5" placeholder="Hata açıklaması"></textarea><div class="dialogGrid"><button class="wide" id="pwaBugOpen">GITHUB HATA FORMUNU AÇ</button></div>');$('pwaBugOpen').onclick=()=>{const body=$('pwaBugText').value.trim();const url=new URL('https://github.com/yataypak/HayalOS-Launcher/issues/new');url.searchParams.set('title','HayCast PWA hata bildirimi');url.searchParams.set('body','PWA kaynak sürümü: v'+pwaVersion+'\n\n'+body.slice(0,1500));const a=document.createElement('a');a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';a.click();status('GitHub formunda bildiriminizi kontrol edip gönderebilirsiniz.')}});
 applyGrantedScopes();
-function commandFeedback(message,error=false){const e=$('remoteFeedback');if(e){e.textContent=message;e.classList.toggle('error',error)}}
+const remoteErrorLog=[];
+function sanitizeDiagMessage(raw){
+ return String(raw||'').replace(/https?:\/\/\S+/gi,'[adres]').replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g,'[ip]')
+  .replace(/(token|pairCode|pin|code|key|secret)=[^&\s]+/gi,'$1=[gizli]').replace(/\s+/g,' ').trim().slice(0,140);
+}
+function recordDiagError(message){
+ const clean=sanitizeDiagMessage(message);if(!clean)return;
+ const t=new Date();const stamp=String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0')+':'+String(t.getSeconds()).padStart(2,'0');
+ if(remoteErrorLog.length&&remoteErrorLog[0].message===clean){remoteErrorLog[0].count++;remoteErrorLog[0].time=stamp;return}
+ remoteErrorLog.unshift({time:stamp,message:clean,count:1});
+ if(remoteErrorLog.length>12)remoteErrorLog.length=12;
+}
+function triggerHaptic(kind='tap'){
+ if(!pwaPrefs.haptics||typeof navigator.vibrate!=='function')return;
+ const patterns={tap:10,ok:[12,18,22],back:18,power:[32,26,32],error:[38,24,38],disconnect:[28,22,28]};
+ try{navigator.vibrate(patterns[kind]??10)}catch{}
+}
+function commandFeedback(message,error=false,haptic=true){const e=$('remoteFeedback');if(e){e.textContent=message;e.classList.toggle('error',error)}if(error){recordDiagError(message);if(haptic)triggerHaptic('error')}}
 let commandTail=Promise.resolve(),queuedCommands=0,lastCommandSentAt=0,remoteInputGeneration=0;
 /* TEXT_SESSION_BEGIN */
 let clipboardRequestSequence=0,clipboardDraft=null,textDraftRevision=0,textSendPending=null;
@@ -1088,7 +1105,7 @@ function invalidateTextClipboard(){
 /* TEXT_SESSION_END */
 function invalidateRemoteInput(){remoteInputGeneration++;invalidateTextClipboard()}
 
-document.addEventListener('click',e=>{if(pwaPrefs.haptics&&e.target.closest('button')&&navigator.vibrate){try{navigator.vibrate(12)}catch{}}});
+document.addEventListener('click',e=>{const btn=e.target.closest('button');if(!btn)return;const act=btn.dataset.action||'';triggerHaptic(act==='ok'?'ok':act==='back'?'back':act==='power'?'power':'tap')});
 function command(action){
  if(document.hidden||disconnecting)return Promise.resolve(false);
  if(!approved){commandFeedback('Önce TV eşleştirmesini onaylayın',true);if(!$('overlay')?.classList.contains('open'))openBound('CİHAZ BAĞLANTISI',connectionPanel());return Promise.resolve(false)}
@@ -1143,7 +1160,7 @@ async function forgetConnection(){
  return confirmed;
 }
 $('endSession').onclick=()=>forgetConnection();
-function setDisconnected(message){cancelRemoteInput();shortcutEpoch++;clearQualitySamples();invalidateMediaTransfer();cancelConnectionDiagnostic();referenceLastVolume=null;const meter=$('referenceVolumeMeter');if(meter)meter.hidden=true;const hadSession=approved;approved=false;tvThemeId='';tvStyleHint='';tvPlayerEnabled=true;tvBookEnabled=true;applyPrefs();sessionHeader();grantedScopes.clear();shortcutApps=[];renderShortcuts();if(hadSession)stopConnectionStreams();applyGrantedScopes();setNow(message);commandFeedback(message,true)}
+function setDisconnected(message){cancelRemoteInput();shortcutEpoch++;clearQualitySamples();invalidateMediaTransfer();cancelConnectionDiagnostic();referenceLastVolume=null;const meter=$('referenceVolumeMeter');if(meter)meter.hidden=true;const hadSession=approved;approved=false;tvThemeId='';tvStyleHint='';tvPlayerEnabled=true;tvBookEnabled=true;applyPrefs();sessionHeader();grantedScopes.clear();shortcutApps=[];renderShortcuts();if(hadSession){stopConnectionStreams();triggerHaptic('disconnect')}applyGrantedScopes();setNow(message);commandFeedback(message,true,!hadSession)}
 function normalizeConnectionAddress(raw){
  const u=new URL(raw);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error('Geçerli HayCast bağlantı adresi girin');
  const relay=u.pathname.match(/^\/v1\/[^/]+/);
@@ -1468,14 +1485,36 @@ function paintConnectionQuality(){
   box.append(graph);const exact=document.createElement('small');exact.textContent='Son '+values.length+': '+values.join(' · ')+' ms';box.append(exact);
  }
 }
+function paintDiagErrors(){
+ const box=$('connectionErrorHistory');if(!box)return;
+ box.replaceChildren();
+ const title=document.createElement('b');title.textContent='Son bağlantı ve komut uyarıları ('+remoteErrorLog.length+')';box.append(title);
+ if(!remoteErrorLog.length){const empty=document.createElement('small');empty.textContent='Kaydedilen uyarı yok.';box.append(empty);return}
+ const list=document.createElement('div');list.style.cssText='display:grid;gap:4px;margin-top:6px';
+ remoteErrorLog.forEach(item=>{const row=document.createElement('small');row.textContent=item.time+' • '+item.message+(item.count>1?' (×'+item.count+')':'');list.append(row)});
+ box.append(list);
+}
+function buildDiagSummary(){
+ const routeKind=!base?'yok':localMode()?'yerel':'röle';
+ const lines=['HayCast PWA v'+pwaVersion,'Bağlam: '+(window.isSecureContext?'HTTPS/Güvenli':'Güvensiz'),'Bağlantı türü: '+routeKind,'Eşleşme: '+(approved?'onaylı':'yok'),'Ağ: '+(navigator.onLine===false?'çevrimdışı':'çevrimiçi'),'Uyarı sayısı: '+remoteErrorLog.length];
+ if(remoteErrorLog.length){lines.push('---');remoteErrorLog.slice(0,8).forEach(item=>lines.push(item.time+' • '+item.message+(item.count>1?' (×'+item.count+')':'')))}
+ return lines.join('\n');
+}
 function showConnectionDiagnostics(){
- openBound('BAĞLANTI TANISI','<div class="dialogGrid"><div id="connectionDiagnosticRoute" class="wide v8card"></div><div id="connectionQualityGraph" class="wide v8card" aria-label="Son bağlantı ölçümleri"></div><div id="connectionDiagnosticResult" class="wide v8card" role="status" aria-live="polite">Test başlatılmadı. TV’ye kontrol komutu gönderilmez.</div><button class="wide" id="startConnectionDiagnostic">BAĞLANTIYI TEST ET</button><button class="wide" id="returnConnectionDiagnostic">BAĞLANTIYA DÖN</button></div><p class="muted">Grafik mevcut eşleşme ve TV durum HTTP yanıtlarını ayrı gösterir; otomatik ek ağ sorgusu yapmaz, bağlantı kesilince silinir. Elle test en fazla üç sorgu yapar. Bu değerler video gecikmesi veya internet hızı değildir; bağlantı adresi, kod ve token rapora eklenmez.</p>');
+ openBound('BAĞLANTI TANISI','<div class="dialogGrid"><div id="connectionDiagnosticRoute" class="wide v8card"></div><div id="connectionQualityGraph" class="wide v8card" aria-label="Son bağlantı ölçümleri"></div><div id="connectionDiagnosticResult" class="wide v8card" role="status" aria-live="polite">Test başlatılmadı. TV’ye kontrol komutu gönderilmez.</div><div id="connectionErrorHistory" class="wide v8card" aria-label="Son bağlantı ve komut uyarıları"></div><button class="wide" id="startConnectionDiagnostic">BAĞLANTIYI TEST ET</button><button class="wide" id="copyDiagSummary">TANILAMA ÖZETİNİ KOPYALA</button><button class="wide" id="clearDiagErrors">UYARI KAYDINI TEMİZLE</button><button class="wide" id="returnConnectionDiagnostic">BAĞLANTIYA DÖN</button></div><p class="muted">Grafik mevcut eşleşme ve TV durum HTTP yanıtlarını ayrı gösterir; otomatik ek ağ sorgusu yapmaz, bağlantı kesilince silinir. Uyarı kaydı yalnız bellekte tutulur; adres, IP, eşleştirme kodu ve token gizlenir. Elle test en fazla üç sorgu yapar. Bu değerler video gecikmesi veya internet hızı değildir.</p>');
  const label=$('connectionDiagnosticRoute'),result=$('connectionDiagnosticResult'),button=$('startConnectionDiagnostic');
  const route=()=>{
   if(!base)return 'TV adresi yok';
   try{return localMode()?(new URL(base).protocol==='https:'?'Yerel HTTPS':'Yerel HTTP • yalnız güvenilir özel ağ'):(new URL(base).protocol==='https:'?'HTTPS rölesi':'HTTP rölesi • güvenli değil')}catch{return 'Geçersiz adres'}
  };
  paintConnectionQuality();
+ paintDiagErrors();
+ $('copyDiagSummary').onclick=async()=>{
+  const text=buildDiagSummary();
+  try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);status('Gizlilik filtreli tanılama özeti kopyalandı.');return}}catch{}
+  result.style.whiteSpace='pre-line';result.textContent=text;status('Pano kullanılamıyor; özet yukarıdaki alana yazıldı.');
+ };
+ $('clearDiagErrors').onclick=()=>{remoteErrorLog.length=0;paintDiagErrors();status('Uyarı kaydı temizlendi.')};
  label.textContent=route()+' • '+(approved?'Eşleşme onaylı':'Eşleşme gerekli')+' • '+(navigator.onLine===false?'Tarayıcı çevrimdışı':'Tarayıcı ağ bağlantısı bildiriyor');
  $('returnConnectionDiagnostic').onclick=()=>openBound('TV BAĞLANTISI',connectionPanel());
  button.onclick=async()=>{

@@ -41,8 +41,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -71,9 +73,15 @@ object WallpaperState {
         private set
     var opacity by mutableIntStateOf(22)
         private set
+    var edgeDim by mutableIntStateOf(WallpaperEdgeDimPolicy.DEFAULT)
+        private set
     fun setOpacity(context: Context, value: Int) {
         opacity = value.coerceIn(10, 55)
         context.getSharedPreferences("hayalos_advanced", Context.MODE_PRIVATE).edit().putInt("wallpaper_opacity", opacity).apply()
+    }
+    fun setEdgeDim(context: Context, value: Int) {
+        edgeDim = WallpaperEdgeDimPolicy.normalize(value)
+        context.getSharedPreferences("hayalos_advanced", Context.MODE_PRIVATE).edit().putInt("wallpaper_edge_dim", edgeDim).apply()
     }
 
     fun load(context: Context) {
@@ -81,6 +89,7 @@ object WallpaperState {
         if (uri == null) uri = prefs.getString("wallpaper_uri", null)
         credit = WallpaperCreditPrefs.read(prefs, uri)
         opacity = prefs.getInt("wallpaper_opacity", 22).coerceIn(10, 55)
+        edgeDim = WallpaperEdgeDimPolicy.normalize(prefs.getInt("wallpaper_edge_dim", WallpaperEdgeDimPolicy.DEFAULT))
     }
 
     fun setRemote(context: Context, item: WallpaperItem) {
@@ -165,7 +174,23 @@ fun WallpaperLayer() {
     LaunchedEffect(Unit) { WallpaperState.load(ctx); WallpaperFramePrefs.refresh(ctx) }
     val image = rememberWallpaperBitmap(rememberScheduledWallpaper(ctx, WallpaperState.uri))
     if (image != null) {
-        FramedWallpaper(image, WallpaperFramePrefs.current, Modifier.fillMaxSize(), WallpaperState.opacity / 100f)
+        Box(Modifier.fillMaxSize()) {
+            FramedWallpaper(image, WallpaperFramePrefs.current, Modifier.fillMaxSize(), WallpaperState.opacity / 100f)
+            val edgeAlpha = WallpaperEdgeDimPolicy.edgeAlpha(WallpaperState.edgeDim)
+            val centerAlpha = WallpaperEdgeDimPolicy.centerAlpha(WallpaperState.edgeDim)
+            if (edgeAlpha > 0f) {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = edgeAlpha),
+                            0.32f to Color.Black.copy(alpha = centerAlpha),
+                            0.68f to Color.Black.copy(alpha = centerAlpha),
+                            1f to Color.Black.copy(alpha = edgeAlpha)
+                        )
+                    )
+                )
+            }
+        }
     }
 }
 
@@ -305,10 +330,45 @@ fun WallpaperCenterPage(ui: UiCtx, onBack: () -> Unit) {
                 }
             }
             if (preview != null) Text("Önizleme çözünürlüğü: ${preview.width} × ${preview.height}", color = homeMuted(LocalTheme.current), fontSize = 10.sp)
+            val paletteSwatches by produceState<List<WallpaperPalettePolicy.Swatch>>(emptyList(), preview) {
+                value = if (preview == null) emptyList() else withContext(Dispatchers.Default) {
+                    runCatching {
+                        val scaled = android.graphics.Bitmap.createScaledBitmap(preview.asAndroidBitmap(), 32, 18, true)
+                        val pixels = IntArray(32 * 18)
+                        scaled.getPixels(pixels, 0, 32, 0, 0, 32, 18)
+                        if (scaled !== preview.asAndroidBitmap()) scaled.recycle()
+                        WallpaperPalettePolicy.extract(pixels)
+                    }.getOrDefault(emptyList())
+                }
+            }
+            if (paletteSwatches.isNotEmpty()) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    paletteSwatches.forEach { swatch ->
+                        val ratio = String.format(java.util.Locale("tr", "TR"), "%.1f:1", swatch.contrastRatio)
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(swatch.argb))
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                "${swatch.role} • ${swatch.hex} ($ratio)",
+                                color = Color(swatch.foregroundArgb),
+                                fontSize = 10.sp
+                            )
+                        }
+                    }
+                }
+            }
             if (uri != null && preview == null) Text("Önizleme hazırlanıyor; açılamıyorsa dosyayı yeniden seç.", color = homeMuted(LocalTheme.current), fontSize = 11.sp)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(10, 22, 35, 55).forEach { value ->
                     GlassButton("Yoğunluk %$value", Icons.Rounded.Image, selected = WallpaperState.opacity == value) { WallpaperState.setOpacity(ctx, value) }
+                }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                WallpaperEdgeDimPolicy.levels.forEach { value ->
+                    GlassButton("Kenar karartma: ${WallpaperEdgeDimPolicy.label(value)}", Icons.Rounded.Image, selected = WallpaperState.edgeDim == value) { WallpaperState.setEdgeDim(ctx, value) }
                 }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

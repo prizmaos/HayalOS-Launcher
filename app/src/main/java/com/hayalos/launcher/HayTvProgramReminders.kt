@@ -125,6 +125,53 @@ internal object HayTvProgramReminders {
         return true
     }
 
+    /** Automatically updates pending reminders when updated EPG data shifts a program's broadcast time. */
+    @Synchronized fun rescheduleFromGuide(
+        ctx: Context,
+        sourceId: String,
+        programs: List<IptvProgram>,
+        channelLookup: (String, String) -> IptvEntry?
+    ): Int {
+        if (!isMain(ctx) || sourceId.isBlank() || programs.isEmpty()) return 0
+        val now = System.currentTimeMillis()
+        val active = list(ctx).filter { it.pending && it.sourceId == sourceId }
+        if (active.isEmpty()) return 0
+        val updates = HayTvReminderReschedulePolicy.plan(
+            reminders = active,
+            sourceId = sourceId,
+            programs = programs,
+            channelMatches = { prog, reminder ->
+                channelLookup(reminder.sourceId, reminder.itemId)?.let { hayEpgChannelMatches(prog, it) } == true
+            },
+            now = now
+        )
+        var changed = 0
+        for (update in updates) {
+            val old = update.old
+            if (locked(ctx, old.sourceId, old.itemId) || !sourceAllowed(ctx, old.sourceId)) continue
+            val request = OneTimeWorkRequestBuilder<HayTvProgramReminderWorker>()
+                .setInitialDelay((update.newAt - now).coerceAtLeast(0L), TimeUnit.MILLISECONDS)
+                .setInputData(workDataOf("key" to old.key)).build()
+            val next = old.copy(
+                start = update.newStart,
+                end = update.newEnd,
+                at = update.newAt,
+                work = request.id.toString(),
+                status = "Planlandı"
+            )
+            if (!save(ctx, next)) continue
+            val enqueued = runCatching {
+                WorkManager.getInstance(ctx).enqueueUniqueWork("haytv-reminder-${old.key}", ExistingWorkPolicy.REPLACE, request)
+                    .result.get(15, TimeUnit.SECONDS)
+            }.isSuccess
+            if (enqueued) changed++ else {
+                save(ctx, old)
+                runCatching { WorkManager.getInstance(ctx).cancelWorkById(request.id) }
+            }
+        }
+        return changed
+    }
+
     @SuppressLint("MissingPermission")
     @Synchronized fun deliver(ctx: Context, key: String, workId: String): Boolean {
         val reminder = parse(key, prefs(ctx).all[key])?.takeIf { it.pending && it.work == workId } ?: return true

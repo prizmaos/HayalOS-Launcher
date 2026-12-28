@@ -47,6 +47,7 @@ import kotlinx.coroutines.*
                     if(found.publisher.isNotBlank())Text("Yayınevi: "+found.publisher,color=palette.ink,fontSize=11.sp)
                     if(found.series.isNotBlank())Text("Seri: "+found.series+" "+found.volume,color=palette.ink,fontSize=11.sp)
                     if(found.description.isNotBlank())Text(found.description,color=palette.muted,fontSize=11.sp)
+                    if(found.year.isNotBlank())Text("Yayın yılı: "+found.year,color=palette.ink,fontSize=11.sp)
                     BookKey("Boş alanlara uygula",Icons.Rounded.Check,Modifier.fillMaxWidth()){
                         if(HayBookBibliographicStore.allowed(context)){
                             draft=HayBookEpubBibliographic.fillEmpty(draft,found);candidate=null
@@ -56,13 +57,24 @@ import kotlinx.coroutines.*
                     BookKey("Önizlemeyi kapat",Icons.Rounded.Close,Modifier.fillMaxWidth()){candidate=null}
                 }
             }
+            val suggestedYear=remember(entry.sourceName){
+                HayBookCatalogIdentityPolicy.suggest(entry.sourceName)?.year
+                    ?.let{HayBookBibliographicPolicy.year(it)?.takeIf(String::isNotBlank)}
+            }
+            if(suggestedYear!=null&&draft.year.isBlank()){
+                BookKey("Dosya adından yıl öner: $suggestedYear",Icons.Rounded.AutoAwesome,Modifier.fillMaxWidth()){
+                    draft=draft.copy(year=suggestedYear)
+                    message="Yayın yılı dosya adından dolduruldu. Kaydet seçilmeden katalog değişmez."
+                }
+            }
             HayalGatedTextField(draft.isbn,{draft=draft.copy(isbn=it.take(32));message=""},label={Text("ISBN-10 veya ISBN-13")},singleLine=true,modifier=Modifier.fillMaxWidth())
             HayalGatedTextField(draft.publisher,{draft=draft.copy(publisher=it.take(120));message=""},label={Text("Yayınevi")},singleLine=true,modifier=Modifier.fillMaxWidth())
             HayalGatedTextField(draft.series,{draft=draft.copy(series=it.take(120));message=""},label={Text("Seri adı")},singleLine=true,modifier=Modifier.fillMaxWidth())
             HayalGatedTextField(draft.volume,{draft=draft.copy(volume=it.filter{c->c in '0'..'9'}.take(5));message=""},label={Text("Seri sıra numarası")},singleLine=true,modifier=Modifier.fillMaxWidth())
+            HayalGatedTextField(draft.year,{draft=draft.copy(year=it.filter{c->c in '0'..'9'}.take(4));message=""},label={Text("Yayın yılı (isteğe bağlı)")},singleLine=true,modifier=Modifier.fillMaxWidth())
             HayalGatedTextField(draft.description,{draft=draft.copy(description=it.take(1000));message=""},label={Text("Katalog açıklaması")},singleLine=true,modifier=Modifier.fillMaxWidth())
             val valid=HayBookBibliographicPolicy.normalize(draft)
-            if(valid==null)Text("ISBN doğrulama hanesini veya seri sıra numarasını kontrol et.",color=palette.muted,fontSize=12.sp)
+            if(valid==null)Text("ISBN doğrulama hanesini, seri sıra numarasını veya yayın yılını (1450–2100) kontrol et.",color=palette.muted,fontSize=12.sp)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 BookKey("Alanları temizle",Icons.Rounded.Close,Modifier.weight(1f)){draft=HayBookBibliographic();message="Alanlar temizlendi; kaydedilene kadar eski bilgiler korunur."}
                 if(valid!=null&&valid!=before)BookKey("Kaydet",Icons.Rounded.Check,Modifier.weight(1f)){

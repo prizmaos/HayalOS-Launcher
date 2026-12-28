@@ -16,14 +16,20 @@ internal object HayBookBibliographicStore {
             val raw=prefs(c).getString(key(record),null)?:return@runCatching HayBookBibliographic()
             require(raw.length<=8000)
             val j=JSONObject(raw)
-            require(j.keys().asSequence().toSet()==setOf("isbn","publisher","series","volume","description"))
-            val stored=HayBookBibliographic(j.get("isbn") as String,j.get("publisher") as String,j.get("series") as String,j.get("volume") as String,j.get("description") as String)
+            val keys=j.keys().asSequence().toSet()
+            val baseKeys=setOf("isbn","publisher","series","volume","description")
+            require(keys==baseKeys||keys==baseKeys+"year")
+            val stored=HayBookBibliographic(
+                j.get("isbn") as String,j.get("publisher") as String,j.get("series") as String,
+                j.get("volume") as String,j.get("description") as String,
+                if(j.has("year"))j.get("year") as String else ""
+            )
             require(HayBookBibliographicPolicy.normalize(stored)==stored)
             stored
         }.getOrNull()?.takeIf{allowed(c)}
     }
     private fun encode(v:HayBookBibliographic)=JSONObject().put("isbn",v.isbn).put("publisher",v.publisher).put("series",v.series)
-        .put("volume",v.volume).put("description",v.description).toString()
+        .put("volume",v.volume).put("description",v.description).apply{if(v.year.isNotBlank())put("year",v.year)}.toString()
     @Synchronized fun applyBatch(c:Context,changes:List<HayBookBibliographicBulkPolicy.Change>):Boolean{
         if(!allowed(c)||changes.size !in 1..HayBookBibliographicBulkPolicy.MAX_SELECTION||changes.map{it.record.id}.distinct().size!=changes.size)return false
         return runCatching{

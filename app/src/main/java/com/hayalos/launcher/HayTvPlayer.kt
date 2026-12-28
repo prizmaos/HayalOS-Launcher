@@ -1387,6 +1387,16 @@ private fun HayTvPlayerSession.PlayerContent(
                         while (epgCache.size > 4) epgCache.remove(epgCache.keys.first())
                         epgSnapshot = source to loaded
                         epgError = ""
+                        if (favoriteProfile == HayalProfile.MAIN) {
+                            val entriesSnapshot = allEntries
+                            withContext(Dispatchers.IO) {
+                                runCatching {
+                                    HayTvProgramReminders.rescheduleFromGuide(context, source.id, loaded) { sId, iId ->
+                                        entriesSnapshot.firstOrNull { it.sourceId == sId && it.id == iId }
+                                    }
+                                }
+                            }
+                        }
                     } else epgError = "Kaynak program bilgisi döndürmedi."
                 } catch (cancel: kotlinx.coroutines.CancellationException) {
                     throw cancel
@@ -5906,6 +5916,43 @@ private fun HayTvPlayerSession.PlayerContent(
                     if (captionOriginal.isNotBlank()) Text("Algılanan: $captionOriginal", color = Color.White, fontSize = 12.sp)
                     if (captionTranslated.isNotBlank()) Text("Çeviri: $captionTranslated", color = Color(0xFFD6C4FF), fontSize = 12.sp)
                     if (captionStatus.isNotBlank()) Text(captionStatus, color = Color(0xFFBDA4FF), fontSize = 11.sp)
+                    if (favoriteProfile == HayalProfile.MAIN) {
+                        val scopeSource = currentChannel?.sourceId.orEmpty()
+                        val scopeItem = currentChannel?.id.orEmpty()
+                        var syncState by remember(scopeSource, scopeItem, captionDialog) {
+                            mutableStateOf(HayTvSyncOffsetStore.read(context, scopeSource, scopeItem))
+                        }
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                        Text("Altyazı / ses zamanlama kalibrasyonu", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                        Text("Kanal bazlı tercih olarak saklanır; canlı uygulama cihaz ve akış işleyicisine bağlıdır.", color = HayTextMuted, fontSize = 10.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Altyazı: ${HayTvSyncOffsetPolicy.format(syncState.subtitleMs)}", color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                            HayTvTextButton(onClick = {
+                                val next = syncState.copy(subtitleMs = HayTvSyncOffsetPolicy.clampSubtitle(syncState.subtitleMs - HayTvSyncOffsetPolicy.SUBTITLE_STEP_MS))
+                                if (HayTvSyncOffsetStore.save(context, next, scopeSource, scopeItem)) syncState = next
+                            }) { Text("−250") }
+                            HayTvTextButton(onClick = {
+                                val next = syncState.copy(subtitleMs = HayTvSyncOffsetPolicy.clampSubtitle(syncState.subtitleMs + HayTvSyncOffsetPolicy.SUBTITLE_STEP_MS))
+                                if (HayTvSyncOffsetStore.save(context, next, scopeSource, scopeItem)) syncState = next
+                            }) { Text("+250") }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Ses: ${HayTvSyncOffsetPolicy.format(syncState.audioMs)}", color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                            HayTvTextButton(onClick = {
+                                val next = syncState.copy(audioMs = HayTvSyncOffsetPolicy.clampAudio(syncState.audioMs - HayTvSyncOffsetPolicy.AUDIO_STEP_MS))
+                                if (HayTvSyncOffsetStore.save(context, next, scopeSource, scopeItem)) syncState = next
+                            }) { Text("−25") }
+                            HayTvTextButton(onClick = {
+                                val next = syncState.copy(audioMs = HayTvSyncOffsetPolicy.clampAudio(syncState.audioMs + HayTvSyncOffsetPolicy.AUDIO_STEP_MS))
+                                if (HayTvSyncOffsetStore.save(context, next, scopeSource, scopeItem)) syncState = next
+                            }) { Text("+25") }
+                            if (syncState.subtitleMs != 0 || syncState.audioMs != 0) {
+                                HayTvTextButton(onClick = {
+                                    if (HayTvSyncOffsetStore.reset(context, scopeSource, scopeItem)) syncState = HayTvSyncOffsets()
+                                }) { Text("Sıfırla") }
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
