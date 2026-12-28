@@ -1455,6 +1455,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                     if(sleepMessage.isNotBlank())Text(sleepMessage,color=BookMuted,fontSize=12.sp)
                 }
                 "Kitap ayrıntısı" -> {
+                    HayBookDialogSection {
                     val entry=books.firstOrNull{it.id==bookInfoId}
                     if(entry==null) Text("Kitap artık kütüphanede bulunmuyor.",color=BookMuted)
                     else {
@@ -1527,8 +1528,10 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                             if(HayBookLibrary.books(ctx).any{it.id==entry.id&&it.file==entry.file})showBookMetadata(entry.id)
                         }
                     }
+                    }
                 }
                 "Kitap kapağı" -> {
+                    HayBookDialogSection {
                     val entry=coverTarget
                     if(!coverAllowed||entry==null)Text("Kapağı düzenlemek için ana profilde kitabı yeniden seç.",color=BookMuted)
                     else {
@@ -1587,6 +1590,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                         }
                         if(coverStatus.isNotBlank())Text(coverStatus,color=BookGold,fontSize=12.sp)
                     }
+                    }
                 }
                 "Kelime defteri" -> {
                     if(wordbookAllowed) HayBookWordbookContent(ctx,
@@ -1627,6 +1631,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                     BookKey("Aktarım seçeneklerine dön",Icons.Rounded.ArrowBack,Modifier.fillMaxWidth()){dialog="Cihazlar arası aktarım"}
                 }
                 "Kitaplık görünümü"->{
+                    HayBookDialogSection {
                     if(studyProfile!=HayalProfile.MAIN)Text("Bu ayar ana profile özeldir.",color=BookMuted)
                     else{
                         var draftStyle by remember(bookThemeId,shelfStyle){mutableStateOf(shelfStyle)}
@@ -1674,6 +1679,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                             else error="Raf görünümü kaydedilemedi."
                         }
                         BookKey("Vazgeç",Icons.Rounded.Close,Modifier.fillMaxWidth()){dialog=""}
+                    }
                     }
                 }
                 "Öğrenme panosu" -> HayBookLearningDashboard(ctx)
@@ -1774,6 +1780,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                 "Kitap ara"->{BookKey("Yazar koleksiyonları",Icons.Rounded.Person,Modifier.fillMaxWidth()){dialog="Yazar koleksiyonları"};HayalGatedTextField(query,{query=it.take(100)},singleLine=true,label={Text("Kitap veya yazar")},modifier=Modifier.fillMaxWidth());BookKey("Ara",Icons.Rounded.Search,Modifier.fillMaxWidth()){dialog=""};BookKey("Aramayı temizle",Icons.Rounded.Close,Modifier.fillMaxWidth()){query="";dialog=""}}
                 "Kitap filtreleri"->{if(studyProfile==HayalProfile.MAIN)BookKey("Kitaplık görünümü",Icons.Rounded.AutoStories,Modifier.fillMaxWidth()){dialog="Kitaplık görünümü"};BookKey("Akıllı koleksiyon",Icons.Rounded.MenuBook,Modifier.fillMaxWidth()){dialog="Akıllı koleksiyon"};BookKey("Yazar koleksiyonları",Icons.Rounded.Person,Modifier.fillMaxWidth()){dialog="Yazar koleksiyonları"};if(HayBookBibliographicStore.allowed(ctx))BookKey("Seri koleksiyonları",Icons.Rounded.AutoStories,Modifier.fillMaxWidth()){dialog="Seri koleksiyonları"};Text("Yaş grubu",color=BookGold);(listOf("Tümü")+hayBookAges).forEach{v->BookKey(v,Icons.Rounded.Person,Modifier.fillMaxWidth(),ageFilter==v){ageFilter=v}};Text("Dil",color=BookGold);(listOf("Tümü")+hayBookLanguages).forEach{v->BookKey(v,Icons.Rounded.Language,Modifier.fillMaxWidth(),languageFilter==v){languageFilter=v}};Text("Tür",color=BookGold);(listOf("Tümü")+hayBookGenres+catalog.map{it.category}+"Hikâye").distinct().forEach{v->BookKey(v,Icons.Rounded.MenuBook,Modifier.fillMaxWidth(),genreFilter==v){genreFilter=v}}}
                 "Akıllı koleksiyon"->{
+                    HayBookDialogSection {
                     val entries=remember(books,openedRevision,tagRefresh,favorites,studyProfile){
                         books.map{record->HayBookSmartCollections.Entry(
                             record,HayBookLibrary.openCount(ctx,record.id)>0||HayBookLibrary.position(ctx,record.id)!=HayBookPosition(),
@@ -1913,8 +1920,10 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                         if(result.index>0)BookKey("Önceki",Icons.Rounded.ChevronLeft,Modifier.weight(1f)){resultPage=result.index-1}
                         if(result.index+1<result.pages)BookKey("Sonraki",Icons.Rounded.ChevronRight,Modifier.weight(1f)){resultPage=result.index+1}
                     }
+                    }
                 }
                 "Yazar koleksiyonları"->{
+                    HayBookDialogSection {
                     val groups=remember(books){HayBookCollectionIndex.authors(books)}
                     var authorQuery by remember{mutableStateOf("")}
                     var authorKey by remember{mutableStateOf<String?>(null)}
@@ -1963,8 +1972,10 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                             }
                         }
                     }
+                    }
                 }
                 "Seri koleksiyonları"->{
+                    HayBookDialogSection {
                     if(!HayBookBibliographicStore.allowed(ctx)){
                         Text("Seri bilgileri yalnız kütüphane sahibine açıktır.",color=BookMuted)
                     }else{
@@ -2025,6 +2036,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                                 if(result.index+1<result.pages)BookKey("Sonraki",Icons.Rounded.ChevronRight,Modifier.weight(1f)){groupPage=result.index+1}
                             }
                         }
+                    }
                     }
                 }
                 "Kitap bilgileri"->{
@@ -2090,6 +2102,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                 }
                 "Sayfaya Git"->{Text("1 – "+total+" arası sayfa numarası",color=BookMuted);HayalGatedTextField(pageDraft,{pageDraft=it.filter(Char::isDigit).take(7)},singleLine=true,label={Text("Sayfa numarası")},modifier=Modifier.fillMaxWidth(),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number));BookKey("Sayfayı aç",Icons.Rounded.ArrowForward,Modifier.fillMaxWidth()){val n=pageDraft.toIntOrNull();if(n!=null&&n in 1..total){jump(n-1);dialog=""}}}
                 "Yer İşaretleri"->{
+                    HayBookDialogSection {
                     if(!currentBookLocationReady()){
                         Text("Kitap konumları hazırlanıyor; önce kitap yüklenmelidir.",color=BookMuted)
                     }else{
@@ -2135,8 +2148,10 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                             }
                         }
                     }
+                    }
                 }
                 "Notlar"->{
+                    HayBookDialogSection {
                     if(!currentBookLocationReady())Text("Kitap notları hazırlanıyor…",color=BookMuted)
                     else{
                         if(audio)Text("Sesli kitap için zaman konumunu Yer İşaretleri ile sakla.",color=BookMuted)
@@ -2206,6 +2221,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                             }
                         }
                     }
+                    }
                 }
                 "Sesli okuma alıştırması"->{
                     val text=textPages.getOrNull(speakPage)
@@ -2224,6 +2240,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                     BookKey("Ses stüdyosuna dön",Icons.Rounded.ArrowBack,Modifier.fillMaxWidth()){dialog="Ses"}
                 }
                 "Ses"->{
+                    HayBookDialogSection {
                     Text("HayBook • Ses Stüdyosu",color=BookGold,fontSize=17.sp,fontWeight=FontWeight.Bold)
                     if(studyProfile==HayalProfile.MAIN&&loadedId==chosen&&Locale.forLanguageTag(language).language=="tr"&&textPages.getOrNull(speakPage)?.isNotBlank()==true)
                         BookKey("Sesli okuma alıştırması",Icons.Rounded.Mic,Modifier.fillMaxWidth(),contentId="read_aloud_practice"){
@@ -2261,6 +2278,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                     Text("Okuma konumu, yer işaretleri, notlar, etiketler ve favoriler HayalOS yedek dosyalarına (ve yapılandırıldığında bulut yedeğine) otomatik dahil edilir.",color=BookMuted,fontSize=11.sp)
                     BookKey("Sistem ses ayarları",Icons.Rounded.Settings,Modifier.fillMaxWidth()){runCatching{ctx.startActivity(android.content.Intent("com.android.settings.TTS_SETTINGS"))}.onFailure{error="Bu cihazda ses ayarları ekranı bulunamadı."}}
                     BookKey(if(autoRead)"Sonraki sayfaya otomatik geç" else "Otomatik geçiş kapalı",Icons.Rounded.PlayArrow,Modifier.fillMaxWidth(),autoRead){autoRead=!autoRead}
+                    }
                 }
                 else->{BookKey("Okuma profilleri",Icons.Rounded.Palette,Modifier.fillMaxWidth(),contentId="book_reading_profiles"){dialog="Okuma profilleri"};if(canCropPdf&&!showLibrary)BookKey("PDF kenarları • %${pdfCrop.horizontal} / %${pdfCrop.vertical}",Icons.Rounded.Crop,Modifier.fillMaxWidth()){dialog="PDF kenarları"};Text("Kâğıt teması",color=BookGold);listOf("Eski kâğıt","Beyaz","Gece","Mavi gece").forEachIndexed{i,n->BookKey(n,Icons.Rounded.Palette,Modifier.fillMaxWidth(),theme==i){theme=i}};BookKey(if(serif)"Kitap yazı tipi" else "Modern yazı tipi",Icons.Rounded.TextFields,Modifier.fillMaxWidth()){serif=!serif};BookKey("Sayfa dokusu • "+(texture+1),Icons.Rounded.Layers,Modifier.fillMaxWidth()){texture=(texture+1)%3};BookKey("Parlaklık • "+(brightness*100).toInt()+"%",Icons.Rounded.Brightness6,Modifier.fillMaxWidth()){brightness=if(brightness<=.4f)1f else (brightness-.1f).coerceAtLeast(.4f)};BookKey(if(pageSound)"Sayfa çevirme sesi açık" else "Sayfa çevirme sesi kapalı",Icons.Rounded.VolumeUp,Modifier.fillMaxWidth(),pageSound){pageSound=!pageSound};BookKey(if(animate)"Yaprak animasyonu açık" else "Yaprak animasyonu kapalı",Icons.Rounded.AutoAwesome,Modifier.fillMaxWidth(),animate){animate=!animate};Text("Tam ekran: ↑ / ↓ satır takibi • ← / → sayfa değiştir • OK okuma menüsü • Geri menü/kütüphane",color=BookMuted,fontSize=11.sp);BookKey("Kumanda: L1/R1 veya sayfa tuşları",Icons.Rounded.SettingsRemote,Modifier.fillMaxWidth()){dialog=""}}
             }
@@ -2268,6 +2286,11 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
     },confirmButton={TextButton(onClick={if(previewing)stopSpeech();dialog="";textFocus=false}){Text("Kapat",color=BookGold)}})
     }
     }
+}
+// Keep large dialog branches in separate JVM methods; the Compose compiler must not
+// emit one method exceeding the JVM Code attribute's 64 KiB limit.
+@Composable private fun HayBookDialogSection(content: @Composable () -> Unit) {
+    content()
 }
 @Composable private fun PaperLeaf(book:HayBookRecord,content:HayBookContent?,index:Int,font:Int,spacing:Int,theme:Int,texture:Int,brightness:Float,serif:Boolean,start:Int,end:Int,marked:Boolean,pdfCrop:HayBookPdfCropPolicy.Crop,comicView:HayBookComicPolicy.View,modifier:Modifier,right:Boolean,onLines:(List<Int>)->Unit,onMarkOffset:(Int)->Unit){
     val base=listOf(Color(0xFFF4E3C5),Color(0xFFFAF8F1),Color(0xFF282525),Color(0xFF172332))[theme]
