@@ -45,6 +45,15 @@ class HayPlayerVodControlsInstrumentationTest{
         fun waitTag(tag:String){screen.waitUntil(12000){screen.onAllNodesWithTag(tag,useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()}}
         fun missing(tag:String){screen.waitUntil(12000){screen.onAllNodesWithTag(tag,useUnmergedTree=true).fetchSemanticsNodes().isEmpty()}}
         fun touchVideo(){waitTag("hayplayer-video-gesture-surface");screen.onNodeWithTag("hayplayer-video-gesture-surface",useUnmergedTree=true).performTouchInput{click(center)}}
+        fun clickSubtitleOption(group: String, option: String) {
+            // Compose performScrollTo selects only the nearest scrolling parent.
+            // First bring the entire chip row into the vertical settings pane; then
+            // reveal the chosen chip horizontally and click its actual visible bounds.
+            screen.onNodeWithTag("hayplayer_subtitle_options_$group", useUnmergedTree = true)
+                .performScrollTo().assertIsDisplayed()
+            screen.onNodeWithTag("hayplayer_subtitle_${group}_$option", useUnmergedTree = true)
+                .performScrollTo().assertIsDisplayed().assertHasClickAction().performClick().assertIsSelected()
+        }
         try{
             screen.setContent{CompositionLocalProvider(LocalTheme provides theme,LocalHues provides theme.hues){Box(Modifier.fillMaxSize()){
                 HayTvPlayerPage(onBack={},initialEntry=tv,initialCatalog=listOf(tv,sport,film,series,ep),initialSources=listOf(src),initialPrograms=emptyList())
@@ -95,20 +104,21 @@ class HayPlayerVodControlsInstrumentationTest{
             // Capture an already mounted action before the background changes. A delayed
             // event must not overwrite fields changed since that action was composed.
             val delayedShadow = checkNotNull(shadowChip.fetchSemanticsNode().config.getOrNull(SemanticsActions.OnClick)?.action)
-            screen.onNodeWithTag("hayplayer_subtitle_background_70",useUnmergedTree=true).performScrollTo().performClick()
+            clickSubtitleOption("background", "70")
             screen.runOnIdle {
                 assertTrue("Opacity action must persist 70 immediately",prefs.getInt("subtitle_background_percent",-1)==70)
                 assertTrue("Delayed shadow action must dispatch",delayedShadow())
                 assertTrue("A shadow action cannot revert the independently chosen opacity",prefs.getInt("subtitle_background_percent",-1)==70)
                 assertTrue("Shadow action must persist",prefs.getString("subtitle_edge","")=="shadow")
             }
-            shadowChip.performScrollTo().performClick()
-            screen.onNodeWithTag("hayplayer_subtitle_bottom_18",useUnmergedTree=true).performScrollTo().performClick()
+            clickSubtitleOption("edge", "outline") // Change away, so the following real click must dispatch.
+            clickSubtitleOption("edge", "shadow")
+            clickSubtitleOption("bottom", "18")
             screen.runOnIdle {
                 assertTrue("Bottom action must preserve opacity and shadow",prefs.getInt("subtitle_background_percent",-1)==70&&prefs.getString("subtitle_edge","")=="shadow")
                 assertTrue("Bottom action must persist",prefs.getInt("subtitle_bottom_percent",-1)==18)
             }
-            screen.onNodeWithTag("hayplayer_subtitle_font_bold",useUnmergedTree=true).performScrollTo().performClick()
+            clickSubtitleOption("font", "bold")
             screen.onNodeWithTag("hayplayer_subtitle_preview",useUnmergedTree=true).performScrollTo().assertExists()
             screen.runOnIdle {
                 assertTrue(prefs.getInt("subtitle_background_percent",0)==70)

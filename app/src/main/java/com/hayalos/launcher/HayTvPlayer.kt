@@ -6620,28 +6620,28 @@ private fun HayTvPlayerSession.PlayerContent(
                 Text("Metin altyazıları • Gömülü konumlandırma ve resim altyazıları farklı davranabilir. YouTube ve sistem oynatıcılarına uygulanmaz.", color = playerPanelMuted(), fontSize = 11.sp)
                 val caption = subtitleAppearance
                 Text("Siyah arka plan opaklığı", color = playerPanelInk(), fontSize = 12.sp)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup().testTag("hayplayer_subtitle_options_background"), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     HayTvSubtitleAppearance.backgrounds.forEach { value ->
                         FilterChip(selected = caption.backgroundPercent == value, onClick = { changeSubtitleAppearance(background = value) },
                             label = { Text("%$value") }, modifier = Modifier.hayTvFocusOutline().testTag("hayplayer_subtitle_background_$value"))
                     }
                 }
                 Text("Yazı kenarı", color = playerPanelInk(), fontSize = 12.sp)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup().testTag("hayplayer_subtitle_options_edge"), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     listOf("outline" to "Kontur", "shadow" to "Gölge", "none" to "Yok").forEach { (value, label) ->
                         FilterChip(selected = caption.edge == value, onClick = { changeSubtitleAppearance(edge = value) },
                             label = { Text(label) }, modifier = Modifier.hayTvFocusOutline().testTag("hayplayer_subtitle_edge_$value"))
                     }
                 }
                 Text("Alt kenar mesafesi (varsayılan konumdaki altyazı)", color = playerPanelInk(), fontSize = 12.sp)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup().testTag("hayplayer_subtitle_options_bottom"), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     HayTvSubtitleAppearance.bottoms.forEach { value ->
                         FilterChip(selected = caption.bottomPercent == value, onClick = { changeSubtitleAppearance(bottom = value) },
                             label = { Text("%$value") }, modifier = Modifier.hayTvFocusOutline().testTag("hayplayer_subtitle_bottom_$value"))
                     }
                 }
                 Text("Yazı biçimi", color = playerPanelInk(), fontSize = 12.sp)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup().testTag("hayplayer_subtitle_options_font"), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     listOf("default" to "Normal", "bold" to "Kalın", "mono" to "Eş aralıklı").forEach { (value, label) ->
                         FilterChip(selected = caption.font == value, onClick = { changeSubtitleAppearance(font = value) },
                             label = { Text(label) }, modifier = Modifier.hayTvFocusOutline().testTag("hayplayer_subtitle_font_$value"))

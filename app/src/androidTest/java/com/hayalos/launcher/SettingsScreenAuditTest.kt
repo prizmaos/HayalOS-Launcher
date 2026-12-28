@@ -276,7 +276,9 @@ class SettingsScreenAuditTest {
                     screen.onNodeWithTag("settings-category-$tab").performClick()
                     val list = screen.onNodeWithTag("settings-tab-$tab")
                     val count = counts.getValue(tab)
-                    screen.onNodeWithTag("settings-category-$tab").assert(hasText("($count)", substring = true))
+                    // Category name and plain numeric badge are separate merged Text values.
+                    // Assert the independent expected count exactly, not a substring of a label.
+                    screen.onNodeWithTag("settings-category-$tab").assert(hasText(count.toString(), substring = false))
                     repeat(count) { row ->
                         list.performScrollToIndex(row)
                         val node = screen.onNode(hasTestTag("settings-row-$row") and hasAnyAncestor(hasTestTag("settings-tab-$tab")))
