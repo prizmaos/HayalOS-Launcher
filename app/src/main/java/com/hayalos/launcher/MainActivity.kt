@@ -1457,7 +1457,7 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
                 "advanced_security" -> AdvancedCenterPage(ui, apps, { page = "settings" }, 2)
                 "keytest" -> KeyTestPage { page = "settings" }
                 "safe_area" -> DisplaySafeAreaPage { page = "settings" }
-                "storage_overview" -> StorageOverviewPage { page = "settings" }
+                "storage_overview" -> StorageOverviewPage(onOpenCategory={target-> if(StorageOverview.allowed(ctx))ui.go(target)}) { page = "settings" }
                     else -> HomeLayout(ui, theme, showRadio = radioAllowed && !overlayOpen,
                         onExpandRadio = { pendingSharedMedia = ""; page = "haytv" })
                 }

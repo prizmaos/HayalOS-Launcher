@@ -27,7 +27,7 @@ import java.nio.file.Files
 internal object StorageOverview {
     const val MAX_ENTRIES=4000
     const val MAX_DEPTH=16
-    data class Category(val id:String,val title:String,val bytes:Long,val files:Int,val largest:Long,val partial:Boolean)
+    data class Category(val id:String,val title:String,val bytes:Long,val files:Int,val largest:Long,val partial:Boolean,val largestFiles:List<StorageLargestFilesPolicy.Item> = emptyList())
     data class Report(val internalTotal:Long?,val internalFree:Long?,val rows:List<Category>)
     private data class Root(val id:String,val title:String,val paths:List<File>)
     fun allowed(context:Context)=AdvancedPrefs.get(context).profile==HayalProfile.MAIN
@@ -46,6 +46,8 @@ internal object StorageOverview {
     }
     private suspend fun scan(root:Root):Category{
         var files=0;var bytes=0L;var largest=0L;var walked=0;var partial=false
+        var largestFiles=emptyList<StorageLargestFilesPolicy.Item>()
+        val showNames=root.id in setOf("books","recordings","transfers","captures","wallpapers")
         val used=mutableSetOf<String>()
         for(directory in root.paths){
             currentCoroutineContext().ensureActive()
@@ -62,7 +64,7 @@ internal object StorageOverview {
                 if(Files.isSymbolicLink(file.toPath())){partial=true;continue}
                 val checked=runCatching{file.canonicalFile}.getOrNull()
                 if(checked==null||(checked!=canonical&&!checked.path.startsWith(canonical.path+File.separator))){partial=true;continue}
-                if(file.isFile){val length=file.length().coerceAtLeast(0);bytes=if(bytes>Long.MAX_VALUE-length)Long.MAX_VALUE else bytes+length;largest=maxOf(largest,length);files++}
+                if(file.isFile){val length=file.length().coerceAtLeast(0);bytes=if(bytes>Long.MAX_VALUE-length)Long.MAX_VALUE else bytes+length;largest=maxOf(largest,length);files++;if(showNames)largestFiles=StorageLargestFilesPolicy.offer(largestFiles,file.name,length)}
                 else if(file.isDirectory){
                     if(depth>=MAX_DEPTH){partial=true;continue}
                     try{Files.newDirectoryStream(file.toPath()).use{entries->
@@ -71,7 +73,7 @@ internal object StorageOverview {
                 }else partial=true
             }
         }
-        return Category(root.id,root.title,bytes,files,largest,partial)
+        return Category(root.id,root.title,bytes,files,largest,partial,largestFiles)
     }
     suspend fun report(context:Context):Report=withContext(Dispatchers.IO){
         require(allowed(context)){"Depolama raporu yalnız ana profilde açık."}
@@ -92,17 +94,18 @@ internal object StorageOverview {
     fun size(bytes:Long?):String=bytes?.let{if(it>=1024L*1024*1024)"%.2f GiB".format(it/1073741824.0)else "%.1f MiB".format(it/1048576.0)}?:"Bilinmiyor"
 }
 
-@Composable internal fun StorageOverviewPage(onBack:()->Unit){
+@Composable internal fun StorageOverviewPage(onOpenCategory:(String)->Unit = {},onBack:()->Unit){
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val allowed=StorageOverview.allowed(context)
     var report by remember{mutableStateOf<StorageOverview.Report?>(null)}
     var busy by remember{mutableStateOf(false)}
     var confirm by remember{mutableStateOf(false)}
+    var largestCategory by remember{mutableStateOf<String?>(null)}
     var message by remember{mutableStateOf("")}
     var revision by remember{mutableIntStateOf(0)}
     LaunchedEffect(allowed,revision){
-        if(!allowed){report=null;confirm=false;return@LaunchedEffect}
+        if(!allowed){report=null;confirm=false;largestCategory=null;return@LaunchedEffect}
         busy=true
         try{report=StorageOverview.report(context)}
         catch(c:kotlinx.coroutines.CancellationException){throw c}
@@ -114,7 +117,7 @@ internal object StorageOverview {
         if(!allowed)Text("Ayrıntılı depolama raporu yalnız ana profilde açık.",color=homeMuted(LocalTheme.current))
         else{
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
-                GlassButton("Yenile",Icons.Rounded.Refresh,Modifier.weight(1f),enabled=!busy){revision++;message=""}
+                GlassButton("Yenile",Icons.Rounded.Refresh,Modifier.weight(1f),enabled=!busy){revision++;message="";largestCategory=null}
                 GlassButton("Görsel önbelleğini temizle",Icons.Rounded.Delete,Modifier.weight(1f),enabled=!busy&&report?.rows?.any{it.id=="images"&&!it.partial&&it.bytes>0}==true){confirm=true}
             }
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -142,12 +145,39 @@ internal object StorageOverview {
                         Column(Modifier.fillMaxWidth().background(hayalSurfaceBrush(LocalTheme.current)).padding(9.dp)){
                             Text(row.title,color=homeInk(LocalTheme.current),fontWeight=FontWeight.SemiBold,fontSize=13.sp)
                             Text("${StorageOverview.size(row.bytes)} (%$share) • ${row.files} dosya • En büyük ${StorageOverview.size(row.largest)}"+if(row.partial)" • Kısmi ölçüm"else "",color=homeMuted(LocalTheme.current),fontSize=11.sp)
+                            val destination=when(row.id){"books"->"haybook";"recordings"->"haytv";"transfers","captures"->"haycast";"wallpapers"->"wallpaper";"updates"->"update";else->null}
+                            if(row.largestFiles.isNotEmpty()||destination!=null){
+                                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                    if(row.largestFiles.isNotEmpty())GlassButton("Büyük dosyalar",Icons.Rounded.FolderOpen,Modifier.weight(1f),enabled=!busy){
+                                        if(StorageOverview.allowed(context))largestCategory=row.id
+                                    }
+                                    if(destination!=null)GlassButton("İlgili bölüme git",Icons.Rounded.ArrowForward,Modifier.weight(1f),enabled=!busy){
+                                        if(StorageOverview.allowed(context))onOpenCategory(destination)
+                                    }
+                                }
+                            }
                         }
                     }
                     Text("Kitaplar, TV kayıtları, güncelleme ve HayCast dosyaları otomatik silinmez. Görsel önbelleği temizlenirse yeniden oluşabilir.",color=homeMuted(LocalTheme.current),fontSize=11.sp)
                 }
             }
         }
+    }
+    val selected=report?.rows?.firstOrNull{it.id==largestCategory}
+    if(selected!=null&&allowed){
+        HayalDialogFocusGuard("storage_largest_files")
+        AlertDialog(onDismissRequest={largestCategory=null},title={Text(selected.title+" • Büyük dosyalar")},text={
+            Column(Modifier.fillMaxWidth().heightIn(max=320.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                Text("Bu ölçümde en büyük ${selected.largestFiles.size} dosya. Yol ve içerik gösterilmez."+if(selected.partial)" Tarama kısmi; listelenmeyen dosyalar olabilir."else "")
+                selected.largestFiles.forEachIndexed{index,file->
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        Text("${index+1}. ${file.label}",Modifier.weight(1f),maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(StorageOverview.size(file.bytes),fontWeight=FontWeight.SemiBold)
+                    }
+                }
+                Text("Dosyaları silmek için ilgili bölümdeki kendi yönetim ve onay ekranını kullan. Bu liste hiçbir şeyi silmez.",fontSize=11.sp)
+            }
+        },confirmButton={TextButton(onClick={largestCategory=null}){Text("Kapat")}})
     }
     if(confirm&&allowed){
         HayalDialogFocusGuard("storage_image_clear")
