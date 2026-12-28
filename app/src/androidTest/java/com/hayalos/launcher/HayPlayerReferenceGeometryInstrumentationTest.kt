@@ -4,10 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -37,7 +37,12 @@ class HayPlayerReferenceGeometryInstrumentationTest {
         val initialPrefs=prefs.all
         val theme=Themes.first()
         val styleKey=HayTvApprovedPlayerPolicy.preferenceKey(theme.id)
-        val state=mutableStateOf("atlas" to "live")
+        // Keep one Player session mounted: production observes style preferences and initial-entry identity.
+        // Re-keying by style and kind destroyed every ExoPlayer/focus tree while preferences were changing.
+        val requestedKind=mutableStateOf("live")
+        val fixtureMounted=mutableStateOf(true)
+        var failure:Throwable?=null
+        var checkpoint="initialization"
         val folder=File(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: ctx.cacheDir.absolutePath,"player-reference").apply { mkdirs() }
         val fixture=File(ctx.cacheDir,"reference-player-fixture.png")
         BitmapFactory.decodeResource(ctx.resources,R.drawable.hayal_ref_aurora).let{ b ->
@@ -73,14 +78,20 @@ class HayPlayerReferenceGeometryInstrumentationTest {
             IptvProgram("ref-live-1","Sonraki test programı",now+900000,now+1800000,src.id))+
             (2..5).map{i->IptvProgram("ref-live-1","Test programı ${i+1}",now+i*900000,now+(i+1)*900000,src.id)}
         fun selected(kind:String)=entries.first{it.kind==kind}
-        prefs.edit().putString(styleKey,"atlas").putInt("controls_hide_seconds",0).putBoolean("remember_catalog_category",true).apply()
         try {
+            // Ignore mode-specific visual preferences left by other instrumentation fixtures.
+            // Restore the complete original snapshot only after this composition is disposed.
+            prefs.edit().apply {
+                listOf("live","movie","series","radio").forEach { mode ->
+                    HayTvApprovedPlayerPolicy.modePreferenceKey(theme.id,mode)?.let { remove(it) }
+                }
+                putString(styleKey,"atlas").putInt("controls_hide_seconds",0).putBoolean("remember_catalog_category",true)
+            }.commit().let { assertTrue("Player fixture preferences must persist",it) }
             screen.setContent {
-                val (style,kind)=state.value
-                key(style,kind){
+                if(fixtureMounted.value){
                     CompositionLocalProvider(LocalTheme provides theme,LocalHues provides theme.hues){
                         Box(Modifier.fillMaxSize()){
-                            HayTvPlayerPage(onBack={},initialEntry=selected(kind),initialCatalog=entries,initialSources=listOf(src),initialPrograms=programs)
+                            HayTvPlayerPage(onBack={},initialEntry=selected(requestedKind.value),initialCatalog=entries,initialSources=listOf(src),initialPrograms=programs)
                         }
                     }
                 }
@@ -88,9 +99,19 @@ class HayPlayerReferenceGeometryInstrumentationTest {
             fun await(tag:String){
                 screen.waitUntil(timeoutMillis=15000){screen.onAllNodesWithTag(tag,useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()}
             }
+            var previousPanel:String?=null
             fun capture(style:String,kind:String,tag:String){
-                screen.runOnIdle {prefs.edit().putString(styleKey,style).apply();state.value=style to kind}
+                checkpoint="capture $style/$kind ($tag)"
+                screen.runOnIdle {
+                    prefs.edit().putString(styleKey,style).apply()
+                    requestedKind.value=kind
+                }
                 await(tag)
+                // A unique new panel must replace, not coexist with or be mistaken for, the old layout.
+                previousPanel?.takeIf { it!=tag }?.let { oldTag ->
+                    screen.waitUntil(timeoutMillis=15000){screen.onAllNodesWithTag(oldTag,useUnmergedTree=true).fetchSemanticsNodes().isEmpty()}
+                }
+                previousPanel=tag
                 screen.waitForIdle();inst.waitForIdleSync();SystemClock.sleep(600)
                 val bitmap=checkNotNull(inst.uiAutomation.takeScreenshot())
                 try{assertTrue(bitmap.width>bitmap.height)
@@ -98,6 +119,7 @@ class HayPlayerReferenceGeometryInstrumentationTest {
                 }finally{bitmap.recycle()}
             }
             fun assertInlineCatalog(placement:String,railTag:String){
+                checkpoint="$placement inline catalog/geometry"
                 val rowTag="hayplayer_inline_categories_$placement"
                 await(rowTag)
                 await("hayplayer_channel_ref-live-1")
@@ -122,6 +144,7 @@ class HayPlayerReferenceGeometryInstrumentationTest {
                 await("hayplayer_channel_ref-live-1")
             }
             capture("atlas","live","hayplayer_context_atlas_rail")
+            checkpoint="atlas search and category restoration"
             screen.onNodeWithContentDescription("Ara",useUnmergedTree=true).performClick()
             await("hayplayer-open-category-search")
             screen.onNodeWithTag("hayplayer-open-category-search",useUnmergedTree=true).performClick()
@@ -174,9 +197,23 @@ class HayPlayerReferenceGeometryInstrumentationTest {
             await("hayplayer_reference_vod_timeline")
             await("hayplayer_reference_vod_transport")
             capture("content_adaptive","radio","hayradio-full-station-stage")
+        }catch(t:Throwable){
+            failure=t
+            // Older Compose test runners can report a secondary detach exception instead of the
+            // original modifier/application failure. Log the original with the exact test stage.
+            Log.e("HayPlayerGeometry","Failed before activity teardown: $checkpoint",t)
+            throw t
         }finally{
-            // Restore only this isolated instrumentation application's Player preferences.
-            screen.runOnIdle {
+            try{
+                // Give the real Player a normal disposal frame before restoring prefs/closing files.
+                screen.runOnIdle { fixtureMounted.value=false }
+                screen.waitForIdle()
+            }catch(cleanup:Throwable){
+                Log.e("HayPlayerGeometry","Player fixture disposal failed after $checkpoint",cleanup)
+                val original=failure
+                if(original==null)throw cleanup else original.addSuppressed(cleanup)
+            }finally{
+                // Restore only this isolated instrumentation application's Player preferences.
                 val e=prefs.edit().clear()
                 initialPrefs.forEach{(k,v)->when(v){
                     is String->e.putString(k,v)
@@ -186,9 +223,9 @@ class HayPlayerReferenceGeometryInstrumentationTest {
                     is Boolean->e.putBoolean(k,v)
                     is Set<*>->e.putStringSet(k,v.filterIsInstance<String>().toSet())
                 }}
-                e.apply()
+                e.commit()
+                logoServer.stop();fixture.delete();audio.delete()
             }
-            logoServer.stop();fixture.delete();audio.delete()
         }
     }
 }
