@@ -2,13 +2,17 @@
 
 [hayalos.tech](https://hayalos.tech) · [info@hayalos.tech](mailto:info@hayalos.tech) · [İmzalı ön sürüm kurulum rehberi](promotion/INSTALLATION_GUIDE.md)
 
+## Doğrulanmış sürüm
+
+28 Aralık 2026: [4.4.0-ci.100012 imzalı APK ve tüm mimariler](https://github.com/prizmaos/HayalOS-Launcher/releases/tag/v4.4.0-ci.100012). 111 emülatör testi ve Android 13 çalışma testi başarılı; gerçek TV/telefon kabulü ayrıdır. Özel depo erişimi gerekir. [Güncel kurulum, gerçek ekran görüntüleri, destek ve güncelleme rehberi](HAYALOS-TAM-UYGULAMA-REHBERI.md#doğrulanmış-28-aralık-2026-sürümü).
+
 ## Geliştirme sürümünde hızlı kullanım
 
-**Ana ekran ve ayarlar** — Uygulamalar → Tema ayarları üzerinden temayı seçin. Aurora Glass, Obsidian Cinema ve Solar Luxe dahil 12 tema arasından seçim yapın. TV’de soldaki kategoriye, ardından alt sekmeye ve aşağı yön tuşuyla ayar satırlarına geçin. Dikey telefonda Geri önce aramayı temizler, sonra kategori listesine döner. [Tema galerisi](promotion/assets/themes/README.md)
+**Ana ekran ve ayarlar** — Uygulamalar → Tema ayarları üzerinden temayı seçin. Aurora Glass, Obsidian Cinema ve Solar Luxe dahil cihazda listelenen temalar arasından seçim yapın. TV’de soldaki kategoriye, ardından alt sekmeye ve aşağı yön tuşuyla ayar satırlarına geçin. Dikey telefonda Geri önce aramayı temizler, sonra kategori listesine döner. [Tema galerisi](promotion/assets/themes/README.md)
 
 **HayPlayer** — TV ve Radyo listelerini ayrı kullanın. Kaynak Merkezi’nde yalnızca izinli kaynak ekleyin. EPG’de başlangıç ve bitiş saatlerini doğrulayın. Kayıttan önce hedef klasörü ve boş alanı kontrol edin. Ses ve kalite seçenekleri yayıncının gönderdiği parçalara bağlıdır.
 
-**HayCast v70** — Telefonla TV’deki QR kodunu okutun. Gerekli yetkileri TV’de onaylayın. Tek düğmeyle klavye ve dokunmatik alanı açın. Üst şeritteki cihaz adıyla bağlantıyı değiştirin. Yerel çıkış, telefondaki eşleştirme bilgisini kaldırır. Yetkiyi tamamen iptal etmek için TV’de eşleşen cihazı da kaldırın. Korumalı içerik siyah görünebilir. Telefondan TV’ye görüntü gönderme mobil tarayıcının ekran yakalama desteğine bağlıdır.
+**HayCast** — Telefonla TV’deki QR kodunu okutun. Gerekli yetkileri TV’de onaylayın. Tek düğmeyle klavye ve dokunmatik alanı açın. Üst şeritteki cihaz adıyla bağlantıyı değiştirin. Yerel çıkış, telefondaki eşleştirme bilgisini kaldırır. Yetkiyi tamamen iptal etmek için TV’de eşleşen cihazı da kaldırın. Korumalı içerik siyah görünebilir. Telefondan TV’ye görüntü gönderme mobil tarayıcının ekran yakalama desteğine bağlıdır.
 
 **HayBook** — Kitap ekle ile kişisel dosyanızı seçin. Keşfet’ten veya HTTPS ile indirilen kitaplar İndirilenler bölümündedir. Kişisel dosyalar Kütüphanem’de kalır. Okumaya Devam Et son açılış sırasını izler. Sınav Merkezi’nde deneme veya çalışma modunu seçin.
 
@@ -312,7 +316,7 @@ Hata bildirirken cihaz markası/modelini, Android sürümünü, seçili temayı,
 ## Proje ve destek
 
 - Kaynak kodu: https://github.com/yataypak/HayalOS-Launcher
-- Hata/öneri: https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/issues/new
+- Hata/öneri: https://github.com/prizmaos/HayalOS-Launcher/issues/new
 - Uygulama içi yol: **Ayarlar → Sistem → HayalOS kullanım kılavuzu**
 
 Bu belge `yataypak/HayalOS-Launcher` deposunun `main` ana dal için hazırlanmıştır. Ayrı bir GitHub hesabında bulunan aynı adlı farklı depo bu kılavuzun hedefi değildir.

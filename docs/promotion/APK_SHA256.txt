@@ -1,4 +1,9 @@
-# Güncel paket doğrulaması
-# SHA-256 değerini yalnızca indirdiğiniz sürümün kendi yayın kaydından alın.
-# Önceki paketin değerleri yeni bir pakete uygulanmaz.
-# https://github.com/yataypak/HayalOS-Launcher/releases
+# 28 Aralık 2026 doğrulanmış yayın: 4.4.0-ci.100012 (versionCode 100021)
+# Kaynak: https://github.com/prizmaos/HayalOS-Launcher/releases/tag/v4.4.0-ci.100012
+# Yalnız bu dosyalar için geçerlidir. Yeni sürümlerin SHA-256 değerini kendi yayınından alın.
+# Release certificate SHA-256: 89ad589c3971e726de2d11501e6e68655df16c265fdde70c7f9b92d662db8a3f
+eafcf976de4462a2a729971c994b0e90559169b928b8255be8465ba01c1027df  HayalOS-4.4.0-ci.100012.apk
+a35bc23504e484bb1907fb9ac0aa677f59da9d7d7c10e26425ed4044db34e776  HayalOS-4.4.0-ci.100012-arm64-v8a.apk
+39205b11f8a352a6d1dd34e4a6b30d89de9d5d741082a36ff6d7bb6e9c82d47f  HayalOS-4.4.0-ci.100012-armeabi-v7a.apk
+50849e69202fb0d905fec43d7dc50b98c266fadc6ea3ace157c066ccb40a855b  HayalOS-4.4.0-ci.100012-x86.apk
+3106e419210a7086b072656116f5dca1090b72a998735b9b7e367081e4c16e80  HayalOS-4.4.0-ci.100012-x86_64.apk

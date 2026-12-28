@@ -1,8 +1,16 @@
 # HayalOS Launcher · Kurulum ve kullanım kılavuzu
 
-[APK sürümleri](https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/releases) · [HayCast PWA paketi](https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/tree/main/haycast-pwa) · [Proje sitesi](https://hayalos.tech) · [Destek ve hata bildirimi](https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/issues) · [info@hayalos.tech](mailto:info@hayalos.tech)
+[APK sürümleri](https://github.com/prizmaos/HayalOS-Launcher/releases) · [HayCast PWA paketi](https://github.com/prizmaos/HayalOS-Launcher/tree/main/haycast-pwa) · [Proje sitesi](https://hayalos.tech) · [Destek ve hata bildirimi](https://github.com/prizmaos/HayalOS-Launcher/issues) · [info@hayalos.tech](mailto:info@hayalos.tech)
 
 **Sürüm bilgisi:** Bu belge güncel kaynak kodu anlatır. Kullanılan APK'nın sürümünü uygulamada **Ayarlar → Sistem → Hakkımızda** bölümünden kontrol edin. Yeni özellikler ancak imzalı derleme yayımlandığında cihazınıza ulaşır. Android ve üretici kısıtlamaları geçerlidir. [Doğrulanmış ekran görüntülerinin yayımlandığı galeri](../README.md#gerçek-ekran-görüntüleri).
+
+## Doğrulanmış 28 Aralık 2026 sürümü
+
+- **4.4.0-ci.100012 (100021)** — 111/111 Android TV emülatör testi, Android 13 imzalı çalışma testi başarılı. Fiziksel Mi Box/telefon kabulü ayrı.
+- [İmzalı Universal APK](https://github.com/prizmaos/HayalOS-Launcher/releases/download/v4.4.0-ci.100012/HayalOS-4.4.0-ci.100012.apk) · [sürüm notları ve tüm ABI'ler](https://github.com/prizmaos/HayalOS-Launcher/releases/tag/v4.4.0-ci.100012). Özel depo için yetkili GitHub hesabı gerekir. Uygulama içindeki eski sürüm eski sunucu adresini kullanıyorsa bu tek seferlik aynı imzalı güncelleme gerekli olabilir; uygulamayı silmeyin. Kurulum ekranında Android onayı zorunludur.
+- [HayPlayer gerçek ekranları](https://github.com/prizmaos/HayalOS-Launcher/actions/runs/52362266426/artifacts/18082470434) · [HayCast](https://github.com/prizmaos/HayalOS-Launcher/actions/runs/52362266426/artifacts/18082195818) · [HayBook](https://github.com/prizmaos/HayalOS-Launcher/actions/runs/52362266426/artifacts/18080143906) (gerçek emülatör çekimi, ZIP).
+- İsteğe bağlı eski HayBook baskı arşivi bu sürümde yayımlanamadı; ana APK etkilenmedi. Hazır kitapların indirilebilmesi kaynağın mevcut olmasına bağlıdır.
+- [Görsel destek ve doğrulama merkezi](promotion/index.html) tarihli doğrulama özeti, APK SHA-256 kontrolü, taslak geri bildirim ve yerel ekran karşılaştırması sunar. Kişisel verileri veya anahtarları paylaşmayın.
 
 ## 1. HayalOS nedir?
 
@@ -20,7 +28,7 @@ Android TV ve Google TV için kumanda odaklı açık kaynaklı bir başlatıcıd
 
 ## 2. Güvenli indirme ve ilk kurulum
 
-1. [GitLab Sürüm Merkezi](https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/releases) sayfasından yayımlanmış imzalı APK'yı seçin. Cihaz ABI'sini biliyorsanız uygun mimariyi, bilmiyorsanız yayımlanmış Universal paketi seçin.
+1. [GitLab Sürüm Merkezi](https://github.com/prizmaos/HayalOS-Launcher/releases) sayfasından yayımlanmış imzalı APK'yı seçin. Cihaz ABI'sini biliyorsanız uygun mimariyi, bilmiyorsanız yayımlanmış Universal paketi seçin.
 2. Sürüm notlarını ve varsa APK SHA-256 değerini kontrol edin. Sadece güvendiğiniz resmi depo bağlantılarıyla ilerleyin. Actions test paketleri günlük kullanım sürümü değildir.
 3. İndirilen APK'yı Android paket yükleyicisi ile açın. Gerekirse yalnızca dosyayı açtığınız uygulamaya geçici yükleme izni verin. Kurulum sonrası bu izni kapatabilirsiniz.
 4. Önceki HayalOS kurulumu farklı imzalıysa Android yerinde güncellemeye izin vermeyebilir. Kişisel yedeğinizi almadan kaldırma yapmayın.
@@ -178,7 +186,7 @@ Saat ve tarih, hava durumu ve namaz vakti widget'leri desteklenir. Şehir, bildi
 - **Modüller:** Kullanılan ses tanıma, PDF, çeviri, OCR bileşenlerinin mevcut durumunu kontrol edin. Uyumsuz paket veya imza için Android kurulumunu zorlamayın.
 - **Güncelleme Merkezi:** Yeni sürümü kontrol edin. Mevcut ve yayımlanmış sürüm bilgisi ayrı gösterilir. İndirme bütünlük ve imza doğrulaması sonrasında Android paket yükleyicisine gider; kullanıcı onayı gerekebilir. Bu işlem Play Store arka plan güncellemesi değildir.
 - İndirme yavaşsa bağlantıyı ve boş depolamayı kontrol edin. İndirmeyi iptal edebilirsiniz. İmza uyumsuzluğunda veri kaybına neden olacak kaldırma işlemini nelerin korunacağını bilmeden yapmayın.
-- Kullanılabilir sürümler ve değişiklik notları [GitLab Sürüm Merkezi](https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/releases) sayfasındadır.
+- Kullanılabilir sürümler ve değişiklik notları [GitLab Sürüm Merkezi](https://github.com/prizmaos/HayalOS-Launcher/releases) sayfasındadır.
 
 ## 13. Sorun giderme ve destek
 
@@ -203,8 +211,8 @@ Saat ve tarih, hava durumu ve namaz vakti widget'leri desteklenir. Şehir, bildi
 ## 14. İletişim, lisans ve yasal kullanım
 
 - Resmî proje: [HayalOS Launcher GitLab](https://gitlab.com/paketlemesistemleri/hayalos-launcher)
-- İndirme: [Releases](https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/releases)
-- Destek, özellik isteği ve hata bildirimi: [Issues](https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/issues)
+- İndirme: [Releases](https://github.com/prizmaos/HayalOS-Launcher/releases)
+- Destek, özellik isteği ve hata bildirimi: [Issues](https://github.com/prizmaos/HayalOS-Launcher/issues)
 - İletişim: [info@hayalos.tech](mailto:info@hayalos.tech), [hayalos.tech](https://hayalos.tech)
 - Kaynak kod lisansı: [LICENSE](../LICENSE)
 

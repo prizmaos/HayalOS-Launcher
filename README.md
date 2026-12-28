@@ -8,17 +8,17 @@ HayalOS Launcher, Android TV’de uygulamaları, film ve dizi raflarını, TV ve
 
 
 <p align="center">
-  <a href="https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/releases"><img alt="APK indir" src="https://img.shields.io/badge/APK-%C4%B0ndir-187a50?style=for-the-badge"></a>
-  <a href="https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/tree/main/haycast-pwa"><img alt="PWA kumanda" src="https://img.shields.io/badge/HayCast-PWA-274b77?style=for-the-badge"></a>
+  <a href="https://github.com/prizmaos/HayalOS-Launcher/releases"><img alt="APK indir" src="https://img.shields.io/badge/APK-%C4%B0ndir-187a50?style=for-the-badge"></a>
+  <a href="https://github.com/prizmaos/HayalOS-Launcher/tree/main/haycast-pwa"><img alt="PWA kumanda" src="https://img.shields.io/badge/HayCast-PWA-274b77?style=for-the-badge"></a>
   <a href="docs/HAYALOS-TAM-UYGULAMA-REHBERI.md"><img alt="Kullanım kılavuzu" src="https://img.shields.io/badge/Kullan%C4%B1m-K%C4%B1lavuzu-a77a31?style=for-the-badge"></a>
-  <a href="https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/issues"><img alt="Destek ve hata bildir" src="https://img.shields.io/badge/Destek-Hata%20bildir-3b4252?style=for-the-badge"></a>
+  <a href="https://github.com/prizmaos/HayalOS-Launcher/issues"><img alt="Destek ve hata bildir" src="https://img.shields.io/badge/Destek-Hata%20bildir-3b4252?style=for-the-badge"></a>
 </p>
 
-**[hayalos.tech](https://hayalos.tech)** · [Tanıtım](docs/promotion/README_TR.md) · [İletişim: info@hayalos.tech](mailto:info@hayalos.tech) · [Kaynak kod ve sürümler](https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/releases)
+**[hayalos.tech](https://hayalos.tech)** · [Tanıtım](docs/promotion/README_TR.md) · [İletişim: info@hayalos.tech](mailto:info@hayalos.tech) · [Kaynak kod ve sürümler](https://github.com/prizmaos/HayalOS-Launcher/releases)
 
-> **GitLab geçişi — 27 Aralık 2026:** Önceki doğrulanmış ana kaynak ve yerelde korunan son yamalar, tüm görseller ve kılavuzlarla temiz özel depoya aktarıldı. Yeni APK henüz yayımlanmadı. Mevcut uygulama verilerini ve sertifika uyumunu koruyoruz. [Geçiş ve derleme durumu](docs/GITLAB_GECIS.md).
+> **28 Aralık 2026 — doğrulanmış sürüm:** [4.4.0-ci.100012](https://github.com/prizmaos/HayalOS-Launcher/releases/tag/v4.4.0-ci.100012), orijinal imza, 111/111 Android TV emülatör testi ve Android 13 çalışma testi başarılı. [Universal APK](https://github.com/prizmaos/HayalOS-Launcher/releases/download/latest/HayalOS-latest.apk) · [SHA-256](docs/promotion/APK_SHA256.txt). Özel GitHub deposunda yetkili hesap gerekir. Fiziksel cihaz kabulü ve isteğe bağlı eski HayBook arşivi henüz tamamlanmadı.
 
-[![GitLab CI](https://gitlab.com/paketlemesistemleri/hayalos-launcher/badges/main/pipeline.svg)](https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/pipelines)
+[Android TV doğrulama sonuçları](https://github.com/prizmaos/HayalOS-Launcher/actions/runs/52362266426) · [İmzalı APK yayın kontrolü](https://github.com/prizmaos/HayalOS-Launcher/actions/runs/52362266420)
 
 ## Tasarım koleksiyonu
 
@@ -38,9 +38,9 @@ HayalOS Launcher, Android TV’de uygulamaları, film ve dizi raflarını, TV ve
 
 ## Güncel özellikler
 
-[Kalan işler](docs/KALAN_ISLER.md) · [Görev takibi](docs/MASTER_TASK_CHECKLIST.md) · [Kumanda ekranları (v71 çekimleri)](docs/screenshots/pwa-v71/) · [Tasarım referansları](docs/design-references/)
+[Güncel kalan işler](docs/roadmap/REMAINING_WORK_2026-12-28.md) · [Görev takibi](docs/MASTER_TASK_CHECKLIST.md) · [Kumanda ekranları (v71 çekimleri)](docs/screenshots/pwa-v71/) · [Tasarım referansları](docs/design-references/)
 
-Kaynak kodundaki yenilikler ile yayımlanan APK sürümü farklı olabilir. Yeni imzalı paketler ve sürüm notları GitLab Sürüm Merkezi’nde yayımlanacaktır; henüz GitLab APK sürümü yayımlanmamıştır.
+Kaynak kodundaki yenilikler ile yayımlanan APK sürümü farklı olabilir. [Resmî GitHub yayın geçmişi](https://github.com/prizmaos/HayalOS-Launcher/releases) esas alınır. [Görsel doğrulama ve destek merkezi](docs/promotion/index.html) gerçek emülatör arşivlerini, yerel karşılaştırmayı ve tarihli APK SHA-256 kayıtlarını içerir.
 
 | 20 tema | 9 kumanda görünümü | 7 ortak + temaya özel Player görünümü | 610 denetlenen ayar satırı |
 | --- | --- | --- | --- |
@@ -91,7 +91,7 @@ Yeni imzalı sürümün tüm ekran çekimleri doğrulanıyor. Tamamlanan set, s�
 
 ## Android 8 ve üzeri için APK
 
-[Güncel APK ve sürüm kayıtları](https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/releases) — Universal, ARM64, ARMv7, x86 ve x86_64 seçeneklerini yayımlanan sürümün kendi dosya listesinden seçin. APK imzası, boyutu ve SHA-256 bilgisi varsa seçilen paketin kaydından kontrol edin.
+[Güncel APK ve sürüm kayıtları](https://github.com/prizmaos/HayalOS-Launcher/releases) — Universal, ARM64, ARMv7, x86 ve x86_64 seçeneklerini yayımlanan sürümün kendi dosya listesinden seçin. APK imzası, boyutu ve SHA-256 bilgisi varsa seçilen paketin kaydından kontrol edin.
 
 Android TV, Google TV, Mi Box, Mi Stick, Fire TV Stick, telefon ve tablet hedeflenir. Fiziksel cihaz ve üretici desteği değişir.
 
@@ -122,7 +122,7 @@ Geniş ekranlarda kategori menüsünü, dikey telefonda kategori sayfasını kul
 ## Kurulum ve kullanım
 
 1. Ayarlarınızın ve kişisel dosyalarınızın yedeğini alın. Android 8 veya üstünü kullandığınızı doğrulayın.
-2. [GitLab sürümlerinden](https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/releases) cihazınızın Android mimarisine uyan imzalı paketi indirin. Emin değilseniz Universal seçin. Ön sürüm etiketine dikkat edin.
+2. [GitHub sürümlerinden](https://github.com/prizmaos/HayalOS-Launcher/releases) cihazınızın Android mimarisine uyan imzalı paketi indirin. Emin değilseniz Universal seçin. Ön sürüm etiketine dikkat edin.
 3. APK dosya özetini ilgili kayıttaki SHA-256 ile karşılaştırın. Mevcut kurulumla imza uyuşmuyorsa işlemi durdurun. Uygulamayı silmek verilerinizi kaybettirebilir.
 4. Sistem kurulum ekranından onay verin. Sadece kullandığınız dosya yöneticisine geçici yükleme izni tanıyın. İşlem bitince izni kapatın.
 5. İlk açılışta temayı ve gerekli izinleri seçin. Varsayılan ana ekran seçimi üreticiye bağlıdır. Seçim yoksa uygulamayı normal yoldan başlatın.
@@ -173,7 +173,7 @@ python3 scripts/check_launcher_regressions.py
 
 [GNU GPL v3](LICENSE) · [Üçüncü taraf bildirimleri](THIRD_PARTY_NOTICES.md) · [Gizlilik ve kullanım](docs/promotion/WEBSITE_CONTENT_TR.md)
 
-[info@hayalos.tech](mailto:info@hayalos.tech) · [Hata bildirin](https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/issues/new)
+[info@hayalos.tech](mailto:info@hayalos.tech) · [Hata bildirin](https://github.com/prizmaos/HayalOS-Launcher/issues/new)
 
 
 ### Altı yeni Android TV teması: özgün HTML referansları
