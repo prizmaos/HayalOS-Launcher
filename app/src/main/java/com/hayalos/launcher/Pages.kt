@@ -3248,13 +3248,17 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
     }
     val rows = rowsForTab(tab)
     val searchRowsProvider:(Int)->List<SRow> = {id->rowsForTab(id)}
-    val tabCountMap = remember(tabCatalog19.size, tabCatalog20.size, tabCatalog21.size, all.size, store.hidden.size, driveFiles.size) {
-        mapOf(
-            1 to 12, 2 to 8, 19 to tabCatalog19.size, 20 to tabCatalog20.size,
-            3 to 5 + HayalWidgetKeys.size, 4 to 16 + all.count { it.pkg in store.hidden },
-            5 to 24, 6 to 13, 7 to 15, 8 to 12, 9 to 8, 21 to tabCatalog21.size,
-            10 to 12, 12 to 6, 13 to 17 + driveFiles.size, 14 to 26, 16 to 5, 18 to 2
-        )
+    // Keep badges in sync with the real rows, including optional scene undo and Drive files.
+    val tabCountMap = remember(tabCatalog19.size, tabCatalog20.size, tabCatalog21.size,
+        all.map { it.pkg }, store.hidden.toSet(), driveFiles.size, sceneUndo != null) {
+        visibleTabs.associate { (id, _) ->
+            id to when (id) {
+                19 -> tabCatalog19.size
+                20 -> tabCatalog20.size
+                21 -> tabCatalog21.size
+                else -> rawRowsForTab(id).size
+            }
+        }
     }
     val totalIndexedCount = remember(tabCountMap) { tabCountMap.values.sum() }
 
@@ -3430,15 +3434,17 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
                 if(settingQuery.isNotBlank())FocusBox(Modifier.minimumInteractiveComponentSize().size(34.dp),RoundedCornerShape(7.dp),onClick={settingQuery=""}){Icon(Icons.Rounded.Close,"Aramayı temizle",tint=homeInk(activeTheme),modifier=Modifier.size(16.dp))}
             }
 
-            // Undo and view-mode controls must remain reachable on short landscape screens.
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            // Undo is a fixed sibling of the scrolling actions. Inserting it into a LazyRow
+            // can leave it clipped or off-screen when that row retains its scroll position.
+            Row(
+                Modifier.fillMaxWidth().height(if (shortLandscape) 31.dp else 34.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().height(if (shortLandscape) 31.dp else 34.dp).testTag("settings-quick-actions")
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (lastUndoLabel != null) {
-                    item {
-                        FocusBox(Modifier.height(30.dp), RoundedCornerShape(8.dp), onClick = {
+                    FocusBox(
+                        Modifier.height(30.dp).widthIn(max = (settingsMaxWidth * .43f).coerceAtMost(220.dp)).testTag("settings-undo"),
+                        RoundedCornerShape(8.dp), scaleOnFocus = false, onClick = {
                             val undone = undoStack.popAndUndo()
                             undoRevision++
                             if (undone != null) {
@@ -3446,81 +3452,89 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
                                 activeUndoToast = Toast.makeText(ctx, "Geri alındı: $undone", Toast.LENGTH_SHORT).also { it.show() }
                             }
                         }) { focused ->
-                            Row(Modifier.fillMaxHeight().background(activeTheme.hues.a.copy(alpha = if (focused) .34f else .18f)).border(1.dp, activeTheme.hues.a, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Icon(Icons.Rounded.Refresh, null, tint = homeInk(activeTheme), modifier = Modifier.size(14.dp))
-                                Text("Geri al: $lastUndoLabel", color = homeInk(activeTheme), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            }
+                        Row(Modifier.fillMaxHeight().background(activeTheme.hues.a.copy(alpha = if (focused) .34f else .18f))
+                            .border(1.dp, activeTheme.hues.a, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Rounded.Refresh, null, tint = homeInk(activeTheme), modifier = Modifier.size(14.dp))
+                            Text("Geri al: $lastUndoLabel", color = homeInk(activeTheme), fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
-                item {
-                    FocusBox(Modifier.height(30.dp), RoundedCornerShape(8.dp), onClick = {
-                        val next = if (settingsViewMode == SettingsViewMode.ADVANCED) SettingsViewMode.BASIC else SettingsViewMode.ADVANCED
-                        settingsViewMode = next
-                        SettingsCenterStore.setViewMode(ctx, next)
-                    }) { focused ->
-                        Row(Modifier.fillMaxHeight().background(hayalSurfaceBrush(activeTheme, focused)).border(1.dp, hayalOutline(activeTheme, focused), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Rounded.Tune, null, tint = activeTheme.hues.a, modifier = Modifier.size(14.dp))
-                            Text("Görünüm: ${settingsViewMode.label}", color = homeInk(activeTheme), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-                item {
-                    FocusBox(Modifier.height(30.dp), RoundedCornerShape(8.dp), onClick = {
-                        favoriteSettingTabs = SettingsCenterStore.toggleFavoriteTab(ctx, tab)
-                    }) { focused ->
-                        Row(Modifier.fillMaxHeight().background(hayalSurfaceBrush(activeTheme, focused || isTabFavorite)).border(1.dp, hayalOutline(activeTheme, focused || isTabFavorite), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(if (isTabFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, null, tint = if (isTabFavorite) Color(0xFFFFD166) else homeMuted(activeTheme), modifier = Modifier.size(14.dp))
-                            Text(if (isTabFavorite) "Kategori favoride" else "Kategoriyi favorile", color = homeInk(activeTheme), fontSize = 10.sp)
-                        }
-                    }
-                }
-                item {
-                    FocusBox(Modifier.height(30.dp).testTag("settings-pinned-open"), RoundedCornerShape(8.dp), onClick={showPinnedSettings=true}) { focused ->
-                        Row(Modifier.fillMaxHeight().background(hayalSurfaceBrush(activeTheme, focused)).border(1.dp,hayalOutline(activeTheme,focused),RoundedCornerShape(8.dp)).padding(horizontal=10.dp),
-                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Rounded.Star, null,tint=Color(0xFFFFD166),modifier=Modifier.size(14.dp))
-                            Text("Sabit ayarlar (${pinnedSettings.size})",color=homeInk(activeTheme),fontSize=10.sp)
-                        }
-                    }
-                }
-                item {
-                    FocusBox(Modifier.height(30.dp).testTag("settings-recent-open"),RoundedCornerShape(8.dp),onClick={showRecentSettings=true}) { focused ->
-                        Row(Modifier.fillMaxHeight().background(hayalSurfaceBrush(activeTheme,focused)).border(1.dp,hayalOutline(activeTheme,focused),RoundedCornerShape(8.dp)).padding(horizontal=10.dp),
-                            verticalAlignment=Alignment.CenterVertically) {
-                            Text(if(rowHistoryEnabled) "Son ayarlar (${recentRows.size})" else "Ayar geçmişi • Kapalı",color=homeInk(activeTheme),fontSize=10.sp)
-                        }
-                    }
-                }
-                if (favoriteSettingTabs.isNotEmpty()) {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f).fillMaxHeight().testTag("settings-quick-actions")
+                ) {
                     item {
                         FocusBox(Modifier.height(30.dp), RoundedCornerShape(8.dp), onClick = {
-                            settingsQuickFilter = if (settingsQuickFilter == "fav") "all" else "fav"
-                            showCategories=false
+                            val next = if (settingsViewMode == SettingsViewMode.ADVANCED) SettingsViewMode.BASIC else SettingsViewMode.ADVANCED
+                            settingsViewMode = next
+                            SettingsCenterStore.setViewMode(ctx, next)
                         }) { focused ->
-                            Row(Modifier.fillMaxHeight().background(hayalSurfaceBrush(activeTheme, focused || settingsQuickFilter == "fav")).border(1.dp, hayalOutline(activeTheme, focused || settingsQuickFilter == "fav"), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Favori kategoriler (${favoriteSettingTabs.size})", color = homeInk(activeTheme), fontSize = 10.sp)
+                            Row(Modifier.fillMaxHeight().background(hayalSurfaceBrush(activeTheme, focused)).border(1.dp, hayalOutline(activeTheme, focused), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Rounded.Tune, null, tint = activeTheme.hues.a, modifier = Modifier.size(14.dp))
+                                Text("Görünüm: ${settingsViewMode.label}", color = homeInk(activeTheme), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
-                }
-                if (recentSettingTabs.isNotEmpty()) {
                     item {
                         FocusBox(Modifier.height(30.dp), RoundedCornerShape(8.dp), onClick = {
-                            settingsQuickFilter = if (settingsQuickFilter == "recent") "all" else "recent"
-                            showCategories=false
+                            favoriteSettingTabs = SettingsCenterStore.toggleFavoriteTab(ctx, tab)
                         }) { focused ->
-                            Row(Modifier.fillMaxHeight().background(hayalSurfaceBrush(activeTheme, focused || settingsQuickFilter == "recent")).border(1.dp, hayalOutline(activeTheme, focused || settingsQuickFilter == "recent"), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Son kullanılanlar", color = homeInk(activeTheme), fontSize = 10.sp)
+                            Row(Modifier.fillMaxHeight().background(hayalSurfaceBrush(activeTheme, focused || isTabFavorite)).border(1.dp, hayalOutline(activeTheme, focused || isTabFavorite), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(if (isTabFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, null, tint = if (isTabFavorite) Color(0xFFFFD166) else homeMuted(activeTheme), modifier = Modifier.size(14.dp))
+                                Text(if (isTabFavorite) "Kategori favoride" else "Kategoriyi favorile", color = homeInk(activeTheme), fontSize = 10.sp)
                             }
                         }
                     }
-                }
-                item {
-                    FocusBox(Modifier.height(30.dp), RoundedCornerShape(8.dp), onClick = { ui.go("guide") }) { focused ->
-                        Row(Modifier.fillMaxHeight().background(hayalSurfaceBrush(activeTheme, focused)).border(1.dp, hayalOutline(activeTheme, focused), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Rounded.Info, null, tint = activeTheme.hues.a, modifier = Modifier.size(14.dp))
-                            Text("Yardım", color = homeInk(activeTheme), fontSize = 10.sp)
+                    item {
+                        FocusBox(Modifier.height(30.dp).testTag("settings-pinned-open"), RoundedCornerShape(8.dp), onClick={showPinnedSettings=true}) { focused ->
+                            Row(Modifier.fillMaxHeight().background(hayalSurfaceBrush(activeTheme, focused)).border(1.dp,hayalOutline(activeTheme,focused),RoundedCornerShape(8.dp)).padding(horizontal=10.dp),
+                                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Rounded.Star, null,tint=Color(0xFFFFD166),modifier=Modifier.size(14.dp))
+                                Text("Sabit ayarlar (${pinnedSettings.size})",color=homeInk(activeTheme),fontSize=10.sp)
+                            }
+                        }
+                    }
+                    item {
+                        FocusBox(Modifier.height(30.dp).testTag("settings-recent-open"),RoundedCornerShape(8.dp),onClick={showRecentSettings=true}) { focused ->
+                            Row(Modifier.fillMaxHeight().background(hayalSurfaceBrush(activeTheme,focused)).border(1.dp,hayalOutline(activeTheme,focused),RoundedCornerShape(8.dp)).padding(horizontal=10.dp),
+                                verticalAlignment=Alignment.CenterVertically) {
+                                Text(if(rowHistoryEnabled) "Son ayarlar (${recentRows.size})" else "Ayar geçmişi • Kapalı",color=homeInk(activeTheme),fontSize=10.sp)
+                            }
+                        }
+                    }
+                    if (favoriteSettingTabs.isNotEmpty()) {
+                        item {
+                            FocusBox(Modifier.height(30.dp), RoundedCornerShape(8.dp), onClick = {
+                                settingsQuickFilter = if (settingsQuickFilter == "fav") "all" else "fav"
+                                showCategories=false
+                            }) { focused ->
+                                Row(Modifier.fillMaxHeight().background(hayalSurfaceBrush(activeTheme, focused || settingsQuickFilter == "fav")).border(1.dp, hayalOutline(activeTheme, focused || settingsQuickFilter == "fav"), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Favori kategoriler (${favoriteSettingTabs.size})", color = homeInk(activeTheme), fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    }
+                    if (recentSettingTabs.isNotEmpty()) {
+                        item {
+                            FocusBox(Modifier.height(30.dp), RoundedCornerShape(8.dp), onClick = {
+                                settingsQuickFilter = if (settingsQuickFilter == "recent") "all" else "recent"
+                                showCategories=false
+                            }) { focused ->
+                                Row(Modifier.fillMaxHeight().background(hayalSurfaceBrush(activeTheme, focused || settingsQuickFilter == "recent")).border(1.dp, hayalOutline(activeTheme, focused || settingsQuickFilter == "recent"), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Son kullanılanlar", color = homeInk(activeTheme), fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        FocusBox(Modifier.height(30.dp), RoundedCornerShape(8.dp), onClick = { ui.go("guide") }) { focused ->
+                            Row(Modifier.fillMaxHeight().background(hayalSurfaceBrush(activeTheme, focused)).border(1.dp, hayalOutline(activeTheme, focused), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Rounded.Info, null, tint = activeTheme.hues.a, modifier = Modifier.size(14.dp))
+                                Text("Yardım", color = homeInk(activeTheme), fontSize = 10.sp)
+                            }
                         }
                     }
                 }
