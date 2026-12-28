@@ -1,0 +1,3 @@
+# BX03 · Tema başına kitaplık raf düzeni
+
+Ana profil için tema bazında kart genişliği / yükseklik 85–100–115%, TV grid yoğunluğu ve gerçek iki kitaplık düzenine bağlantı. Dört isteğe bağlı referans raf: Favoriler, Öneriler, Çocuk ve masal, Dinî/tarihî; gizle/göster ve yukarı/aşağı sıralama, açık kaydet veya varsayılana dön. Temel kitaplık, okuma devamı ve boş kitaplıkta ilk öneriler erişilebilir kalır; ayrı bölüm sekmeleri hiçbir zaman kaldırılmaz. Varsayılan 100% ve orijinal raf sırası. Reorder key kullanır, gerçek kart açma hedefleri korunur. Özel düzen bozuksa yok sayılır ve üzerine yazılmaz. Serbest piksel koordinatlı editör ve fiziksel odak kabulü ayrı. JVM testi yazıldı; Android çalışma testi bekliyor.

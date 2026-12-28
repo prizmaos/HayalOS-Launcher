@@ -144,6 +144,7 @@ internal data class ReferenceShelfBook(
     val layout=LocalHayBookLayout.current
     val style=LocalHayBookShelfStyle.current
     val palette=LocalHayBookPalette.current
+    val geometry=LocalHayBookShelfLayoutPrefs.current
     if(layout.topCategories || layout.readingSidebar || layout.posterShelf){
         ModernReferenceShelf(title,icon,books,wide,hint,firstFocus,onMore,layout)
         return
@@ -157,7 +158,7 @@ internal data class ReferenceShelfBook(
         val bookHeight=(height-ledge-(if(wide)24.dp else 32.dp)).coerceAtLeast(48.dp)
         val available=(w-left-right-10.dp).coerceAtLeast(80.dp)
         val count=if(hero)4 else 6
-        val tileWidth=if(wide)minOf((available-12.dp*(count-1))/count,bookHeight*.72f).coerceAtLeast(65.dp) else 100.dp
+        val tileWidth=(if(wide)minOf((available-12.dp*(count-1))/count,bookHeight*.72f).coerceAtLeast(65.dp) else 100.dp)*geometry.widthFactor()
         if(style==HayBookShelfStyle.THEME)ShelfWood(Modifier.fillMaxSize())
         else Box(Modifier.fillMaxSize().background(style.surface(palette)))
         if(style==HayBookShelfStyle.THEME&&wide&&row in 0..4){
@@ -188,6 +189,7 @@ internal data class ReferenceShelfBook(
 ){
     val palette=LocalHayBookPalette.current
     val style=LocalHayBookShelfStyle.current
+    val geometry=LocalHayBookShelfLayoutPrefs.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).then(if(style==HayBookShelfStyle.THEME)Modifier.background(palette.surface)else Modifier.background(style.surface(palette)))
         .border(1.dp,palette.edge,RoundedCornerShape(12.dp)).padding(8.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
         if(layout==HayBookLayout.IVORY)FocusBox(Modifier.fillMaxWidth().height(30.dp)
@@ -201,14 +203,14 @@ internal data class ReferenceShelfBook(
         if(books.isEmpty()){
             Text(hint.ifBlank{"Bu bölümde henüz kitap yok."},color=palette.muted,fontSize=12.sp,modifier=Modifier.padding(6.dp))
         } else if(layout.topCategories || layout.posterShelf){
-            val columns=layout.gridColumns(wide)
+            val columns=geometry.columns(layout.gridColumns(wide),wide)
             BoxWithConstraints(Modifier.fillMaxWidth()){
             val posterCardHeight=(((maxWidth-7.dp*(columns-1))/columns)*1.55f).coerceIn(112.dp,246.dp)
             Column(verticalArrangement=Arrangement.spacedBy(7.dp)){
             books.chunked(columns).forEachIndexed{rowIndex,row->
                 Row(Modifier.fillMaxWidth().focusGroup(),horizontalArrangement=Arrangement.spacedBy(7.dp)){
                     row.forEachIndexed{columnIndex,book->
-                        ModernBookCard(book,Modifier.weight(1f).height(if(wide&&layout.posterShelf)posterCardHeight else if(wide)174.dp else 158.dp)
+                        ModernBookCard(book,Modifier.weight(1f).height((if(wide&&layout.posterShelf)posterCardHeight else if(wide)174.dp else 158.dp)*geometry.heightFactor())
                             .then(if(rowIndex==0&&columnIndex==0&&firstFocus!=null)Modifier.focusRequester(firstFocus) else Modifier),false,"$title|$rowIndex|$columnIndex")
                     }
                     repeat(columns-row.size){Spacer(Modifier.weight(1f))}
@@ -219,7 +221,7 @@ internal data class ReferenceShelfBook(
         } else {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberHayalScrollState("haybook_ivory_$title")).focusGroup(),horizontalArrangement=Arrangement.spacedBy(7.dp)){
                 books.forEachIndexed{i,book->
-                    ModernBookCard(book,Modifier.width(if(wide)210.dp else 178.dp).height(124.dp)
+                    ModernBookCard(book,Modifier.width((if(wide)210.dp else 178.dp)*geometry.widthFactor()).height(124.dp*geometry.heightFactor())
                         .then(if(i==0&&firstFocus!=null)Modifier.focusRequester(firstFocus) else Modifier),true,"$title|$i")
                 }
             }
@@ -235,7 +237,7 @@ internal data class ReferenceShelfBook(
     val style=LocalHayBookShelfStyle.current
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("haybook-mosaic-cover-grid").then(if(style==HayBookShelfStyle.THEME)Modifier else Modifier.background(style.surface(palette)))){
         val cardWidth=(maxWidth-7.dp*(columns-1))/columns
-        val cardHeight=minOf(cardWidth*1.46f,(viewport-16.dp)/2).coerceAtLeast(105.dp)
+        val cardHeight=minOf(cardWidth*1.46f*LocalHayBookShelfLayoutPrefs.current.heightFactor(),(viewport-16.dp)/2).coerceAtLeast(105.dp)
         Column(verticalArrangement=Arrangement.spacedBy(7.dp)){
             books.chunked(columns).forEachIndexed{rowIndex,row->
                 Row(Modifier.fillMaxWidth().focusGroup(),horizontalArrangement=Arrangement.spacedBy(7.dp)){

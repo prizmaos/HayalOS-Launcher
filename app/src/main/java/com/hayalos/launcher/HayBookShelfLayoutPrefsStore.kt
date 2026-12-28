@@ -1,0 +1,26 @@
+package com.hayalos.launcher
+
+import android.content.Context
+import androidx.compose.runtime.staticCompositionLocalOf
+
+internal val LocalHayBookShelfLayoutPrefs=staticCompositionLocalOf{HayBookShelfLayoutPrefs()}
+
+internal object HayBookShelfLayoutPrefsStore{
+    private fun allowed(c:Context,id:String)=HayalSections.enabled(c,"book")&&AdvancedPrefs.get(c).profile==HayalProfile.MAIN&&Themes.any{it.id==id}
+    private fun prefs(c:Context)=c.getSharedPreferences("haybook_shelf_layout_v1",Context.MODE_PRIVATE)
+    fun read(c:Context,id:String):HayBookShelfLayoutPrefs?{
+        if(!allowed(c,id))return HayBookShelfLayoutPrefs()
+        return runCatching{
+            val p=prefs(c)
+            HayBookShelfLayoutPrefs(p.getInt("$id.width",100),p.getInt("$id.height",100),
+                p.getBoolean("$id.favorites",true),p.getBoolean("$id.children",true),p.getBoolean("$id.heritage",true),p.getBoolean("$id.suggested",true),
+                p.getString("$id.order",HayBookShelfLayoutPrefs.DEFAULT_ORDER.joinToString(","))?.split(",")?:emptyList()).takeIf{it.valid()}
+        }.getOrNull()
+    }
+    @Synchronized fun save(c:Context,id:String,expected:HayBookShelfLayoutPrefs,next:HayBookShelfLayoutPrefs):Boolean{
+        if(!allowed(c,id)||!next.valid()||read(c,id)!=expected)return false
+        return prefs(c).edit().putInt("$id.width",next.width).putInt("$id.height",next.height)
+            .putBoolean("$id.favorites",next.favorites).putBoolean("$id.children",next.children)
+            .putBoolean("$id.heritage",next.heritage).putBoolean("$id.suggested",next.suggested).putString("$id.order",next.order.joinToString(",")).commit()&&read(c,id)==next
+    }
+}
