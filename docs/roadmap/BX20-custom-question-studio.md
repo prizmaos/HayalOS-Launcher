@@ -1,0 +1,4 @@
+# BX20 question studio
+Native user test construction, category and test name, two to six valid distinct options, correct choice and explanation. Owner-only private 500-question atomic bank independent of bundled/imported questions; edit creates new identity so restored exam sessions cannot shift grading. Explicit delete and re-read current expected row. Actual practice and timed-test hub uses own questions. Imported JSON is bounded and parsed before showing count/media warning/replacement confirmation; existing file digest revalidated before write. Duplicate IDs refused. Existing official and custom files retained. Source checks pass; Kotlin tests authored, native/TV keyboard/device checks pending.
+
+Owner-initiated export writes only authored question data to selected JSON file. Import field types are validated, unchanged edits retain their existing identity.

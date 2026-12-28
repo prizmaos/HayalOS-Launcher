@@ -1,0 +1,1222 @@
+{
+  "note": "Reference-only mapping from preserved competitor descriptions. No implementation or acceptance status inferred. Range and exact ID references only; prose and broad prefixes must be reviewed manually.",
+  "records": [
+    {
+      "rival_id": "R2.01",
+      "stated_scope": "P02–P04/P10/P18/PX.",
+      "related_plan_ids": [
+        "P02",
+        "P03",
+        "P04",
+        "P10",
+        "P18"
+      ],
+      "relation": "explicit_plan_overlap"
+    },
+    {
+      "rival_id": "R2.02",
+      "stated_scope": "PX06.",
+      "related_plan_ids": [
+        "PX06"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.03",
+      "stated_scope": "KI08/PX07.",
+      "related_plan_ids": [
+        "KI08",
+        "PX07"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.04",
+      "stated_scope": "P02/P18.",
+      "related_plan_ids": [
+        "P02",
+        "P18"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.05",
+      "stated_scope": "PX kaynak türleri.",
+      "related_plan_ids": [],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.06",
+      "stated_scope": "P04/KI06.",
+      "related_plan_ids": [
+        "KI06",
+        "P04"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.07",
+      "stated_scope": "P19/PX altyazı.",
+      "related_plan_ids": [
+        "P19"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.08",
+      "stated_scope": "PX35 ve ses/kumanda.",
+      "related_plan_ids": [
+        "PX35"
+      ],
+      "relation": "explicit_plan_overlap"
+    },
+    {
+      "rival_id": "R2.09",
+      "stated_scope": "P18.",
+      "related_plan_ids": [
+        "P18"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.10",
+      "stated_scope": "P18.",
+      "related_plan_ids": [
+        "P18"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.11",
+      "stated_scope": "PX kaynak merkezi.",
+      "related_plan_ids": [],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.12",
+      "stated_scope": "P02.",
+      "related_plan_ids": [
+        "P02"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.13",
+      "stated_scope": "P04/PX07.",
+      "related_plan_ids": [
+        "P04",
+        "PX07"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.14",
+      "stated_scope": "PX kişisel koleksiyon.",
+      "related_plan_ids": [],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.15",
+      "stated_scope": "PX09/KI06.",
+      "related_plan_ids": [
+        "KI06",
+        "PX09"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.16",
+      "stated_scope": "P19.",
+      "related_plan_ids": [
+        "P19"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.17",
+      "stated_scope": "P19/PX içerik kartı.",
+      "related_plan_ids": [
+        "P19"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.18",
+      "stated_scope": "P06.",
+      "related_plan_ids": [
+        "P06"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.19",
+      "stated_scope": "P18/SX18.",
+      "related_plan_ids": [
+        "P18",
+        "SX18"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.20",
+      "stated_scope": "PX31/P11.",
+      "related_plan_ids": [
+        "P11",
+        "PX31"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.21",
+      "stated_scope": "P03/P18/P01.",
+      "related_plan_ids": [
+        "P01",
+        "P03",
+        "P18"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.22",
+      "stated_scope": "PX31.",
+      "related_plan_ids": [
+        "PX31"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.23",
+      "stated_scope": "PX33/P19.",
+      "related_plan_ids": [
+        "P19",
+        "PX33"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.24",
+      "stated_scope": "PX09.",
+      "related_plan_ids": [
+        "PX09"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.25",
+      "stated_scope": "S06/P11.",
+      "related_plan_ids": [
+        "P11",
+        "S06"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.26",
+      "stated_scope": "P16/PX40.",
+      "related_plan_ids": [
+        "P16",
+        "PX40"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.27",
+      "stated_scope": "P01.",
+      "related_plan_ids": [
+        "P01"
+      ],
+      "relation": "explicit_plan_overlap"
+    },
+    {
+      "rival_id": "R2.28",
+      "stated_scope": "PX29.",
+      "related_plan_ids": [
+        "PX29"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R2.29",
+      "stated_scope": "PX03/PX07.",
+      "related_plan_ids": [
+        "PX03",
+        "PX07"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.01",
+      "stated_scope": "KI01/LA02; odakla yeniden boyutlanma ayrı değil..",
+      "related_plan_ids": [
+        "KI01",
+        "LA02"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.02",
+      "stated_scope": "P17/KI06.",
+      "related_plan_ids": [
+        "KI06",
+        "P17"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.03",
+      "stated_scope": "KI12/AP12.",
+      "related_plan_ids": [
+        "AP12",
+        "KI12"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.04",
+      "stated_scope": "AP07/A08.",
+      "related_plan_ids": [
+        "A08",
+        "AP07"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.05",
+      "stated_scope": "AP03/PX içerik arama ayrı.",
+      "related_plan_ids": [
+        "AP03"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.06",
+      "stated_scope": "AP01/AP14/LA02.",
+      "related_plan_ids": [
+        "AP01",
+        "AP14",
+        "LA02"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.07",
+      "stated_scope": "A03/A06/SX20.",
+      "related_plan_ids": [
+        "A03",
+        "A06",
+        "SX20"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.08",
+      "stated_scope": "SX11/A02.",
+      "related_plan_ids": [
+        "A02",
+        "SX11"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.09",
+      "stated_scope": "DW02/DW05/TX12/TX14.",
+      "related_plan_ids": [
+        "DW02",
+        "DW05",
+        "TX12",
+        "TX14"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.10",
+      "stated_scope": "TX24.",
+      "related_plan_ids": [
+        "TX24"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.11",
+      "stated_scope": "DW02/DW07 yerel/video.",
+      "related_plan_ids": [
+        "DW02",
+        "DW07"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.12",
+      "stated_scope": "DW07/DW10 yalnız kişisel klasör genel.",
+      "related_plan_ids": [
+        "DW07",
+        "DW10"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.13",
+      "stated_scope": "DW11/LA05.",
+      "related_plan_ids": [
+        "DW11",
+        "LA05"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.14",
+      "stated_scope": "DW02/DW10.",
+      "related_plan_ids": [
+        "DW02",
+        "DW10"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.15",
+      "stated_scope": "NB03/KI08.",
+      "related_plan_ids": [
+        "KI08",
+        "NB03"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.16",
+      "stated_scope": "S04/SX24.",
+      "related_plan_ids": [
+        "S04",
+        "SX24"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.17",
+      "stated_scope": "SX16.",
+      "related_plan_ids": [
+        "SX16"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.18",
+      "stated_scope": "A03/L08/HM05.",
+      "related_plan_ids": [
+        "A03",
+        "HM05",
+        "L08"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.19",
+      "stated_scope": "A08/PX09/PW08/SX08.",
+      "related_plan_ids": [
+        "A08",
+        "PW08",
+        "PX09",
+        "SX08"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.20",
+      "stated_scope": "A08/L01.",
+      "related_plan_ids": [
+        "A08",
+        "L01"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.21",
+      "stated_scope": "PX39.",
+      "related_plan_ids": [
+        "PX39"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.22",
+      "stated_scope": "SX11.",
+      "related_plan_ids": [
+        "SX11"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.23",
+      "stated_scope": "SX10.",
+      "related_plan_ids": [
+        "SX10"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.24",
+      "stated_scope": "S03/S05/S08.",
+      "related_plan_ids": [
+        "S03",
+        "S05",
+        "S08"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.25",
+      "stated_scope": "P10/BX çocuk/A07/SX14.",
+      "related_plan_ids": [
+        "A07",
+        "P10",
+        "SX14"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.26",
+      "stated_scope": "A03/A04/C04/C06/SX18/SX24.",
+      "related_plan_ids": [
+        "A03",
+        "A04",
+        "C04",
+        "C06",
+        "SX18",
+        "SX24"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.27",
+      "stated_scope": "NB01–NB12.",
+      "related_plan_ids": [
+        "NB01",
+        "NB02",
+        "NB03",
+        "NB04",
+        "NB05",
+        "NB06",
+        "NB07",
+        "NB08",
+        "NB09",
+        "NB10",
+        "NB11",
+        "NB12"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R1.28",
+      "stated_scope": "SA01/SA09/SA11.",
+      "related_plan_ids": [
+        "SA01",
+        "SA09",
+        "SA11"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.01",
+      "stated_scope": "PW/SX05.",
+      "related_plan_ids": [
+        "SX05"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.02",
+      "stated_scope": "CX17/PW01/PW05/PW11.",
+      "related_plan_ids": [
+        "CX17",
+        "PW01",
+        "PW05",
+        "PW11"
+      ],
+      "relation": "explicit_plan_overlap"
+    },
+    {
+      "rival_id": "R3.03",
+      "stated_scope": "PW08/CX02.",
+      "related_plan_ids": [
+        "CX02",
+        "PW08"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.04",
+      "stated_scope": "PW12/SA08.",
+      "related_plan_ids": [
+        "PW12",
+        "SA08"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.05",
+      "stated_scope": "CX17/CX20.",
+      "related_plan_ids": [
+        "CX17",
+        "CX20"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.06",
+      "stated_scope": "C02/PW07.",
+      "related_plan_ids": [
+        "C02",
+        "PW07"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.07",
+      "stated_scope": "PW12.",
+      "related_plan_ids": [
+        "PW12"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.08",
+      "stated_scope": "C04/CX20.",
+      "related_plan_ids": [
+        "C04",
+        "CX20"
+      ],
+      "relation": "explicit_plan_overlap"
+    },
+    {
+      "rival_id": "R3.09",
+      "stated_scope": "CX11/CX16/PW14.",
+      "related_plan_ids": [
+        "CX11",
+        "CX16",
+        "PW14"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.10",
+      "stated_scope": "C04/PW01.",
+      "related_plan_ids": [
+        "C04",
+        "PW01"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.11",
+      "stated_scope": "CX17/CX20/PW14.",
+      "related_plan_ids": [
+        "CX17",
+        "CX20",
+        "PW14"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.12",
+      "stated_scope": "CX13/CX14.",
+      "related_plan_ids": [
+        "CX13",
+        "CX14"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.13",
+      "stated_scope": "CX15.",
+      "related_plan_ids": [
+        "CX15"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.14",
+      "stated_scope": "CX03/C05.",
+      "related_plan_ids": [
+        "C05",
+        "CX03"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.15",
+      "stated_scope": "CX21.",
+      "related_plan_ids": [
+        "CX21"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.16",
+      "stated_scope": "CX21.",
+      "related_plan_ids": [
+        "CX21"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.17",
+      "stated_scope": "CX22.",
+      "related_plan_ids": [
+        "CX22"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.18",
+      "stated_scope": "CX21.",
+      "related_plan_ids": [
+        "CX21"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.19",
+      "stated_scope": "CX22.",
+      "related_plan_ids": [
+        "CX22"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.20",
+      "stated_scope": "C06/C07.",
+      "related_plan_ids": [
+        "C06",
+        "C07"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.21",
+      "stated_scope": "PW13.",
+      "related_plan_ids": [
+        "PW13"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.22",
+      "stated_scope": "SA/NB.",
+      "related_plan_ids": [],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.23",
+      "stated_scope": "NB03–NB12.",
+      "related_plan_ids": [
+        "NB03",
+        "NB04",
+        "NB05",
+        "NB06",
+        "NB07",
+        "NB08",
+        "NB09",
+        "NB10",
+        "NB11",
+        "NB12"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.24",
+      "stated_scope": "NB03/NB06/NB07.",
+      "related_plan_ids": [
+        "NB03",
+        "NB06",
+        "NB07"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.25",
+      "stated_scope": "SA01/SA09.",
+      "related_plan_ids": [
+        "SA01",
+        "SA09"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.26",
+      "stated_scope": "SA08.",
+      "related_plan_ids": [
+        "SA08"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.27",
+      "stated_scope": "SA01.",
+      "related_plan_ids": [
+        "SA01"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.28",
+      "stated_scope": "SA09.",
+      "related_plan_ids": [
+        "SA09"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.29",
+      "stated_scope": "CX20/CX21.",
+      "related_plan_ids": [
+        "CX20",
+        "CX21"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R3.30",
+      "stated_scope": "CX21.",
+      "related_plan_ids": [
+        "CX21"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.01",
+      "stated_scope": "BX kaynak merkezi.",
+      "related_plan_ids": [],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.02",
+      "stated_scope": "B01/BX07.",
+      "related_plan_ids": [
+        "B01",
+        "BX07"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.03",
+      "stated_scope": "BX07.",
+      "related_plan_ids": [
+        "BX07"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.04",
+      "stated_scope": "BX02/BX07.",
+      "related_plan_ids": [
+        "BX02",
+        "BX07"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.05",
+      "stated_scope": "BX07.",
+      "related_plan_ids": [
+        "BX07"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.06",
+      "stated_scope": "BX07.",
+      "related_plan_ids": [
+        "BX07"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.07",
+      "stated_scope": "B08/BX22.",
+      "related_plan_ids": [
+        "B08",
+        "BX22"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.08",
+      "stated_scope": "BX05/BX25.",
+      "related_plan_ids": [
+        "BX05",
+        "BX25"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.09",
+      "stated_scope": "BX07.",
+      "related_plan_ids": [
+        "BX07"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.10",
+      "stated_scope": "B04/BX09.",
+      "related_plan_ids": [
+        "B04",
+        "BX09"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.11",
+      "stated_scope": "B03.",
+      "related_plan_ids": [
+        "B03"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.12",
+      "stated_scope": "BX09.",
+      "related_plan_ids": [
+        "BX09"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.13",
+      "stated_scope": "BX12/BX14.",
+      "related_plan_ids": [
+        "BX12",
+        "BX14"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.14",
+      "stated_scope": "B07.",
+      "related_plan_ids": [
+        "B07"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.15",
+      "stated_scope": "BX09.",
+      "related_plan_ids": [
+        "BX09"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.16",
+      "stated_scope": "BX10.",
+      "related_plan_ids": [
+        "BX10"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.17",
+      "stated_scope": "B04/BX09.",
+      "related_plan_ids": [
+        "B04",
+        "BX09"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.18",
+      "stated_scope": "BX10/BX12.",
+      "related_plan_ids": [
+        "BX10",
+        "BX12"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.19",
+      "stated_scope": "BX12.",
+      "related_plan_ids": [
+        "BX12"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.20",
+      "stated_scope": "B04.",
+      "related_plan_ids": [
+        "B04"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.21",
+      "stated_scope": "B05.",
+      "related_plan_ids": [
+        "B05"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.22",
+      "stated_scope": "B02/BX16.",
+      "related_plan_ids": [
+        "B02",
+        "BX16"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.23",
+      "stated_scope": "BX16.",
+      "related_plan_ids": [
+        "BX16"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.24",
+      "stated_scope": "B03/BX16.",
+      "related_plan_ids": [
+        "B03",
+        "BX16"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.25",
+      "stated_scope": "B02/BX16/SA03.",
+      "related_plan_ids": [
+        "B02",
+        "BX16",
+        "SA03"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.26",
+      "stated_scope": "BX21.",
+      "related_plan_ids": [
+        "BX21"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.27",
+      "stated_scope": "BX21.",
+      "related_plan_ids": [
+        "BX21"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.28",
+      "stated_scope": "BX20/BX21.",
+      "related_plan_ids": [
+        "BX20",
+        "BX21"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.29",
+      "stated_scope": "B06/BX19/BX21.",
+      "related_plan_ids": [
+        "B06",
+        "BX19",
+        "BX21"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R4.30",
+      "stated_scope": "BX18–BX20.",
+      "related_plan_ids": [
+        "BX18",
+        "BX19",
+        "BX20"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.01",
+      "stated_scope": "A05/S07/W02.",
+      "related_plan_ids": [
+        "A05",
+        "S07",
+        "W02"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.02",
+      "stated_scope": "A05/W02.",
+      "related_plan_ids": [
+        "A05",
+        "W02"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.03",
+      "stated_scope": "A05.",
+      "related_plan_ids": [
+        "A05"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.04",
+      "stated_scope": "AP04/A05.",
+      "related_plan_ids": [
+        "A05",
+        "AP04"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.05",
+      "stated_scope": "AP04/AP14/SX13.",
+      "related_plan_ids": [
+        "AP04",
+        "AP14",
+        "SX13"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.06",
+      "stated_scope": "A05/A04/S09.",
+      "related_plan_ids": [
+        "A04",
+        "A05",
+        "S09"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.07",
+      "stated_scope": "A05/AP14.",
+      "related_plan_ids": [
+        "A05",
+        "AP14"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.08",
+      "stated_scope": "A05.",
+      "related_plan_ids": [
+        "A05"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.09",
+      "stated_scope": "A08/SX08.",
+      "related_plan_ids": [
+        "A08",
+        "SX08"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.10",
+      "stated_scope": "A08/L01/LA01.",
+      "related_plan_ids": [
+        "A08",
+        "L01",
+        "LA01"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.11",
+      "stated_scope": "A08/SX22.",
+      "related_plan_ids": [
+        "A08",
+        "SX22"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.12",
+      "stated_scope": "S05/SX03.",
+      "related_plan_ids": [
+        "S05",
+        "SX03"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.13",
+      "stated_scope": "S04/SX24/S12.",
+      "related_plan_ids": [
+        "S04",
+        "S12",
+        "SX24"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.14",
+      "stated_scope": "S04.",
+      "related_plan_ids": [
+        "S04"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.15",
+      "stated_scope": "SX24/S06.",
+      "related_plan_ids": [
+        "S06",
+        "SX24"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.16",
+      "stated_scope": "S06/S05.",
+      "related_plan_ids": [
+        "S05",
+        "S06"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.17",
+      "stated_scope": "W02/S07.",
+      "related_plan_ids": [
+        "S07",
+        "W02"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.18",
+      "stated_scope": "S07/W02.",
+      "related_plan_ids": [
+        "S07",
+        "W02"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.19",
+      "stated_scope": "W02/S07.",
+      "related_plan_ids": [
+        "S07",
+        "W02"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    },
+    {
+      "rival_id": "R5.20",
+      "stated_scope": "S12/LA10.",
+      "related_plan_ids": [
+        "LA10",
+        "S12"
+      ],
+      "relation": "related_scope_needs_separate_gap_review"
+    }
+  ]
+}

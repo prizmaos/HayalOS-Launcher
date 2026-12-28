@@ -1,0 +1,2 @@
+# Odak geri bildirimi
+Kumanda ayarlarında ana ve çocuk profilinin birbirinden ayrı odak sesi ve titreşimi tercihi vardır; varsayılan kapalıdır ve misafir profilinde kalıcı ayar yoktur. Görünür ve etkin FocusBox yeni odak aldığında, yalnız pencere odaktaysa 150 ms aralıklı standart Android gezinme sesi/dokunsal geri bildirim çağrılır. Sistem tercihleri zorlanmaz ve donanım desteği garanti edilmez. TalkBack, gerçek TV kumandası ve fiziksel titreşim testi bekler.

@@ -1,0 +1,2 @@
+# Recording network timeout
+Independent recording setting in the recording plan: original HLS 8/8 seconds and direct 10/15 seconds remain default. Owner may explicitly choose source timeout (5–60 s), or fixed 10/20/30/60 s for new recording connections and reads. Actual HTTP adapters use the saved setting; normal playback and local timeshift retain prior behavior. No automatic retry or background requests added. Other operation-specific policies and device tests remain.

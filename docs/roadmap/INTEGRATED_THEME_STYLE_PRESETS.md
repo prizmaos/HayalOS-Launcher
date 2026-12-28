@@ -1,0 +1,8 @@
+# Kişisel tema görünüm kayıtları (TX23 kısmi)
+Tema galerisi aynı hazır temanın açıkça özelleştirilmiş sayısal bileşen görünümlerini adla saklar (en çok 8 kayıt, her biri en çok 1024 değer). Kayıtlar yalnız ana profil için, yerel ve temaya bağlıdır. Uygulanmadan önce kullanıcıya kayıt sayısı ve aynı öğelerin mevcut değerlerinin değişebileceği açıklanır; silme yalnız kayıt siler. Kayıtlar geçersiz/bozuk olduğunda üzerine yazılmaz. Hazır tema, yerleşim topolojisi, diğer temalar, içerik, ağ, dosya ve kişisel veri kopyalanmaz. Tam bağımsız yeni tema, tüm widget/arka plan özelliklerinin klonlanması ve gerçek cihaz görünüm doğrulaması halen açıktır.
+
+## DW03 – Yerel gün/gece arka plan zamanlaması (kısmi)
+Duvar kâğıdı merkezindeki Zamanlama penceresinde, iki farklı başlangıç saati, haftanın günleri, yerel sanat sahnesi ve renk paleti seçilip açıkça kaydedilir. Yalnız ana profil, uygulama STARTED durumunda cihazın yerel saati dakikada bir değerlendirilir; diğer günlerde, kapalı veya geçersiz planda önceki arka plan korunur. Arka plan seçimi değiştirilmez, harici alarm, kişisel fotoğraf aktarımı veya ağ çağrısı yoktur. Mevsimsel kurallar ve kişisel medya planı, cihaz görünüm testi açık.
+
+## Duvar kâğıdı medya güvenilirliği
+Mevcut Commons kataloğunun gerçek HTTPS medya sunucusuna izin verilir; her yönlendirme yeniden denetlenir. Önizleme ve seçilen indirme dosya boyutu/çözünürlük sınırından geçer, örneklenerek çözülür. Son seçimi geçersiz kılan asenkron indirme artık geç dönse bile arka planı değiştirmez; profil ve işlem nesli tazelenir. Başarısız veya eksik görsel önceki arka planı korur. SHA-256 dosya adı ve atomik aynı dizinde yerleştirme ile yalnız doğrulanmış görsel kaydedilir. Kullanım sırasında gerçek ağ/cihaz testi henüz yapılmadı.

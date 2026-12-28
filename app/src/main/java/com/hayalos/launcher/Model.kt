@@ -1,0 +1,878 @@
+package com.hayalos.launcher
+
+import android.app.ActivityManager
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.ApplicationInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.StatFs
+import android.provider.Settings
+import android.widget.Toast
+import android.text.format.Formatter
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicLong
+
+enum class Kind(val label: String) { VIDEO("Sinema"), GAME("Oyun"), MUSIC("Müzik"), TOOLS("Araç") }
+
+data class TvApp(val label: String, val pkg: String, val icon: ImageBitmap, val kind: Kind, val system: Boolean = false, val installed: Long = 0L, val originalLabel: String = label)
+
+data class Stats(
+    val ramPct: Int = 0, val ramText: String = "…",
+    val storagePct: Int = 0, val storageText: String = "…",
+    val net: String = "…", val netOn: Boolean = false
+)
+
+/** Kalıcı kullanıcı ayarları. Her ayar gerçekten arayüzü etkiler. */
+class Cfg(private val p: SharedPreferences, private val settings: HayalSettingsRepository? = null) {
+    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var persistedValues: Map<String, Any> = emptyMap()
+    private val themeWriteMutex = Mutex()
+    private val themeWriteGeneration = AtomicLong()
+    @Volatile private var pendingThemeId: String? = null
+    // Retired launcher widgets must not be re-enabled by old backups or remote settings.
+    private val retiredFeatureKeys = setOf("wWorld", "wNote", "wNews", "wSports", "wExchange", "module.news", "module.sports", "module.finance")
+    init { p.edit().remove("orbitCount").remove("curve").remove("iconSize").remove("sceneColors").remove("scene").apply() }
+    private fun persist(key: String, value: Any, scopedKey: String? = null) {
+        if (key == "theme" && value is Int) {
+            val id = Themes[value.coerceIn(0, Themes.lastIndex)].id
+            val legacyOrdinal = ThemeSelectionPolicy.legacyIndex(id)
+            p.edit().putBoolean("signatureSkinCatalogV1", true).putInt("theme", legacyOrdinal)
+                .putString(ThemeSelectionPolicy.KEY, id).apply()
+            settings?.let { repository ->
+                pendingThemeId = id
+                val generation = themeWriteGeneration.incrementAndGet()
+                io.launch {
+                    themeWriteMutex.withLock {
+                        if (generation != themeWriteGeneration.get()) return@withLock
+                        try {
+                            repository.setThemeSelection(id, legacyOrdinal)
+                        } catch (cancel: kotlinx.coroutines.CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) { /* Keep the local selection pending, never revert to an old theme. */ }
+                    }
+                }
+            }
+            return
+        }
+        when (value) {
+            is Int -> p.edit().putInt(key, value).apply()
+            is Boolean -> p.edit().putBoolean(key, value).apply()
+            is String -> p.edit().putString(key, value).apply()
+        }
+        settings?.let { repository ->
+            io.launch {
+                try {
+                    repository.setConfigValue(key, value, scopedKey)
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    // SharedPreferences yerel kopyası kullanılmaya devam eder.
+                }
+            }
+        }
+    }
+
+    fun restoreFromDataStore(values: Map<String, Any>) {
+        persistedValues = values.filterKeys { it !in retiredFeatureKeys }
+        fun int(key: String, state: MutableIntState) { (values[key] as? Int)?.let { state.intValue = it } }
+        fun bool(key: String, state: MutableState<Boolean>) {
+            if (key in retiredFeatureKeys) state.value = false
+            else (values[key] as? Boolean)?.let { state.value = it }
+        }
+        int("palette", palette); int("bg", bg); int("sort", sort)
+        val storedThemeId = values[ThemeSelectionPolicy.KEY] as? String
+        // Do not let a stale DataStore emission undo rapid theme switches.
+        if (pendingThemeId == null || storedThemeId == pendingThemeId) {
+            if (pendingThemeId != null && storedThemeId == pendingThemeId) pendingThemeId = null
+            if (storedThemeId != null) theme.intValue = unifiedThemeIndex(0, stableId = storedThemeId)
+            else (values["theme"] as? Int)?.let { theme.intValue = unifiedThemeIndex(it, (values["signatureSkinCatalogV1"] as? Boolean) ?: p.getBoolean("signatureSkinCatalogV1", false)) }
+        }
+        int("city", city)
+        int("glass", glass); int("focusGrow", focusGrow); int("interfaceScale", interfaceScale); int("motionSpeed", motionSpeed); int("feedRefreshMinutes", feedRefreshMinutes)
+        int("appIconSize", appIconSize); int("appGridSize", appGridSize)
+        bool("anim", anim); bool("boot", boot); bool("clock24", clock24)
+        bool("showDate", showDate); bool("showStats", showStats); bool("favFirst", favFirst); bool("bigText", bigText)
+        bool("appShowLabels", appShowLabels); bool("appShowFavoriteMarks", appShowFavoriteMarks)
+        bool("appHideSystemApps", appHideSystemApps); bool("appShowNewBadge", appShowNewBadge)
+        bool("appShowUsageCount", appShowUsageCount)
+        bool("wClock", wClock); bool("wWeather", wWeather); bool("wPrayer", wPrayer); bool("wSystem", wSystem)
+        bool("wMedia", wMedia); bool("wRecent", wRecent); bool("wFav", wFav); bool("wQuick", wQuick)
+        bool("wDock", wDock); bool("wAnalog", wAnalog); bool("wCalendar", wCalendar); bool("wWorld", wWorld)
+        bool("wNote", wNote); bool("wTimer", wTimer); bool("wNews", wNews); bool("wSports", wSports)
+        bool("wExchange", wExchange); bool("wQuran", wQuran); bool("wContinue", wContinue); bool("wAppCards", wAppCards); bool("lite", lite)
+        bool("module.lifestyle", moduleLifestyle); bool("module.prayer", modulePrayer)
+        bool("module.news", moduleNews); bool("module.sports", moduleSports)
+        bool("module.finance", moduleFinance); bool("module.media", moduleMedia)
+        (values["note"] as? String)?.let { note.value = it }
+        (values["brand_name"] as? String)?.let { brandName.value = it }
+        (values["brand_mark"] as? String)?.let { brandMark.value = it }
+        (values["brand_tagline"] as? String)?.let { brandTagline.value = it }
+        
+    }
+    val palette = mutableIntStateOf(p.getInt("palette", 0))
+    val bg = mutableIntStateOf(p.getInt("bg", 0))
+    val sort = mutableIntStateOf(p.getInt("sort", 0))
+    val anim = mutableStateOf(p.getBoolean("anim", true))
+    val boot = mutableStateOf(p.getBoolean("boot", true))
+    val clock24 = mutableStateOf(p.getBoolean("clock24", true))
+    val showDate = mutableStateOf(p.getBoolean("showDate", true))
+    val showStats = mutableStateOf(p.getBoolean("showStats", true))
+    val favFirst = mutableStateOf(p.getBoolean("favFirst", true))
+    val theme = mutableIntStateOf(unifiedThemeIndex(p.getInt("theme", 0), p.getBoolean("signatureSkinCatalogV1", false), p.all[ThemeSelectionPolicy.KEY] as? String))
+    val city = mutableIntStateOf(p.getInt("city", 0))
+    val glass = mutableIntStateOf(p.getInt("glass", 1))
+    val focusGrow = mutableIntStateOf(p.getInt("focusGrow", 1))
+    /** Tüm arayüzün DP ölçeği: kompakt, dengeli veya geniş. */
+    val interfaceScale = mutableIntStateOf(p.getInt("interfaceScale", 1).coerceIn(0, 2))
+    /** Canlı arka plan hareket hızı: yavaş, dengeli veya canlı. */
+    val motionSpeed = mutableIntStateOf(p.getInt("motionSpeed", 1).coerceIn(0, 2))
+    val feedRefreshMinutes = mutableIntStateOf(p.getInt("feedRefreshMinutes", 5).coerceIn(5, 60))
+    val bigText = mutableStateOf(p.getBoolean("bigText", false))
+    val appIconSize = mutableIntStateOf(p.getInt("appIconSize", 1).coerceIn(0, 3))
+    val appGridSize = mutableIntStateOf(p.getInt("appGridSize", 1).coerceIn(0, 3))
+    val appShowLabels = mutableStateOf(p.getBoolean("appShowLabels", true))
+    val appShowFavoriteMarks = mutableStateOf(p.getBoolean("appShowFavoriteMarks", true))
+    val appHideSystemApps = mutableStateOf(p.getBoolean("appHideSystemApps", false))
+    val appShowNewBadge = mutableStateOf(p.getBoolean("appShowNewBadge", true))
+    val appShowUsageCount = mutableStateOf(p.getBoolean("appShowUsageCount", false))
+    val wClock = mutableStateOf(p.getBoolean("wClock", true))
+    val wWeather = mutableStateOf(p.getBoolean("wWeather", true))
+    val wPrayer = mutableStateOf(p.getBoolean("wPrayer", true))
+    val wSystem = mutableStateOf(p.getBoolean("wSystem", true))
+    val wMedia = mutableStateOf(p.getBoolean("wMedia", true))
+    val wRecent = mutableStateOf(p.getBoolean("wRecent", true))
+    val wFav = mutableStateOf(p.getBoolean("wFav", true))
+    val wQuick = mutableStateOf(p.getBoolean("wQuick", true))
+    val wDock = mutableStateOf(p.getBoolean("wDock", true))
+    val wAnalog = mutableStateOf(p.getBoolean("wAnalog", true))
+    val wCalendar = mutableStateOf(p.getBoolean("wCalendar", true))
+    val wWorld = mutableStateOf(false)
+    val wNote = mutableStateOf(false)
+    val wTimer = mutableStateOf(p.getBoolean("wTimer", true))
+    val wNews = mutableStateOf(false)
+    val wSports = mutableStateOf(false)
+    val wExchange = mutableStateOf(false)
+    val wQuran = mutableStateOf(p.getBoolean("wQuran", true))
+    val wContinue = mutableStateOf(p.getBoolean("wContinue", true))
+    val wAppCards = mutableStateOf(p.getBoolean("wAppCards", true))
+    val note = mutableStateOf(p.getString("note", "") ?: "")
+    val brandName = mutableStateOf(p.getString("brand_name", "HAYALOS") ?: "HAYALOS")
+    val brandMark = mutableStateOf(p.getString("brand_mark", "H") ?: "H")
+    val brandTagline = mutableStateOf(p.getString("brand_tagline", "BEYOND THE SCREEN") ?: "BEYOND THE SCREEN")
+    /** İsteğe bağlı özellik grupları. Varsayılanlar mevcut kullanıcı deneyimini korur. */
+    val moduleLifestyle = mutableStateOf(p.getBoolean("module.lifestyle", true))
+    val modulePrayer = mutableStateOf(p.getBoolean("module.prayer", true))
+    val moduleNews = mutableStateOf(false)
+    val moduleSports = mutableStateOf(false)
+    val moduleFinance = mutableStateOf(false)
+    val moduleMedia = mutableStateOf(p.getBoolean("module.media", true))
+    /** Performans tasarrufu: arka plan sorgularını seyreltir. */
+    val lite = mutableStateOf(p.getBoolean("lite", false))
+
+    fun saveNote(t: String) { note.value = t; persist("note", t) }
+    fun saveBrandName(value: String) { val v = value.take(24); brandName.value = v; persist("brand_name", v) }
+    fun saveBrandMark(value: String) { val v = value.take(3); brandMark.value = v; persist("brand_mark", v) }
+    fun saveBrandTagline(value: String) { val v = value.take(40); brandTagline.value = v; persist("brand_tagline", v) }
+    private fun widgetStates() = listOf(
+        "wClock" to wClock, "wWeather" to wWeather, "wPrayer" to wPrayer, "wSystem" to wSystem,
+        "wMedia" to wMedia, "wRecent" to wRecent, "wFav" to wFav, "wQuick" to wQuick,
+        "wDock" to wDock, "wAnalog" to wAnalog, "wCalendar" to wCalendar, "wWorld" to wWorld,
+        "wNote" to wNote, "wTimer" to wTimer, "wNews" to wNews, "wSports" to wSports, "wExchange" to wExchange, "wQuran" to wQuran, "wContinue" to wContinue, "wAppCards" to wAppCards
+    )
+
+    fun setInt(key: String, s: MutableIntState, v: Int) {
+        val safeValue = if (key == "theme") v.coerceIn(0, Themes.lastIndex) else v
+        s.intValue = safeValue
+        persist(key, safeValue)
+    }
+    fun setBool(key: String, s: MutableState<Boolean>, v: Boolean) {
+        val enabled = v && key !in retiredFeatureKeys
+        s.value = enabled
+        persist(key, enabled)
+    }
+
+    /** Tema bağımsız uygulama merkezi tercihleri. */
+    fun setGlobalBool(key: String, s: MutableState<Boolean>, value: Boolean) {
+        s.value = value
+        persist(key, value)
+    }
+
+    /** Modül anahtarları tema düzeninden bağımsız, tek bir global tercihtir. */
+    fun setModuleEnabled(key: String, s: MutableState<Boolean>, enabled: Boolean) {
+        val active = enabled && "module.$key" !in retiredFeatureKeys
+        s.value = active
+        persist("module.$key", active)
+    }
+
+    fun setWidgetEnabled(key: String, enabled: Boolean) {
+        if (key in setOf("world", "notes", "news", "sports", "exchange")) return
+        if (enabled) {
+            when (key) {
+                "clock", "weather", "calendar", "world", "notes", "timer", "analog" ->
+                    if (!moduleLifestyle.value) setModuleEnabled("lifestyle", moduleLifestyle, true)
+                "prayer", "quran" ->
+                    if (!modulePrayer.value) setModuleEnabled("prayer", modulePrayer, true)
+                "news" -> if (!moduleNews.value) setModuleEnabled("news", moduleNews, true)
+                "sports" -> if (!moduleSports.value) setModuleEnabled("sports", moduleSports, true)
+                "exchange" -> if (!moduleFinance.value) setModuleEnabled("finance", moduleFinance, true)
+                "media", "continue" ->
+                    if (!moduleMedia.value) setModuleEnabled("media", moduleMedia, true)
+            }
+        }
+        when (key) {
+            "clock" -> setBool("wClock", wClock, enabled)
+            "weather" -> setBool("wWeather", wWeather, enabled)
+            "prayer" -> setBool("wPrayer", wPrayer, enabled)
+            "quran" -> setBool("wQuran", wQuran, enabled)
+            "system" -> setBool("wSystem", wSystem, enabled)
+            "media" -> setBool("wMedia", wMedia, enabled)
+            "continue" -> setBool("wContinue", wContinue, enabled)
+            "recent" -> setBool("wRecent", wRecent, enabled)
+            "favorites" -> setBool("wFav", wFav, enabled)
+            "quick" -> setBool("wQuick", wQuick, enabled)
+            "analog" -> setBool("wAnalog", wAnalog, enabled)
+            "calendar" -> setBool("wCalendar", wCalendar, enabled)
+            "world" -> setBool("wWorld", wWorld, enabled)
+            "notes" -> setBool("wNote", wNote, enabled)
+            "timer" -> setBool("wTimer", wTimer, enabled)
+            "news" -> setBool("wNews", wNews, enabled)
+            "sports" -> setBool("wSports", wSports, enabled)
+            "exchange" -> setBool("wExchange", wExchange, enabled)
+            "appcards" -> setBool("wAppCards", wAppCards, enabled)
+        }
+    }
+
+    private fun themeIdx(id: String) = Themes.indexOfFirst { it.id == id }.coerceAtLeast(0)
+
+    /** Akıllı sahne: tema, animasyon ve widget görünürlüğünü birlikte ayarlar. */
+    private fun sceneBoolStates()=widgetStates().toMap()+mapOf("anim" to anim,"boot" to boot,"bigText" to bigText)
+    private fun sceneIntStates()=mapOf("theme" to theme,"glass" to glass,"focusGrow" to focusGrow)
+    private fun sceneModuleStates()=mapOf("module.lifestyle" to moduleLifestyle,"module.prayer" to modulePrayer,"module.news" to moduleNews,"module.sports" to moduleSports,"module.finance" to moduleFinance,"module.media" to moduleMedia)
+    private fun sceneSnapshot():Map<String,Any>{
+        val result=linkedMapOf<String,Any>()
+        sceneBoolStates().forEach{(key,state)->result[key]=state.value}
+        sceneIntStates().forEach{(key,state)->result[key]=state.intValue}
+        sceneModuleStates().forEach{(key,state)->result[key]=state.value}
+        return result
+    }
+    private fun applySceneValues(values:Map<String,Any>){
+        val ints=sceneIntStates();val bools=sceneBoolStates();val modules=sceneModuleStates()
+        values.forEach{(key,value)->
+            if(value is Int)ints[key]?.let{setInt(key,it,value)}
+            else if(value is Boolean){
+                if(key in modules)modules[key]?.let{setModuleEnabled(key.removePrefix("module."),it,value)}
+                else bools[key]?.let{setBool(key,it,value)}
+            }
+        }
+    }
+    fun applyPreset(id:String){applySceneValues(ScenePresetPolicy.plan(id,::themeIdx))}
+    internal fun previewScenePreset(id:String):ScenePresetPolicy.Preview?=ScenePresetPolicy.preview(id,sceneSnapshot(),ScenePresetPolicy.plan(id,::themeIdx))
+    internal fun applyScenePreview(preview:ScenePresetPolicy.Preview):Boolean{
+        if(previewScenePreset(preview.id)!=preview||!ScenePresetPolicy.matches(sceneSnapshot(),preview.before))return false
+        applySceneValues(preview.after)
+        return ScenePresetPolicy.matches(sceneSnapshot(),preview.after)
+    }
+    internal fun undoScenePreview(preview:ScenePresetPolicy.Preview):Boolean{
+        if(preview.before.keys!=preview.after.keys||!ScenePresetPolicy.matches(sceneSnapshot(),preview.after)||!ScenePresetPolicy.plan(preview.id,::themeIdx).keys.containsAll(preview.before.keys))return false
+        applySceneValues(preview.before)
+        return ScenePresetPolicy.matches(sceneSnapshot(),preview.before)
+    }
+
+    /** Performance Lab: yalnızca performansla ilgili ayarlar değişir; tema ve widget'lar korunur. */
+    fun perfSaver() {
+        setBool("anim", anim, false); setBool("boot", boot, false); setBool("lite", lite, true)
+        setInt("glass", glass, 0); setInt("focusGrow", focusGrow, 0)
+    }
+
+    fun perfNormal() {
+        setBool("anim", anim, true); setBool("boot", boot, true); setBool("lite", lite, false)
+        setInt("glass", glass, 1); setInt("focusGrow", focusGrow, 1)
+    }
+
+    fun cycle(key: String, s: MutableIntState, n: Int) {
+        s.intValue = (s.intValue + 1) % n
+        persist(key, s.intValue)
+    }
+
+    fun flip(key: String, s: MutableState<Boolean>) {
+        setBool(key, s, !s.value)
+    }
+
+    fun reset() {
+        p.edit().clear().apply()
+        pendingThemeId = null
+        themeWriteGeneration.incrementAndGet()
+        settings?.let { repository -> io.launch { themeWriteMutex.withLock { repository.resetConfig() } } }
+        persistedValues = emptyMap()
+        palette.intValue = 0; bg.intValue = 0; sort.intValue = 0
+        anim.value = true; boot.value = true; clock24.value = true
+        showDate.value = true; showStats.value = true; favFirst.value = true
+        theme.intValue = 0; city.intValue = 0; glass.intValue = 1; focusGrow.intValue = 1; interfaceScale.intValue = 1; motionSpeed.intValue = 1; feedRefreshMinutes.intValue = 5; bigText.value = false
+        appIconSize.intValue = 1; appGridSize.intValue = 1; appShowLabels.value = true; appShowFavoriteMarks.value = true
+        appHideSystemApps.value = false; appShowNewBadge.value = true; appShowUsageCount.value = false
+        wClock.value = true; wWeather.value = true; wPrayer.value = true; wSystem.value = true
+        wMedia.value = true; wRecent.value = true; wFav.value = true; wQuick.value = true; wDock.value = true
+        wAnalog.value = true; wCalendar.value = true; wWorld.value = false; wNote.value = false; wTimer.value = true; wNews.value = false; wSports.value = false; wExchange.value = false; wQuran.value = true; wContinue.value = true; wAppCards.value = true
+        moduleLifestyle.value = true; modulePrayer.value = true; moduleNews.value = false
+        moduleSports.value = false; moduleFinance.value = false; moduleMedia.value = true
+        note.value = ""; brandName.value = "HAYALOS"; brandMark.value = "H"; brandTagline.value = "BEYOND THE SCREEN"; lite.value = false
+    }
+}
+
+/** Favoriler, gizli uygulamalar ve kullanım sayaçları. */
+internal const val LIBRARY_STATE_INITIALIZED = "library_state_initialized_v2"
+class Store(private val p: SharedPreferences, context: Context, private val db: AppUsageDao? = HayalDatabase.get(context).appUsage(), private val migrateLegacy: Boolean = true) {
+    // One latest-state queue prevents older async Room writes from winning a race.
+    private val libraryWrites = Channel<List<AppUsageEntity>>(Channel.CONFLATED)
+    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    var guestMode by mutableStateOf(
+        context.getSharedPreferences("hayalos_advanced", Context.MODE_PRIVATE)
+            .getString("profile", "MAIN") == "GUEST"
+    )
+        private set
+    fun updateGuestMode(enabled: Boolean) { guestMode = enabled }
+
+    var favorites by mutableStateOf(p.getStringSet("fav", emptySet())?.toSet() ?: emptySet())
+        private set
+    var hidden by mutableStateOf(p.getStringSet("hidden", emptySet())?.toSet() ?: emptySet())
+        private set
+    val appGroups = mutableStateMapOf<String, String>().apply {
+        p.all.forEach { (key, value) -> if (key.startsWith("app_group.") && value is String && value.isNotBlank()) put(key.removePrefix("app_group."), value) }
+    }
+    val appFolders = mutableStateMapOf<String, String>().apply {
+        p.all.forEach { (key, value) -> if (key.startsWith("app_folder.") && value is String && value.isNotBlank()) put(key.removePrefix("app_folder."), value) }
+    }
+    var appFolderNames by mutableStateOf(p.getStringSet("app_folder_names", emptySet())?.toSet() ?: emptySet())
+    val counts = mutableStateMapOf<String, Int>()
+    val last = mutableStateMapOf<String, Long>()
+    val names = mutableStateMapOf<String, String>()
+    var dock by mutableStateOf(p.getString("dock", "")?.split(",")?.filter { it.isNotBlank() } ?: emptyList())
+        private set
+    var appWidgets by mutableStateOf(p.getStringSet("app_widgets", emptySet())?.toSet() ?: emptySet())
+        private set
+
+    private fun snapshotRows(): List<AppUsageEntity> {
+        val packages = (counts.keys + last.keys + names.keys + favorites + hidden + dock).toSet()
+        return packages.map { pkg ->
+            AppUsageEntity(pkg, counts[pkg] ?: 0, last[pkg] ?: 0L, names[pkg] ?: "",
+                pkg in favorites, pkg in hidden, dock.indexOf(pkg))
+        }
+    }
+
+    private fun persistRoom() {
+        if (db == null) return
+        p.edit().putBoolean(LIBRARY_STATE_INITIALIZED, true).apply()
+        libraryWrites.trySend(snapshotRows())
+    }
+
+    /** Drain the last queued state rather than keeping a departed UI store alive. */
+    fun close() { libraryWrites.close() }
+
+    private fun isLibraryKey(key: String): Boolean = key in setOf("fav", "hidden", "dock", "app_widgets") ||
+        key.startsWith("cnt.") || key.startsWith("last.") || key.startsWith("name.") || key.startsWith("app_folder.")
+
+    private fun roomPreferences(rows: List<AppUsageEntity>): Map<String, Any> = buildMap {
+        put("fav", rows.filter { it.favorite }.map { it.packageName }.toSet())
+        put("hidden", rows.filter { it.hidden }.map { it.packageName }.toSet())
+        put("dock", rows.filter { it.dockPosition >= 0 }.sortedBy { it.dockPosition }.joinToString(",") { it.packageName })
+        rows.forEach { row ->
+            if (row.launchCount > 0) put("cnt.${row.packageName}", row.launchCount)
+            if (row.lastLaunched > 0) put("last.${row.packageName}", row.lastLaunched)
+            if (row.customName.isNotBlank()) put("name.${row.packageName}", row.customName)
+        }
+    }
+
+    private fun restoreLegacyPreferences(values: Map<String, Any>): Boolean {
+        val editor = p.edit()
+        values.forEach { (key, value) ->
+            if (!p.contains(key)) when (value) {
+                is String -> editor.putString(key, value)
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Long -> editor.putLong(key, value)
+                is Float -> editor.putFloat(key, value)
+                is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+            }
+        }
+        if (!editor.commit()) return false
+        favorites = p.getStringSet("fav", emptySet())?.toSet() ?: emptySet()
+        hidden = p.getStringSet("hidden", emptySet())?.toSet() ?: emptySet()
+        dock = p.getString("dock", "")?.split(",")?.filter { it.isNotBlank() } ?: emptyList()
+        appWidgets = p.getStringSet("app_widgets", emptySet())?.toSet() ?: emptySet()
+        appFolders.clear()
+        p.all.forEach { (key, value) ->
+            if (key.startsWith("app_folder.") && value is String && value.isNotBlank()) appFolders[key.removePrefix("app_folder.")] = value
+        }
+        counts.clear(); last.clear(); names.clear()
+        p.all.forEach { (key, value) ->
+            if (key.startsWith("cnt.") && value is Int) counts[key.removePrefix("cnt.")] = value
+            if (key.startsWith("last.") && value is Long) last[key.removePrefix("last.")] = value
+            if (key.startsWith("name.") && value is String) names[key.removePrefix("name.")] = value
+        }
+        return true
+    }
+
+    init {
+        p.all.forEach { (k, v) ->
+            if (k.startsWith("cnt.") && v is Int) counts[k.removePrefix("cnt.")] = v
+            if (k.startsWith("last.") && v is Long) last[k.removePrefix("last.")] = v
+            if (k.startsWith("name.") && v is String) names[k.removePrefix("name.")] = v
+        }
+        val dao = db
+        if (dao != null) io.launch {
+            try {
+                val repository = if(migrateLegacy)HayalSettingsRepository(context)else null
+                val legacyKeys = if (!p.getBoolean(LIBRARY_STATE_INITIALIZED, false))
+                    repository?.configValues()?.first()?.filterKeys(::isLibraryKey).orEmpty() else emptyMap()
+                val rows = if (!p.getBoolean(LIBRARY_STATE_INITIALIZED, false)) dao.all() else emptyList()
+                val migrated = withContext(Dispatchers.Main.immediate) {
+                    // SharedPreferences is the source of truth. A launch/favorite/reset
+                    // that arrives during IO sets this marker and is never overwritten.
+                    if (!p.getBoolean(LIBRARY_STATE_INITIALIZED, false)) {
+                        val localExists = p.all.keys.any(::isLibraryKey)
+                        val recovered = when {
+                            legacyKeys.isNotEmpty() -> restoreLegacyPreferences(legacyKeys)
+                            !localExists && rows.isNotEmpty() -> restoreLegacyPreferences(roomPreferences(rows))
+                            else -> true
+                        }
+                        if(recovered)persistRoom()
+                        recovered
+                    } else {
+                        persistRoom()
+                        false
+                    }
+                }
+                if (migrated && legacyKeys.isNotEmpty()) repository?.removeConfigValues(legacyKeys.keys)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // Preserve the local snapshot on migration failure. User changes still mirror.
+            }
+            for (rows in libraryWrites) {
+                try { dao.replaceAll(rows) }
+                catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                catch (_: Exception) { /* Preferences remain authoritative. */ }
+            }
+        }
+    }
+
+    fun toggleAppWidget(pkg: String) {
+        appWidgets = if (pkg in appWidgets) appWidgets - pkg else appWidgets + pkg
+        p.edit().putStringSet("app_widgets", appWidgets.toSet()).apply()
+    }
+
+    fun toggleDock(pkg: String) {
+        dock = if (pkg in dock) dock - pkg else dock + pkg
+        p.edit().putString("dock", dock.joinToString(",")).apply()
+        persistRoom()
+    }
+
+    fun moveDock(pkg: String, delta: Int) {
+        val i = dock.indexOf(pkg); val j = i + delta
+        if (i < 0 || j < 0 || j >= dock.size) return
+        val m = dock.toMutableList(); m[i] = m[j].also { m[j] = m[i] }
+        dock = m
+        p.edit().putString("dock", dock.joinToString(",")).apply()
+        persistRoom()
+    }
+
+    fun clearDock() { dock = emptyList(); p.edit().putString("dock", "").apply(); persistRoom() }
+
+    fun rename(pkg: String, name: String) {
+        if (name.isBlank()) { names.remove(pkg); p.edit().remove("name.$pkg").apply() }
+        else { names[pkg] = name.trim(); p.edit().putString("name.$pkg", name.trim()).apply() }
+        persistRoom()
+    }
+
+    fun assignAppGroup(pkg: String, group: String) {
+        val normalized = group.trim().take(28)
+        if (normalized.isBlank()) { appGroups.remove(pkg); p.edit().remove("app_group.$pkg").apply() }
+        else { appGroups[pkg] = normalized; p.edit().putString("app_group.$pkg", normalized).apply() }
+    }
+
+    /** Atomic opt-in assignment; never modifies a manual group, folder, hidden app or guest data. */
+    internal fun applySuggestedAppGroups(proposals: Map<String, String>): Boolean {
+        if (guestMode || !AppAutoGroupPolicy.canApply(proposals, appGroups, appFolders, hidden.toSet())) return false
+        val editor = p.edit()
+        proposals.forEach { (pkg, group) -> editor.putString("app_group.$pkg", group) }
+        if (!editor.commit()) return false
+        appGroups.putAll(proposals)
+        return true
+    }
+
+    fun renameAppGroup(oldName: String, newName: String) {
+        val old = oldName.trim()
+        val normalized = newName.trim().take(28)
+        if (old.isBlank() || normalized.isBlank()) return
+        appGroups.filterValues { it == old }.keys.toList().forEach { pkg ->
+            appGroups[pkg] = normalized
+            p.edit().putString("app_group.$pkg", normalized).apply()
+        }
+    }
+
+    fun createAppFolder(name: String): Boolean {
+        val normalized = name.trim().take(32)
+        if (normalized.isBlank() || appFolderNames.any { it.equals(normalized, true) }) return false
+        appFolderNames = appFolderNames + normalized
+        p.edit().putStringSet("app_folder_names", appFolderNames).apply()
+        return true
+    }
+
+    fun assignAppFolder(pkg: String, folder: String) {
+        val normalized = folder.trim().take(32)
+        if (normalized.isBlank()) {
+            appFolders.remove(pkg)
+            p.edit().remove("app_folder.$pkg").apply()
+        } else {
+            appFolders[pkg] = normalized
+            appFolderNames = appFolderNames + normalized
+            p.edit().putString("app_folder.$pkg", normalized).putStringSet("app_folder_names", appFolderNames).apply()
+        }
+    }
+
+    fun renameAppFolder(oldName: String, newName: String) {
+        val old = oldName.trim()
+        val normalized = newName.trim().take(32)
+        if (old.isBlank() || normalized.isBlank()) return
+        appFolders.filterValues { it == old }.keys.toList().forEach { pkg ->
+            appFolders[pkg] = normalized
+            p.edit().putString("app_folder.$pkg", normalized).apply()
+        }
+        appFolderNames = (appFolderNames - old) + normalized
+        p.edit().putStringSet("app_folder_names", appFolderNames).apply()
+    }
+
+    fun removeAppFolder(folderName: String) {
+        val folder = folderName.trim()
+        if (folder.isBlank()) return
+        appFolders.filterValues { it == folder }.keys.toList().forEach { pkg ->
+            appFolders.remove(pkg)
+            p.edit().remove("app_folder.$pkg").apply()
+        }
+        appFolderNames = appFolderNames - folder
+        p.edit().putStringSet("app_folder_names", appFolderNames).apply()
+    }
+
+    internal fun applyBulkAppChanges(context:Context,plan:AppBulkPolicy.Plan,available:Set<String>):Boolean{
+        if(guestMode||AdvancedPrefs.get(context).profile!=HayalProfile.MAIN)return false
+        val eligible=plan.packages.filter{it in available&&it!=context.packageName&&runCatching{context.packageManager.getApplicationInfo(it,0);true}.getOrDefault(false)}.toSet()
+        val folderNames=(appFolderNames+appFolders.values).toSet()
+        if(!AppBulkPolicy.canApply(plan,eligible,folderNames,favorites,hidden,appFolders))return false
+        val selected=plan.packages.toSet();val editor=p.edit()
+        val nextFav=when(plan.operation){AppBulkOperation.FAVORITE->favorites+selected;AppBulkOperation.UNFAVORITE->favorites-selected;else->favorites}
+        val nextHidden=when(plan.operation){AppBulkOperation.HIDE->hidden+selected;AppBulkOperation.SHOW->hidden-selected;else->hidden}
+        if(nextFav!=favorites)editor.putStringSet("fav",nextFav)
+        if(nextHidden!=hidden)editor.putStringSet("hidden",nextHidden)
+        if(plan.operation==AppBulkOperation.FOLDER){val folder=plan.folder?:return false;selected.forEach{editor.putString("app_folder.$it",folder)}}
+        if(guestMode||AdvancedPrefs.get(context).profile!=HayalProfile.MAIN||!editor.commit())return false
+        favorites=nextFav;hidden=nextHidden
+        if(plan.operation==AppBulkOperation.FOLDER){val folder=plan.folder?:return false;selected.forEach{appFolders[it]=folder}}
+        persistRoom()
+        return true
+    }
+
+    fun toggleFav(pkg: String) {
+        favorites = if (pkg in favorites) favorites - pkg else favorites + pkg
+        p.edit().putStringSet("fav", favorites.toSet()).apply()
+        persistRoom()
+    }
+
+    fun toggleHidden(pkg: String) {
+        hidden = if (pkg in hidden) hidden - pkg else hidden + pkg
+        p.edit().putStringSet("hidden", hidden.toSet()).apply()
+        persistRoom()
+    }
+
+    fun recordLaunch(pkg: String) {
+        // Misafir profilinde uygulama kullanım geçmişi hiçbir depoya yazılmaz.
+        if (guestMode) return
+        val count = (counts[pkg] ?: 0) + 1
+        val now = System.currentTimeMillis()
+        counts[pkg] = count; last[pkg] = now
+        p.edit().putInt("cnt.$pkg", count).putLong("last.$pkg", now).apply()
+        persistRoom()
+    }
+
+    fun clearAppUsage(pkg: String) {
+        counts.remove(pkg)
+        last.remove(pkg)
+        p.edit().remove("cnt.$pkg").remove("last.$pkg").apply()
+        persistRoom()
+    }
+
+    fun clearUsage() {
+        val e = p.edit()
+        counts.keys.forEach { e.remove("cnt.$it") }
+        last.keys.forEach { e.remove("last.$it") }
+        e.apply()
+        counts.clear(); last.clear()
+        persistRoom()
+    }
+
+    fun resetAll() {
+        favorites = emptySet(); hidden = emptySet(); dock = emptyList(); appWidgets = emptySet()
+        counts.clear(); last.clear(); names.clear()
+        appGroups.clear(); appFolders.clear(); appFolderNames = emptySet()
+        p.edit().clear().apply()
+        persistRoom()
+    }
+
+    fun clearFavorites() {
+        favorites = emptySet()
+        p.edit().putStringSet("fav", emptySet()).apply()
+        persistRoom()
+    }
+}
+
+private val videoKeys = listOf("netflix", "youtube", "disney", "primevideo", "amazonvideo", "avod", "hbo", "max", "twitch", "plex", "kodi", "exxen", "blutv", "gain", "tabii", "puhu", "tod", "mubi", "mxtech", "vlc", "video", "iptv", "hulu", "atve", "paramount", "crunchyroll", "trt", "player", "cast", "stremio", "streamio", "tivimate", "tv mate", "inat", "cloudstream", "cloud stream", "claudstream", "smarttube", "ottplayer", "ssiptv", "smartiptv", "iboplayer")
+private val musicKeys = listOf("spotify", "music", "deezer", "tidal", "soundcloud", "radio", "podcast", "audio", "fizy", "karaoke")
+private val gameKeys = listOf("game", "steam", "nvidia", "stadia", "xbox", "playstation", "roblox", "supercell", "minecraft", "emulator", "retro")
+
+@Suppress("SwitchIntDef")
+fun kindOf(ai: ApplicationInfo, appLabel: String = ""): Kind {
+    when (ai.category) {
+        ApplicationInfo.CATEGORY_GAME -> return Kind.GAME
+        ApplicationInfo.CATEGORY_AUDIO -> return Kind.MUSIC
+        ApplicationInfo.CATEGORY_VIDEO -> return Kind.VIDEO
+    }
+    val identity = (ai.packageName + " " + appLabel).lowercase(Locale.ROOT)
+    val compactIdentity = identity.filter { it.isLetterOrDigit() }
+    fun matches(keys: List<String>): Boolean = keys.any { key ->
+        identity.contains(key) || compactIdentity.contains(key.filter { it.isLetterOrDigit() })
+    }
+    return when {
+        matches(gameKeys) -> Kind.GAME
+        // YouTube Music must remain MUSIC instead of matching the YouTube video keyword.
+        matches(musicKeys) -> Kind.MUSIC
+        matches(videoKeys) -> Kind.VIDEO
+        else -> Kind.TOOLS
+    }
+}
+
+private val knownMediaPackageNames = listOf(
+    "com.netflix.ninja",
+    "com.netflix.mediaclient",
+    "com.google.android.youtube.tv",
+    "com.google.android.youtube",
+    "com.google.android.apps.youtube.music",
+    "com.amazon.amazonvideo.livingroom",
+    "com.amazon.avod.thirdpartyclient",
+    "com.disney.disneyplus",
+    "com.hulu.livingroomplus",
+    "com.hulu.plus",
+    "com.exxen.android",
+    "com.stremio.one",
+    "com.lagradost.cloudstream3",
+    "ar.tvplayer.tv",
+    "com.bp.box",
+    "com.wbd.stream",
+    "com.cbs.ott",
+    "com.peacocktv.peacockandroid",
+    "com.apple.atve.androidtv.appletv",
+    "com.crunchyroll.crunchyroid",
+    "com.plexapp.android",
+    "com.spotify.tv.android",
+    "tv.twitch.android.app",
+    "com.tubitv",
+    "tv.pluto.android"
+)
+
+/** Apps with known package IDs are checked explicitly because Android 11+ filters package queries. */
+@Suppress("DEPRECATION")
+private fun discoverKnownMediaApps(ctx: Context, alreadyLoaded: Set<String>): List<TvApp> {
+    val pm = ctx.packageManager
+    return knownMediaPackageNames.mapNotNull { pkg ->
+        if (pkg in alreadyLoaded) return@mapNotNull null
+        try {
+            val ai = pm.getApplicationInfo(pkg, 0)
+            val launchIntent = pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg)
+            if (launchIntent == null) return@mapNotNull null
+            val label = pm.getApplicationLabel(ai).toString()
+            TvApp(
+                label,
+                pkg,
+                pm.getApplicationIcon(ai).toBitmap(96, 96).asImageBitmap(),
+                kindOf(ai, label),
+                (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
+                try { pm.getPackageInfo(pkg, 0).firstInstallTime } catch (_: Exception) { 0L }
+            ).also { AppCache.put(it) }
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
+
+/** Uygulama kartı önbelleği: paket olayında tüm ikonlar yeniden çözülmez. */
+object AppCache {
+    private val map = ConcurrentHashMap<String, TvApp>()
+    fun get(pkg: String): TvApp? = map[pkg]
+    fun put(a: TvApp) { map[a.pkg] = a }
+    fun remove(pkg: String) { map.remove(pkg) }
+    fun clear() = map.clear()
+    fun size(): Int = map.size
+}
+
+/**
+ * Uygulamaları arka planda yükler. progressive=true iken her 24 uygulamada bir kısmi liste yayar,
+ * böylece ana ekran tüm ikonlar çözülmeden görünür.
+ */
+@Suppress("DEPRECATION")
+fun loadAppsFlow(ctx: Context, progressive: Boolean): Flow<List<TvApp>> = flow {
+    // Önce boş kabuk yayınlanır; launcher ilk kareyi paket/ikon taramasını beklemeden çizer.
+    if (progressive) emit(emptyList())
+    val pm = ctx.packageManager
+    val resolved = try {
+        val tv = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0)
+        val main = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        (tv + main).filter { it.activityInfo.packageName != ctx.packageName }.distinctBy { it.activityInfo.packageName }
+    } catch (_: Exception) { emptyList() }
+    val out = ArrayList<TvApp>(resolved.size)
+    // Load explicitly-known TV/video providers first so their row is visible immediately.
+    out.addAll(discoverKnownMediaApps(ctx, emptySet()))
+    if (progressive && out.isNotEmpty()) emit(out.toList())
+    val priorityPackages = out.mapTo(HashSet()) { it.pkg }
+    for ((i, ri) in resolved.withIndex()) {
+        val pkg = ri.activityInfo.packageName
+        if (pkg in priorityPackages) continue
+        val app = AppCache.get(pkg) ?: try {
+            val label = ri.loadLabel(pm).toString()
+            TvApp(
+                label, pkg,
+                ri.loadIcon(pm).toBitmap(96, 96).asImageBitmap(),
+                kindOf(ri.activityInfo.applicationInfo, label),
+                (ri.activityInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
+                try { pm.getPackageInfo(pkg, 0).firstInstallTime } catch (_: Exception) { 0L }
+            ).also { AppCache.put(it) }
+        } catch (_: Exception) { null }
+        if (app != null) out.add(app)
+        // İlk görünen uygulamaları erken gönder; kalan ikonları daha küçük
+        // gruplar halinde arka planda tamamla.
+        val loaded = i + 1
+        if (progressive && (loaded == 8 || (loaded > 8 && loaded % 16 == 0)) && loaded < resolved.size) {
+            emit(out.toList())
+        }
+    }
+    val loadedPackages = out.mapTo(HashSet()) { it.pkg }
+    out.addAll(discoverKnownMediaApps(ctx, loadedPackages))
+    emit(out.toList())
+}.flowOn(Dispatchers.IO)
+
+@Suppress("DEPRECATION")
+fun loadApps(ctx: Context): List<TvApp> {
+    return try {
+        val pm = ctx.packageManager
+        val tv = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0)
+        val main = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        (tv + main)
+            .filter { it.activityInfo.packageName != ctx.packageName }
+            .distinctBy { it.activityInfo.packageName }
+            .mapNotNull { ri ->
+                try {
+                    val label = ri.loadLabel(pm).toString()
+                    TvApp(
+                        label,
+                        ri.activityInfo.packageName,
+                        ri.loadIcon(pm).toBitmap(128, 128).asImageBitmap(),
+                        kindOf(ri.activityInfo.applicationInfo, label),
+                        (ri.activityInfo.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
+                        try { pm.getPackageInfo(ri.activityInfo.packageName, 0).firstInstallTime } catch (_: Exception) { 0L }
+                    )
+                } catch (_: Exception) { null }
+            }.let { loaded ->
+                loaded + discoverKnownMediaApps(ctx, loaded.mapTo(HashSet()) { it.pkg })
+            }
+    } catch (_: Exception) { emptyList() }
+}
+
+fun readStats(ctx: Context): Stats {
+    return try {
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val mi = ActivityManager.MemoryInfo(); am.getMemoryInfo(mi)
+        val ramUsed = mi.totalMem - mi.availMem
+        val ramPct = if (mi.totalMem > 0) (ramUsed * 100 / mi.totalMem).toInt() else 0
+        val sf = StatFs(Environment.getDataDirectory().path)
+        val total = sf.totalBytes; val free = sf.availableBytes
+        val stPct = if (total > 0) ((total - free) * 100 / total).toInt() else 0
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        val net = when {
+            caps == null -> "Çevrimdışı"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi‑Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobil"
+            else -> "Bağlı"
+        }
+        Stats(
+            ramPct, Formatter.formatFileSize(ctx, ramUsed) + " / " + Formatter.formatFileSize(ctx, mi.totalMem),
+            stPct, Formatter.formatFileSize(ctx, free) + " boş",
+            net, caps != null
+        )
+    } catch (_: Exception) { Stats() }
+}
+
+internal fun launchPkgResult(ctx: Context,pkg:String):AppLaunchOutcome {
+    return try {
+        val pm=ctx.packageManager
+        val i=pm.getLeanbackLaunchIntentForPackage(pkg)?:pm.getLaunchIntentForPackage(pkg)
+        if(i==null) AppLaunchOutcome.NO_ENTRY
+        else {ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));AppLaunchOutcome.REQUESTED}
+    } catch(_:android.content.ActivityNotFoundException){AppLaunchOutcome.NO_ENTRY}
+    catch(_:SecurityException){AppLaunchOutcome.BLOCKED}
+    catch(_:Exception){AppLaunchOutcome.FAILED}
+}
+
+fun launchPkg(ctx:Context,pkg:String):Boolean=launchPkgResult(ctx,pkg)==AppLaunchOutcome.REQUESTED
+
+fun openSys(ctx: Context, action: String) {
+    try { ctx.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    catch (_: Exception) {
+        try { ctx.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+    }
+}
+
+fun appInfo(ctx: Context, pkg: String) {
+    try {
+        ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Exception) {}
+}
+
+fun uninstall(ctx: Context, pkg: String) {
+    try {
+        val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(intent)
+    } catch (_: Exception) {
+        Toast.makeText(ctx, "Uygulama kaldırma ekranı açılamadı. Uygulama bilgileri açılıyor.", Toast.LENGTH_LONG).show()
+        appInfo(ctx, pkg)
+    }
+}
+
+fun deviceName(): String = (Build.MANUFACTURER.replaceFirstChar { it.uppercase() } + " " + Build.MODEL).trim()

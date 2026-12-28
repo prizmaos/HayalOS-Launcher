@@ -1,0 +1,4 @@
+# Güncel paket doğrulaması
+# SHA-256 değerini yalnızca indirdiğiniz sürümün kendi yayın kaydından alın.
+# Önceki paketin değerleri yeni bir pakete uygulanmaz.
+# https://github.com/yataypak/HayalOS-Launcher/releases

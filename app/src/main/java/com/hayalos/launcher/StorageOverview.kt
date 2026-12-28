@@ -1,0 +1,154 @@
+package com.hayalos.launcher
+
+import android.content.Context
+import android.os.Environment
+import android.os.StatFs
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.nio.file.Files
+
+internal object StorageOverview {
+    const val MAX_ENTRIES=4000
+    const val MAX_DEPTH=16
+    data class Category(val id:String,val title:String,val bytes:Long,val files:Int,val largest:Long,val partial:Boolean)
+    data class Report(val internalTotal:Long?,val internalFree:Long?,val rows:List<Category>)
+    private data class Root(val id:String,val title:String,val paths:List<File>)
+    fun allowed(context:Context)=AdvancedPrefs.get(context).profile==HayalProfile.MAIN
+    private fun roots(context:Context):List<Root>{
+        val files=context.filesDir;val cache=context.cacheDir
+        return listOf(
+            Root("books","HayBook kitap ve kapaklar",listOf(File(files,"haybook"))),
+            Root("recordings","HayPlayer kayıtları",listOf(File(files,"haytv_recordings"))),
+            Root("transfers","HayCast aktarım dosyaları",listOfNotNull(File(cache,"haycast-transfers"),context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let{File(it,"haycast-transfers")})),
+            Root("captures","HayCast ekran kayıtları",listOfNotNull(File(files,"HayCast"),context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)?.let{File(it,"HayCast")})),
+            Root("wallpapers","İndirilen duvar kâğıtları",listOf(File(files,"wallpaper_cache"))),
+            Root("images","Görsel küçük resim önbelleği",listOf(File(cache,"hayalos_image_cache"))),
+            Root("updates","Güncelleme dosyaları",listOf(File(cache,"hayalos-updates"))),
+            Root("components","İndirilen bileşenler",listOf(File(cache,"components")))
+        )
+    }
+    private suspend fun scan(root:Root):Category{
+        var files=0;var bytes=0L;var largest=0L;var walked=0;var partial=false
+        val used=mutableSetOf<String>()
+        for(directory in root.paths){
+            currentCoroutineContext().ensureActive()
+            if(!directory.exists())continue
+            if(Files.isSymbolicLink(directory.toPath())){partial=true;continue}
+            val canonical=runCatching{directory.canonicalFile}.getOrNull()
+            if(canonical==null){partial=true;continue}
+            if(!used.add(canonical.path))continue
+            val queue=ArrayDeque<Pair<File,Int>>();queue.add(canonical to 0)
+            while(queue.isNotEmpty()){
+                currentCoroutineContext().ensureActive()
+                if(walked>=MAX_ENTRIES){partial=true;break}
+                val (file,depth)=queue.removeFirst();walked++
+                if(Files.isSymbolicLink(file.toPath())){partial=true;continue}
+                val checked=runCatching{file.canonicalFile}.getOrNull()
+                if(checked==null||(checked!=canonical&&!checked.path.startsWith(canonical.path+File.separator))){partial=true;continue}
+                if(file.isFile){val length=file.length().coerceAtLeast(0);bytes=if(bytes>Long.MAX_VALUE-length)Long.MAX_VALUE else bytes+length;largest=maxOf(largest,length);files++}
+                else if(file.isDirectory){
+                    if(depth>=MAX_DEPTH){partial=true;continue}
+                    try{Files.newDirectoryStream(file.toPath()).use{entries->
+                        for(child in entries){if(walked+queue.size>=MAX_ENTRIES){partial=true;break};queue.add(child.toFile() to depth+1)}
+                    }}catch(_:Exception){partial=true}
+                }else partial=true
+            }
+        }
+        return Category(root.id,root.title,bytes,files,largest,partial)
+    }
+    suspend fun report(context:Context):Report=withContext(Dispatchers.IO){
+        require(allowed(context)){"Depolama raporu yalnız ana profilde açık."}
+        val disk=runCatching{StatFs(context.filesDir.absolutePath)}.getOrNull()
+        val rows=roots(context).map{scan(it)}
+        require(allowed(context)){"Profil değişti."}
+        Report(disk?.totalBytes,disk?.availableBytes,rows)
+    }
+    suspend fun clearImageCache(context:Context):Pair<Long,Long>?=withContext(Dispatchers.IO){
+        if(!allowed(context))return@withContext null
+        val root=roots(context).first{it.id=="images"}
+        val before=scan(root)
+        if(before.partial||!allowed(context))return@withContext null
+        HayalImageCache.clearAll(context)
+        val after=scan(root)
+        if(after.partial||!allowed(context))null else before.bytes to after.bytes
+    }
+    fun size(bytes:Long?):String=bytes?.let{if(it>=1024L*1024*1024)"%.2f GiB".format(it/1073741824.0)else "%.1f MiB".format(it/1048576.0)}?:"Bilinmiyor"
+}
+
+@Composable internal fun StorageOverviewPage(onBack:()->Unit){
+    val context=LocalContext.current
+    val scope=rememberCoroutineScope()
+    val allowed=StorageOverview.allowed(context)
+    var report by remember{mutableStateOf<StorageOverview.Report?>(null)}
+    var busy by remember{mutableStateOf(false)}
+    var confirm by remember{mutableStateOf(false)}
+    var message by remember{mutableStateOf("")}
+    var revision by remember{mutableIntStateOf(0)}
+    LaunchedEffect(allowed,revision){
+        if(!allowed){report=null;confirm=false;return@LaunchedEffect}
+        busy=true
+        try{report=StorageOverview.report(context)}
+        catch(c:kotlinx.coroutines.CancellationException){throw c}
+        catch(_:Exception){report=null;message="Depolama raporu okunamadı."}
+        finally{busy=false}
+    }
+    Column(Modifier.fillMaxSize().padding(14.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
+        PageHeader("Depolama yönetimi","HayalOS'a ait dosyalar • ölçülen alan",onBack)
+        if(!allowed)Text("Ayrıntılı depolama raporu yalnız ana profilde açık.",color=homeMuted(LocalTheme.current))
+        else{
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                GlassButton("Yenile",Icons.Rounded.Refresh,Modifier.weight(1f),enabled=!busy){revision++;message=""}
+                GlassButton("Görsel önbelleğini temizle",Icons.Rounded.Delete,Modifier.weight(1f),enabled=!busy&&report?.rows?.any{it.id=="images"&&!it.partial&&it.bytes>0}==true){confirm=true}
+            }
+            if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(message.isNotBlank())Text(message,color=homeInk(LocalTheme.current),fontSize=12.sp)
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                HayalMaintenancePanel()
+                HayalExternalStoragePanel()
+                report?.let{r->
+                    Text("Dahili disk: ${StorageOverview.size(r.internalFree)} boş / ${StorageOverview.size(r.internalTotal)} toplam",color=homeInk(LocalTheme.current),fontWeight=FontWeight.Bold,fontSize=15.sp)
+                    Text("Aşağıdaki kategoriler yalnız uygulamaya ait bilinen klasörlerdir. Tüm Android verileri veya harici diskin tamamı taranmaz; dosya içeriği okunmaz.",color=homeMuted(LocalTheme.current),fontSize=11.sp)
+                    r.rows.forEach{row->
+                        Column(Modifier.fillMaxWidth().background(hayalSurfaceBrush(LocalTheme.current)).padding(9.dp)){
+                            Text(row.title,color=homeInk(LocalTheme.current),fontWeight=FontWeight.SemiBold,fontSize=13.sp)
+                            Text("${StorageOverview.size(row.bytes)} • ${row.files} dosya • En büyük ${StorageOverview.size(row.largest)}"+if(row.partial)" • Kısmi ölçüm"else "",color=homeMuted(LocalTheme.current),fontSize=11.sp)
+                        }
+                    }
+                    Text("Kitaplar, TV kayıtları, güncelleme ve HayCast dosyaları otomatik silinmez. Görsel önbelleği temizlenirse yeniden oluşabilir.",color=homeMuted(LocalTheme.current),fontSize=11.sp)
+                }
+            }
+        }
+    }
+    if(confirm&&allowed){
+        HayalDialogFocusGuard("storage_image_clear")
+        AlertDialog(onDismissRequest={confirm=false},title={Text("Görsel önbelleği temizlensin mi?")},text={Text("Yalnız yeniden oluşturulabilen görsel önbelleği temizlenecek. Kitap, kayıt, duvar kâğıdı ve ayarlar korunur.")},confirmButton={
+            TextButton(onClick={
+                confirm=false
+                if(!busy&&StorageOverview.allowed(context)){busy=true;scope.launch{
+                    try{
+                        val measured=StorageOverview.clearImageCache(context)
+                        message=if(measured==null)"Temizleme doğrulanamadı; diğer dosyalara dokunulmadı." else "Ölçülen azalma: ${StorageOverview.size((measured.first-measured.second).coerceAtLeast(0))}."
+                        report=StorageOverview.report(context)
+                    }catch(c:kotlinx.coroutines.CancellationException){throw c}catch(_:Exception){message="İşlem tamamlanamadı."}finally{busy=false}
+                }}
+            }){Text("Onayla ve temizle")}
+        },dismissButton={TextButton(onClick={confirm=false}){Text("Vazgeç")}})
+    }
+}

@@ -1,0 +1,39 @@
+{
+  "baseline": "10ee53dde2efc2f6bf33307d71adbf1a0e117486",
+  "version": "ci.248",
+  "note": "453 source references, not 453 unique missing features. Each item requires evidence; overlap linked before implementation. No item is complete based on documentation alone.",
+  "phases": {
+    "A": "HayPlayer",
+    "B": "Home/themes/ambient",
+    "C": "HayCast/PWA/notifications/voice",
+    "D": "HayBook",
+    "E": "Apps/settings/platform",
+    "F": "Website/distribution"
+  },
+  "phase_files": {
+    "A": {
+      "file": "next-generation-A.json",
+      "count": 89
+    },
+    "B": {
+      "file": "next-generation-B.json",
+      "count": 112
+    },
+    "C": {
+      "file": "next-generation-C.json",
+      "count": 105
+    },
+    "D": {
+      "file": "next-generation-D.json",
+      "count": 63
+    },
+    "E": {
+      "file": "next-generation-E.json",
+      "count": 79
+    },
+    "F": {
+      "file": "next-generation-F.json",
+      "count": 5
+    }
+  }
+}

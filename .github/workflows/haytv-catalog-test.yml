@@ -1,0 +1,67 @@
+name: HayTv Large Catalog Test
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: haytv-catalog-test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  catalog:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Free disk space and prepare emulator environment
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android/sdk/ndk /usr/share/swift /opt/hostedtoolcache/CodeQL || true
+          mkdir -p "$HOME/.android" "$HOME/.config"
+          if [ ! -e "$HOME/.config/.android" ]; then
+            ln -s "$HOME/.android" "$HOME/.config/.android"
+          fi
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle || true
+          sudo chmod 666 /dev/kvm || true
+          test -r /dev/kvm && test -w /dev/kvm && ls -l /dev/kvm
+          adb kill-server || true
+          adb start-server
+      - name: Run large catalog instrumentation test
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL: 60
+          ADB_INSTALL_TIMEOUT: 10
+        with:
+          api-level: 30
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          cores: 2
+          ram-size: 3072M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -feature -Vulkan -camera-back none
+          emulator-boot-timeout: 900
+          disable-animations: true
+          script: |
+            adb wait-for-device
+            gradle --no-daemon --console=plain :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.hayalos.launcher.HayTvHomeIndexTest
+      - name: Store test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: haytv-catalog-test-report
+          path: |
+            app/build/reports/androidTests/connected/
+            app/build/outputs/androidTest-results/connected/

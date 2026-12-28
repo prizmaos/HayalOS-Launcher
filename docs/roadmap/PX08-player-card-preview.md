@@ -1,0 +1,2 @@
+# PX08 live layout preview — partial
+Existing appearance styles and approved reference geometry preserved. Information-card position and scale now edited in draft; user previews on actual player while video continues, confirms within 15s or restores current saved preferences automatically on timeout, Back, source/profile/modal conflict or lifecycle stop. Saved values checked for external changes, owner-only commit. Reference wide layouts may retain fixed positions, explicitly explained. Other component geometry and physical D-pad/TV confirmation still pending.

@@ -1,0 +1,4 @@
+# SX16/SX17 network lab and metered policy
+- Passive, user-started chart reads Android UID Rx/Tx counters and monotonic timestamp every two seconds only while visible and enabled. Reject missing/counter rollback/network change/long gap. Never equate actual app traffic or Android's estimated available link bandwidth with ISP speed. Android validation, captive portal and metered network state are distinct.
+- Two independent owner-only optional settings besides existing APK update network constraint: automatic startup catalog and silent card previews. Default no behavior change; opt-in denies unknown/metered, focused preview disposes on fresh policy check. User-initiated playback/recordings/manual refresh unaffected. No background traffic probe or automatic upload.
+- Three source guards plus 46 launcher checks pass. Five new JVM tests authored; grouped Android compile/runtime pending.

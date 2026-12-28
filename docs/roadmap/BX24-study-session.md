@@ -1,0 +1,2 @@
+# HayBook çalışma oturumu
+Okuyucunun kontrol panelinden 10/25/45 dakika odak ve 5/10/15 dakika mola seçilir. Gerçek monoton süre kullanılır, odak bittiğinde mola ve ardından tamamlandı durumuna geçilir. Kalan süre okuma ekranında tıklanabilir sayaç olarak görünür. İsteğe bağlı olarak sadece HayalOS'un ekran üstü bildirim kartı odak süresince gizlenir; bildirimler silinmez, Android DND veya sistem bildirimleri değişmez. Başka kitap, profil, kütüphane, sınav veya arka plan oturumu iptal eder. Cihaz üzerinde kumanda ve yaşam döngüsü testi henüz bekler.

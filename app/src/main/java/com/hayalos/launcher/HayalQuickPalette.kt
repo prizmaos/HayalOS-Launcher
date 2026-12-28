@@ -1,0 +1,180 @@
+package com.hayalos.launcher
+
+import android.content.Context
+import android.os.SystemClock
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+
+internal object QuickPalettePolicy {
+    enum class Kind { PAGE, BROWSE, APP }
+    data class Entry(val id:String,val label:String,val detail:String,val kind:Kind,val target:String,val ownerOnly:Boolean=false,val original:String=label)
+    fun rank(entries:List<Entry>,query:String,owner:Boolean):List<Entry> {
+        val allowed=entries.filter{owner||!it.ownerOnly}.distinctBy{it.id}
+        return AppSearchPolicy.rankVisible(allowed,query.take(100)){
+            AppSearchPolicy.matchScore(it.label,it.target,it.detail,query,it.original)
+        }.take(100)
+    }
+    fun safePage(target:String):Boolean=target in setOf("home","apps","haytv","haybook","haycast","notif","control","recent","settings","perf","permissions","update","wallpaper","icons","studio","safe_area","keytest","storage_overview","modules","guide","about")
+    fun safeBrowse(target:String):Boolean=target in setOf("live","movie","series","radio")
+    data class Query(val value:String,val expires:Long)
+    fun query(raw:String,now:Long,owner:Boolean):Query? {
+        val text=raw.trim().take(100)
+        return if(!owner||text.isBlank()||now<0||now>Long.MAX_VALUE-15000)null else Query(text,now+15000)
+    }
+    fun consume(q:Query?,now:Long,owner:Boolean):String? =
+        q?.value?.takeIf{owner&&now>=0&&now<q.expires}
+}
+
+/** One-time, in-memory search navigation; never stores the user's query or executes settings. */
+internal object QuickPaletteSettingsQuery {
+    var request by mutableStateOf<QuickPalettePolicy.Query?>(null);private set
+    fun post(context:Context,text:String):Boolean{
+        request=QuickPalettePolicy.query(text,SystemClock.elapsedRealtime(),AdvancedPrefs.get(context).profile==HayalProfile.MAIN)
+        return request!=null
+    }
+    fun consume(context:Context,expected:QuickPalettePolicy.Query?):String?{
+        val current=request
+        if(current==null||current!==expected)return null
+        request=null
+        return QuickPalettePolicy.consume(current,SystemClock.elapsedRealtime(),AdvancedPrefs.get(context).profile==HayalProfile.MAIN)
+    }
+}
+
+/** Same-page local Player navigation has a separate scoped, expiring one-use route. */
+internal object QuickPaletteBrowseRequest {
+    data class Request(val mode:String,val profile:HayalProfile,val deadline:Long)
+    var request by mutableStateOf<Request?>(null);private set
+    fun post(context:Context,mode:String):Boolean{
+        if(!QuickPalettePolicy.safeBrowse(mode)||!HayalSections.enabled(context,"player"))return false
+        request=Request(mode,AdvancedPrefs.get(context).profile,SystemClock.elapsedRealtime()+15_000)
+        return true
+    }
+    fun consume(context:Context,expected:Request?):String?{
+        val current=request?:return null
+        if(current!==expected)return null
+        request=null
+        return current.mode.takeIf{current.profile==AdvancedPrefs.get(context).profile&&
+            SystemClock.elapsedRealtime()<current.deadline&&HayalSections.enabled(context,"player")}
+    }
+}
+
+private fun paletteModules():List<QuickPalettePolicy.Entry>{
+    fun page(route:String,title:String,desc:String,owner:Boolean=false)=QuickPalettePolicy.Entry("page:$route",title,desc,QuickPalettePolicy.Kind.PAGE,route,owner)
+    fun browse(mode:String,title:String,desc:String)=QuickPalettePolicy.Entry("browse:$mode",title,desc,QuickPalettePolicy.Kind.BROWSE,mode)
+    return listOf(
+        page("home","Ana ekran","Raflar, ana menü, dock"),page("apps","Uygulamalar","Tüm izinli uygulamalar"),
+        browse("live","Canlı TV","HayPlayer, kanallar, EPG"),browse("movie","Filmler","HayPlayer film kataloğu"),
+        browse("series","Diziler","HayPlayer sezon ve bölümler"),browse("radio","Radyo","HayPlayer radyo dizini"),
+        page("haybook","HayBook","Kütüphane, kitaplar, sesli okuma, sınav"),
+        page("haycast","HayCast","Telefon kumandası, ekran ve dosya paylaşımı",true),
+        page("notif","Bildirim merkezi","Uygulama ve okundu filtreleri",true),
+        page("recent","Son uygulamalar","Açık uygulamalar",true),
+        page("control","Kontrol merkezi","Hızlı sistem araçları",true),
+        page("settings","HayalOS ayarları","Tüm ayar kategorileri",true),
+        page("perf","Sistem sağlığı","Ağ laboratuvarı, RAM, FPS, performans",true),page("permissions","İzinler","Android sistem erişimleri",true),
+        page("update","Güncelleme merkezi","Sürüm, APK, kontrol ve notlar",true),page("wallpaper","Duvar kâğıdı","Arka plan, galeri",true),
+        page("icons","Simge stüdyosu","İkon ve logo görünümü",true),page("studio","Kişiselleştirme stüdyosu","Görünüm, renk, kart",true),
+        page("safe_area","Ekran kenarı kalibrasyonu","TV güvenli alanı",true),page("keytest","Kumanda testi","Tuş, gamepad, gecikme",true),
+        page("storage_overview","Depolama merkezi","Uygulama dosyaları ve önbellek",true),page("modules","Modül merkezi","HayPlayer, HayBook ve HayCast",true),
+        page("guide","Kullanım rehberi","Yardım ve talimatlar",true),page("about","Hakkında","HayalOS bilgileri",true)
+    )
+}
+
+@Composable
+internal fun HayalQuickActionPalette(ui:UiCtx,onClose:()->Unit,onBack:()->Unit){
+    val context=LocalContext.current
+    val advanced=AdvancedPrefs.get(context)
+    val owner=advanced.profile==HayalProfile.MAIN
+    val theme=LocalTheme.current
+    var query by remember{mutableStateOf("")}
+    var message by remember{mutableStateOf("")}
+    val focus=remember{FocusRequester()}
+    val modules=paletteModules().filter{
+        HayalSections.pageEnabled(context,if(it.kind==QuickPalettePolicy.Kind.BROWSE)"haytv" else it.target)
+    }
+    val apps=ui.apps.filter{it.pkg !in ui.store.hidden && advanced.canLaunch(it.pkg)}
+        .map{QuickPalettePolicy.Entry("app:${it.pkg}",it.label,it.kind.label,QuickPalettePolicy.Kind.APP,it.pkg,original=it.originalLabel)}
+    val results=QuickPalettePolicy.rank(modules+apps,query,owner)
+    fun open(entry:QuickPalettePolicy.Entry){
+        val currentOwner=advanced.profile==HayalProfile.MAIN
+        if(entry.ownerOnly&&!currentOwner){message="Bu işlem ana kullanıcı içindir.";return}
+        when(entry.kind){
+            QuickPalettePolicy.Kind.APP -> {
+                val app=ui.apps.firstOrNull{it.pkg==entry.target&&it.pkg !in ui.store.hidden&&advanced.canLaunch(it.pkg)}
+                if(app==null){message="Uygulama artık görünür veya izinli değil.";return}
+                onClose();ui.open(app)
+            }
+            QuickPalettePolicy.Kind.PAGE -> {
+                if(!QuickPalettePolicy.safePage(entry.target)||!HayalSections.pageEnabled(context,entry.target)){message="Bölüm kapalı veya kullanılamıyor.";return}
+                onClose();ui.go(entry.target)
+            }
+            QuickPalettePolicy.Kind.BROWSE -> {
+                if(!QuickPalettePolicy.safeBrowse(entry.target)||!HayalSections.pageEnabled(context,"haytv")){message="HayPlayer kapalı.";return}
+                if(ui.currentPage in setOf("haytv","iptv","iptv_settings")){
+                    if(QuickPaletteBrowseRequest.post(context,entry.target))onClose() else message="HayPlayer bölümü kullanılamıyor."
+                }else{
+                    IptvHomeContentRepository.requestOpen(context,"__browse_mode__",entry.target)
+                    onClose();ui.go("haytv")
+                }
+            }
+        }
+    }
+    HayalDialogFocusGuard("hayal_quick_palette",firstFocusRequester=focus)
+    Dialog(onDismissRequest=onBack,properties=DialogProperties(usePlatformDefaultWidth=false)){
+        Column(Modifier.fillMaxWidth(.94f).widthIn(max=690.dp).fillMaxHeight(.9f).clip(RoundedCornerShape(22.dp))
+            .background(homePanel(theme)).border(1.dp,theme.hues.a.copy(alpha=.7f),RoundedCornerShape(22.dp)).padding(14.dp).focusGroup(),
+            verticalArrangement=Arrangement.spacedBy(7.dp)){
+            Text("Hızlı işlem paleti",color=homeInk(theme),fontSize=21.sp,fontWeight=FontWeight.Bold)
+            Text("Uygulama, içerik türü veya ayar ara • yalnız bu cihaz",color=homeMuted(theme),fontSize=11.sp)
+            HayalGatedTextField(query,{query=it.take(100);message=""},Modifier.fillMaxWidth().focusRequester(focus),
+                label={Text("Örneğin: radyo, ağ, kumanda, YouTube")},singleLine=true)
+            if(owner&&query.isNotBlank())GlassButton("Ayarlar içinde “${query.take(34)}” ara",Icons.Rounded.Search,Modifier.fillMaxWidth()){
+                if(QuickPaletteSettingsQuery.post(context,query)){onClose();ui.go("settings")}else message="Ayar aramasına geçilemedi."
+            }
+            if(message.isNotBlank())Text(message,color=theme.hues.a,fontSize=11.sp)
+            Text("${results.size} sonuç • en fazla 100",color=homeMuted(theme),fontSize=10.sp)
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                items(results,key={it.id}){result->
+                    val icon:ImageVector=when(result.kind){
+                        QuickPalettePolicy.Kind.APP->Icons.Rounded.Apps
+                        QuickPalettePolicy.Kind.BROWSE->Icons.Rounded.PlayArrow
+                        QuickPalettePolicy.Kind.PAGE->Icons.Rounded.Settings
+                    }
+                    FocusBox(Modifier.fillMaxWidth().heightIn(min=48.dp),RoundedCornerShape(12.dp),focusKey="quick_palette_result",contentId=result.id,onClick={open(result)}){focused->
+                        Row(Modifier.fillMaxWidth().padding(8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            androidx.compose.material3.Icon(icon,null,tint=if(focused)theme.hues.a else homeMuted(theme),modifier=Modifier.size(23.dp))
+                            Column(Modifier.weight(1f)){
+                                Text(result.label,color=homeInk(theme),fontWeight=FontWeight.SemiBold,fontSize=13.sp,maxLines=1)
+                                Text(result.detail,color=homeMuted(theme),fontSize=10.sp,maxLines=1)
+                            }
+                        }
+                    }
+                }
+            }
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                GlassButton("Hızlı ayarlara dön",Icons.Rounded.ArrowBack,Modifier.weight(1f),onClick=onBack)
+                GlassButton("Kapat",Icons.Rounded.Close,Modifier.weight(1f),onClick=onClose)
+            }
+        }
+    }
+}

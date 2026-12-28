@@ -1,0 +1,2 @@
+# HayPlayer kontrol güvenli alanı
+TV güvenli alanı kalibrasyonundaki kayıtlı yatay/dikey ölçüden en büyük kenar boşluğunu kullanarak, istenirse temel Player gezinme/liste/oynatma kontrol katmanı orantılı biçimde küçültülür. Metin ve ikon şekli korunur, video katmanı değiştirilmez. Kayıt ve yükleniyor bilgisi kenardan içeride tutulur. Varsayılan kapalı; TV çözünürlük sınıfına göre ayrı ayar ve Player Görünüm bölümünden kontrol. Telefonlarda uygulanmaz. Özel paneller, altyazı ve tüm fiziksel TV/overscan/kumanda davranışı doğrulanmadan kapsam tamamlandı sayılmaz.

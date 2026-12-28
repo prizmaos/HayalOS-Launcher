@@ -1,0 +1,53 @@
+[
+  {
+    "id": "W01",
+    "origin": "roadmap",
+    "section": "Web sitesi, dağıtım ve topluluk",
+    "subsection": "",
+    "title": "Etkileşimli tema galerisi",
+    "description": "Gerçek uygulama ekranlarını cihaz boyutlarında karşılaştır; tasarım ile uygulama görselini ayır.",
+    "status": "audit_required",
+    "phase": "F"
+  },
+  {
+    "id": "W02",
+    "origin": "roadmap",
+    "section": "Web sitesi, dağıtım ve topluluk",
+    "subsection": "",
+    "title": "Canlı sürüm merkezi",
+    "description": "Cihaza uygun resmi APK, imza ve SHA-256, Türkçe sürüm geçmişi.",
+    "status": "audit_required",
+    "phase": "F"
+  },
+  {
+    "id": "W03",
+    "origin": "roadmap",
+    "section": "Web sitesi, dağıtım ve topluluk",
+    "subsection": "",
+    "title": "Kullanım akademisi",
+    "description": "Her bölüm için kısa görsel destekli rehber, kurulum ve izin açıklamaları.",
+    "status": "partial_local_pending_android",
+    "phase": "F",
+    "evidence": "docs/KULLANIM-KILAVUZU.md:1 — Kullanım kılavuzu mevcut; yeni ekranların gerçek görselleri, güncel izin ve sürüm anlatımı açık."
+  },
+  {
+    "id": "W04",
+    "origin": "roadmap",
+    "section": "Web sitesi, dağıtım ve topluluk",
+    "subsection": "",
+    "title": "Geri bildirim merkezi",
+    "description": "Anonim veya onaylı hata/öneri gönderimi, durum ve ilgili sürüm bağlantısı.",
+    "status": "audit_required",
+    "phase": "F"
+  },
+  {
+    "id": "W05",
+    "origin": "roadmap",
+    "section": "Web sitesi, dağıtım ve topluluk",
+    "subsection": "",
+    "title": "Topluluk tema paylaşımı",
+    "description": "İzinli bileşen paketleri, önizleme ve sürüm uyumluluğu; kaynak/lisans denetimi.",
+    "status": "audit_required",
+    "phase": "F"
+  }
+]

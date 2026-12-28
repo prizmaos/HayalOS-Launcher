@@ -1,0 +1,2 @@
+# HayCast PDF sayfa göstergesi
+Ana kullanıcı HayBook'ta yüklenmiş gerçek PDF'yi okurken mevcut sayfa numarası ve toplam sayfa eşleşmiş, kumanda yetkili telefona aktarılır. PDF adı, adresi, metni veya notları aktarılmaz. Kütüphaneye geçiş, sınav, arka plan, profil değişimi veya ekran kapatılınca veri temizlenir. Telefonun mevcut ileri/geri kitap kontrolleri dışında yeni yetki verilmez. PWA üç kaynakta aynı ve v89. Yakınlaştırma, lazer işaretçisi ve gerçek TV/telefon doğrulaması henüz yok.

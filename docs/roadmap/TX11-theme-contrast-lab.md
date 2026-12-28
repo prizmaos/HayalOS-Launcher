@@ -1,0 +1,2 @@
+# Renk kontrast örneği
+Mevcut tüm bileşen görünüm düzenleyicisinin Renkler sekmesinde seçili arka plan, ön plan ve tema temel rengi üzerinden alfa bileşimli sRGB kontrast oranı gösterilir. Düşük oran belirtilir. Beyaz/siyah önerisinin tahmini oranı gösterilir ve yalnız kullanıcı seçerse mevcut geri alma zinciriyle ilgili bileşene uygulanır. Diğer temalar veya renkler değişmez. Fotoğraf, degrade, gerçek ekran/cihaz ve tüm temanın renk şeması kapsam dışı; bu bir görsel erişilebilirlik sertifikası değildir.

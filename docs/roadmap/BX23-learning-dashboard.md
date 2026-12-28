@@ -1,0 +1,2 @@
+# BX23 learning dashboard
+Actual library metrics from installed local records and per-book opens/recent-open/marks/notes, bounded scan. Counts indicate opens, not reading time or books completed. Existing exam completion records future results only, stable UUID dedup, score/answers validated, 90 days and max 100, previous textual history untouched. Main owner only; exam starting in another profile cannot enter the new metric store. Separate local stats file, no cloud or question-text export. Both library menu and exam hub entry, current palette, native tests pending.

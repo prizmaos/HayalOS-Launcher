@@ -1,0 +1,9 @@
+# B05 / BX10 / BX21 — HayBook kelime defteri ve akıllı tekrar
+
+Native library menu and reader controls open a themed vocabulary/flashcard dialog. On a loaded text page, the reader offers up to 120 distinct Unicode words in groups of eight; a D-pad-selectable word fills the form, never saves automatically. Manual terms/questions and user-authored meanings/answers are accepted. Blank definitions stay in the notebook but are not review cards. Search is Turkish/accent insensitive. Editing a changed term/meaning resets its schedule with disclosure; exact duplicates, limits and corrupt data never silently overwrite existing cards. Explicit delete confirmation. No generated/fabricated dictionary meaning.
+
+The due queue reveals one answer only after user action; the user then grades Again (10 min), Hard (1 day), or Known (1/3/7/14/30/60 day stages). Current card identity and due time are checked before every grading, and the next due time, stage and review count really persist. This is a small deterministic spaced-repetition policy, not FSRS or a background reminder service.
+
+Ana profile only with fresh module/profile checks on read/write. Maximum 256 cards, 80-character term, 240-character meaning; local dedicated preferences. No page paragraphs, raw book identity, network, backup export or HayCast data in this notebook. Individual source word selection and manual user text only, no dictionary provider. Android auto-backup excludes shared preferences. The transient page candidates are cleared when leaving the dialog, changing page/book or losing access.
+
+Three new source contracts red→green. Five pure JVM tests authored (Unicode candidates, validation, capacity, rating, due queue) but not executed without native toolchain. Native widget/D-pad and Android APK/device tests remain.

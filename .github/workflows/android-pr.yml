@@ -1,0 +1,117 @@
+name: HayalOS PR Validation
+
+on:
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "app/**"
+      - "updater/**"
+      - "component-api/**"
+      - "ocrcomponent/**"
+      - "speechcomponent/**"
+      - "pdfcomponent/**"
+      - "translationcomponent/**"
+      - "scripts/**"
+      - "haycast-pwa/**"
+      - "cloudflare/haycast-relay/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle/**"
+      - "gradle.properties"
+      - "gradlew"
+      - ".github/workflows/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hayalos-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: HayalOS PR Derleme Kontrolü
+    runs-on: ubuntu-24.04 # Playwright 1.51 supports this image; ubuntu-latest currently resolves to 26.04.
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Hazır TV ve radyo katalog denetimi
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_audit_ready_catalog.py'
+          python3 -m pip install Pillow
+          python3 -m unittest discover -s scripts -p 'test_release_ui.py'
+          python3 -m unittest discover -s scripts -p 'test_gallery_quality.py'
+          python3 scripts/test_experience_readiness.py
+          python3 scripts/test_haybook_audit_contract.py
+          python3 scripts/test_haybook_text_search_contract.py
+          python3 scripts/test_integrated_experience.py
+          python3 scripts/test_catalog_delta_contract.py
+          python3 scripts/test_ambient_gallery.py
+          python3 scripts/test_continue_shelf_visibility.py
+          python3 -m unittest discover -s scripts -p 'test_gallery_contract.py'
+          python3 scripts/test_next_generation_health.py
+          python3 scripts/test_player_first_frame_contract.py
+          python3 -m py_compile scripts/capture-app-screenshots.py scripts/install_gallery.py
+          python3 scripts/audit_ready_catalog.py --report "${{ runner.temp }}/ready-catalog-audit.json"
+      - name: Katalog denetim raporunu sakla
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ready-catalog-audit
+          path: ${{ runner.temp }}/ready-catalog-audit.json
+          if-no-files-found: warn
+
+      - name: Prepare debug keystore if missing
+        run: bash scripts/ensure_debug_keystore.sh debug.keystore debug.keystore.base64
+
+      - name: Debug derlemesini doğrula
+        run: gradle --no-daemon --console=plain --stacktrace assembleDebug
+
+      - name: Birim testlerini çalıştır
+        run: gradle --no-daemon --console=plain testDebugUnitTest
+
+      - name: HayCast PWA kontrol ve kaynak eşitliği
+        run: |
+          python3 scripts/check_haycast_remote.py
+          node --check /tmp/haycast-inline.js
+          node --check haycast-pwa/sw.js
+          node scripts/test_haycast_relay.mjs
+          node --test scripts/test_haycast_sync_contract.mjs
+
+      - name: Premium PWA tarayıcı testi ve ekran görüntüleri
+        env:
+          HAYCAST_GALLERY: "1"
+        run: |
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
+          mkdir -p docs/promotion/assets/pwa
+          python3 scripts/capture-approved-html.py
+          python3 scripts/test_haycast_browser.py
+
+      - name: PWA ekran görüntülerini sakla
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HayCast-PWA-gallery
+          path: docs/promotion/assets/pwa/kumanda-*.png
+          if-no-files-found: warn
+
+      - name: Onaylı HTML ekranları ve ölçüleri
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HayalOS-approved-html-reference
+          path: build/approved-html-reference/
+          if-no-files-found: warn
