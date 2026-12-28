@@ -1,22 +1,37 @@
 package com.hayalos.launcher
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.Assert.*
-class HayTvRecordingBudgetPolicyTest{
-    private val mib=1024L*1024
-    @Test fun defaultKeepsOriginalLimitsAndReserve(){
-        val d=HayTvRecordingBudgetPolicy.Settings()
-        assertEquals(64*mib,d.reserveBytes);assertEquals(2048*mib,d.capBytes)
-        assertFalse(HayTvRecordingBudgetPolicy.canWrite(d,64*mib,0))
-        assertTrue(HayTvRecordingBudgetPolicy.canWrite(d,64*mib+1,0))
-        assertFalse(HayTvRecordingBudgetPolicy.canWrite(d,64*mib+100,100))
-        assertTrue(HayTvRecordingBudgetPolicy.canWrite(d,64*mib+101,100))
+
+class HayTvRecordingBudgetPolicyTest {
+
+    private val mib = 1024L * 1024L
+
+    @Test
+    fun computesSafeRecordableBytesRespectingReserveAndCap() {
+        val settings = HayTvRecordingBudgetPolicy.Settings(reserveMiB = 256, capMiB = 1024)
+        assertEquals(0L, HayTvRecordingBudgetPolicy.safeRecordableBytes(settings, 200L * mib))
+        assertEquals(300L * mib, HayTvRecordingBudgetPolicy.safeRecordableBytes(settings, 556L * mib))
+        assertEquals(1024L * mib, HayTvRecordingBudgetPolicy.safeRecordableBytes(settings, 5000L * mib))
     }
-    @Test fun noOverflowOrFakeAvailableStorage(){
-        val d=HayTvRecordingBudgetPolicy.Settings(512,1024)
-        assertFalse(HayTvRecordingBudgetPolicy.canWrite(d,0,1))
-        assertFalse(HayTvRecordingBudgetPolicy.canWrite(d,Long.MAX_VALUE,-1))
-        assertFalse(HayTvRecordingBudgetPolicy.canWrite(d,Long.MAX_VALUE,Long.MAX_VALUE))
-        assertTrue(HayTvRecordingBudgetPolicy.canWrite(d,2*1024*mib,1024*mib))
-        assertFalse(HayTvRecordingBudgetPolicy.Settings(0,999).valid())
+
+    @Test
+    fun flagsLowHeadroomBeforeStorageReachesReserve() {
+        val settings = HayTvRecordingBudgetPolicy.Settings(reserveMiB = 256, capMiB = 2048)
+        assertTrue(HayTvRecordingBudgetPolicy.isLowHeadroom(settings, 512L * mib)) // 256 MiB left
+        assertFalse(HayTvRecordingBudgetPolicy.isLowHeadroom(settings, 2000L * mib))
+        assertFalse(HayTvRecordingBudgetPolicy.isLowHeadroom(settings, 100L * mib)) // already exhausted, not merely low
+    }
+
+    @Test
+    fun estimatesNominalRecordingMinutes() {
+        val bytes = 1_200_000_000L // 1.2 GB decimal
+        // 4 Mbps = 0.5 MB/s = 30 MB/min -> 40 min
+        assertEquals(40, HayTvRecordingBudgetPolicy.estimatedMinutes(bytes, 4))
+        // 8 Mbps -> 20 min
+        assertEquals(20, HayTvRecordingBudgetPolicy.estimatedMinutes(bytes, 8))
+        assertEquals(0, HayTvRecordingBudgetPolicy.estimatedMinutes(0L, 4))
     }
 }

@@ -123,12 +123,25 @@ internal object StorageOverview {
                 HayalMaintenancePanel()
                 HayalExternalStoragePanel()
                 report?.let{r->
-                    Text("Dahili disk: ${StorageOverview.size(r.internalFree)} boş / ${StorageOverview.size(r.internalTotal)} toplam",color=homeInk(LocalTheme.current),fontWeight=FontWeight.Bold,fontSize=15.sp)
+                    val summary=remember(r){StorageOverviewPolicy.summarize(r)}
+                    Text("Dahili disk: ${StorageOverview.size(r.internalFree)} boş / ${StorageOverview.size(r.internalTotal)} toplam"+(summary.freeDiskRatioPercent?.let{" (%$it boş)"}?:""),color=homeInk(LocalTheme.current),fontWeight=FontWeight.Bold,fontSize=15.sp)
+                    Column(Modifier.fillMaxWidth().background(hayalSurfaceBrush(LocalTheme.current)).padding(9.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                        Text("Ölçülen HayalOS alanı: ${StorageOverview.size(summary.totalMeasuredBytes)}"+if(summary.anyPartial)" (kısmi)"else "",color=homeInk(LocalTheme.current),fontWeight=FontWeight.SemiBold,fontSize=13.sp)
+                        summary.largestCategoryTitle?.let{title->
+                            Text("En büyük kategori: $title (${StorageOverview.size(summary.largestCategoryBytes)})",color=homeMuted(LocalTheme.current),fontSize=11.sp)
+                        }
+                        Text(
+                            if(summary.reclaimableExact)"Tahmini güvenli kazanım (görsel önbelleği): ${StorageOverview.size(summary.reclaimableCacheBytes)}"
+                            else "Görsel önbelleği kısmi ölçüldüğü için kazanım tahmini gösterilmiyor.",
+                            color=homeMuted(LocalTheme.current),fontSize=11.sp
+                        )
+                    }
                     Text("Aşağıdaki kategoriler yalnız uygulamaya ait bilinen klasörlerdir. Tüm Android verileri veya harici diskin tamamı taranmaz; dosya içeriği okunmaz.",color=homeMuted(LocalTheme.current),fontSize=11.sp)
                     r.rows.forEach{row->
+                        val share=StorageOverviewPolicy.sharePercent(row.bytes,summary.totalMeasuredBytes)
                         Column(Modifier.fillMaxWidth().background(hayalSurfaceBrush(LocalTheme.current)).padding(9.dp)){
                             Text(row.title,color=homeInk(LocalTheme.current),fontWeight=FontWeight.SemiBold,fontSize=13.sp)
-                            Text("${StorageOverview.size(row.bytes)} • ${row.files} dosya • En büyük ${StorageOverview.size(row.largest)}"+if(row.partial)" • Kısmi ölçüm"else "",color=homeMuted(LocalTheme.current),fontSize=11.sp)
+                            Text("${StorageOverview.size(row.bytes)} (%$share) • ${row.files} dosya • En büyük ${StorageOverview.size(row.largest)}"+if(row.partial)" • Kısmi ölçüm"else "",color=homeMuted(LocalTheme.current),fontSize=11.sp)
                         }
                     }
                     Text("Kitaplar, TV kayıtları, güncelleme ve HayCast dosyaları otomatik silinmez. Görsel önbelleği temizlenirse yeniden oluşabilir.",color=homeMuted(LocalTheme.current),fontSize=11.sp)

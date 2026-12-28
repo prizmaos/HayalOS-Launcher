@@ -1726,6 +1726,8 @@ fun NotifPage(ui: UiCtx, onBack: () -> Unit) {
     var notificationCategoryFilter by remember { mutableStateOf<NotificationCategoryPolicy.Group?>(null) }
     var notificationTimeFilter by remember { mutableStateOf(NotificationCenterPolicy.TimeFilter.ALL) }
     var notificationGroupByApp by remember { mutableStateOf(false) }
+    var notificationCollapseBursts by remember { mutableStateOf(false) }
+    var expandedBurstIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var notificationNow by remember { mutableStateOf(System.currentTimeMillis()) }
     var stateVersion by remember { mutableStateOf(0) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -1760,13 +1762,30 @@ fun NotifPage(ui: UiCtx, onBack: () -> Unit) {
         val categorized=NotificationCategoryPolicy.filter(filtered,notificationCategoryFilter){it.category}
         if(notificationGroupByApp)NotificationCenterPolicy.groupBySource(categorized){it.packageName} else categorized
     }
+    val burstGroups = remember(visibleList, notificationCollapseBursts) {
+        if (!notificationCollapseBursts) emptyList()
+        else NotificationCenterPolicy.groupConsecutive(visibleList, { it.packageName }, { it.category.name }, { it.key })
+    }
+    val burstMetaByHeadKey = remember(burstGroups) {
+        burstGroups.associateBy { it.head.key }
+    }
+    val hiddenByBurstKeys = remember(burstGroups, expandedBurstIds) {
+        burstGroups.asSequence()
+            .filter { it.count > 1 && it.id !in expandedBurstIds }
+            .flatMap { it.items.drop(1).asSequence() }
+            .map { it.key }
+            .toSet()
+    }
+    val displayList = remember(visibleList, hiddenByBurstKeys) {
+        if (hiddenByBurstKeys.isEmpty()) visibleList else visibleList.filterNot { it.key in hiddenByBurstKeys }
+    }
     val packageUnread = remember(categoryRows, stateVersion) { categoryRows.count { !HayalNotificationListener.isRead(it.key) } }
     val unreadCount = remember(list, stateVersion) { list.count { !HayalNotificationListener.isRead(it.key) } }
-    val notificationFilterScope = "notif_list_${selectedPkg ?: "all"}_${readFilter.name}_${notificationTimeFilter.name}_${notificationGroupByApp}_${notificationCategoryFilter?.name?: "all"}"
+    val notificationFilterScope = "notif_list_${selectedPkg ?: "all"}_${readFilter.name}_${notificationTimeFilter.name}_${notificationGroupByApp}_${notificationCollapseBursts}_${notificationCategoryFilter?.name?: "all"}"
     val fmt = remember { SimpleDateFormat("dd.MM HH:mm", Locale("tr","TR")) }
     val notifActionsState = rememberHayalLazyListState("notif_actions")
     val notifPkgsState = rememberHayalLazyListState("notif_pkgs", packages.size, packages)
-    val notifListState = rememberHayalLazyListState(notificationFilterScope, visibleList.size, visibleList.map { it.key })
+    val notifListState = rememberHayalLazyListState(notificationFilterScope, displayList.size, displayList.map { it.key })
     CompositionLocalProvider(LocalFocusSection provides "notif") {
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
         PageHeader("Bildirim merkezi", "${list.size} bildirim • $unreadCount okunmadı • ${if (listenerConnected) "canlı bağlantı" else "bildirim erişimi bekleniyor"}", onBack)
@@ -1858,6 +1877,12 @@ fun NotifPage(ui: UiCtx, onBack: () -> Unit) {
             item {
                 GlassButton(if(notificationGroupByApp)"Uygulamaya göre" else "Zaman sırası",Icons.Rounded.Apps,selected=notificationGroupByApp,focusKey="notif_group_by_app",contentId="notif_group_by_app") { notificationGroupByApp=!notificationGroupByApp }
             }
+            item {
+                GlassButton(if(notificationCollapseBursts)"Gruplama açık" else "Benzerleri grupla",Icons.Rounded.Notifications,selected=notificationCollapseBursts,focusKey="notif_collapse_bursts",contentId="notif_collapse_bursts") {
+                    notificationCollapseBursts=!notificationCollapseBursts
+                    if(!notificationCollapseBursts)expandedBurstIds=emptySet()
+                }
+            }
             item { Text("${visibleList.size} görünen bildirim",color=homeMuted(theme),fontSize=11.sp,modifier=Modifier.padding(8.dp)) }
         }
         selectedPkg?.let { pkg ->
@@ -1905,13 +1930,27 @@ fun NotifPage(ui: UiCtx, onBack: () -> Unit) {
             color = homeMuted(theme), fontSize = 12.sp
         )
         LazyColumn(state = notifListState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(visibleList.size, key = { visibleList[it].key }) { nIdx ->
-                val n = visibleList[nIdx]
+            items(displayList.size, key = { displayList[it].key }) { nIdx ->
+                val n = displayList[nIdx]
                 val app = ui.apps.firstOrNull { it.pkg == n.packageName }
                 val isRead = remember(n.key, stateVersion) { HayalNotificationListener.isRead(n.key) }
                 val isMuted = remember(n.packageName, stateVersion) { HayalNotificationListener.isMuted(n.packageName) }
-                if(notificationGroupByApp && (nIdx==0 || visibleList[nIdx-1].packageName!=n.packageName)) {
+                val burst = if (notificationCollapseBursts) burstMetaByHeadKey[n.key]?.takeIf { it.count > 1 } else null
+                if(notificationGroupByApp && (nIdx==0 || displayList[nIdx-1].packageName!=n.packageName)) {
                     Text("${app?.label ?: n.packageName} • ${visibleList.count{it.packageName==n.packageName}}",color=h.a,fontWeight=FontWeight.Bold,fontSize=12.sp,modifier=Modifier.padding(vertical=4.dp))
+                }
+                if (burst != null) {
+                    val isExpanded = burst.id in expandedBurstIds
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${app?.label ?: n.packageName} • ${n.category.label} • ${burst.count} ardışık", color = h.a, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        GlassButton(if (isExpanded) "Grubu kapat" else "Grubu aç (+${burst.count - 1})", Icons.Rounded.Notifications, focusKey = "notif_burst_toggle", contentId = burst.id) {
+                            expandedBurstIds = if (isExpanded) expandedBurstIds - burst.id else expandedBurstIds + burst.id
+                        }
+                        GlassButton("Grubu okundu", Icons.Rounded.DoneAll, focusKey = "notif_burst_read", contentId = burst.id) {
+                            HayalNotificationListener.markReadKeys(burst.items.map { it.key })
+                            stateVersion++
+                        }
+                    }
                 }
                 Panel(Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

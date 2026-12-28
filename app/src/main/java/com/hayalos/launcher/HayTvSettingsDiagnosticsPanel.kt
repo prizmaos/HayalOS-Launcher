@@ -62,4 +62,65 @@ internal fun HayTvSettingsDiagnosticsPanel(context: Context) {
         }
     }
     if(message.isNotBlank())Text(message,fontSize=11.sp)
+    Spacer(Modifier.height(10.dp))
+    Text("Bağlantı zaman aşımı kuralları", fontWeight=FontWeight.Bold)
+    Text("Kaynak türü başına bağlanma/okuma beklemesi, yeniden deneme aralığı ve vazgeçme eşiği.",fontSize=11.sp)
+    var connRevision by remember { mutableIntStateOf(0) }
+    HayTvConnectionPolicy.SourceProfile.entries.forEach { profile ->
+        val saved = remember(profile, connRevision) { HayTvConnectionPolicyStore.read(context, profile) }
+        val active = remember(profile, saved) {
+            HayTvConnectionPolicy.resolve(
+                packaged = profile == HayTvConnectionPolicy.SourceProfile.PACKAGED,
+                isRadio = profile == HayTvConnectionPolicy.SourceProfile.RADIO,
+                sourceType = when (profile) {
+                    HayTvConnectionPolicy.SourceProfile.HLS_DASH -> "hls"
+                    HayTvConnectionPolicy.SourceProfile.PORTAL -> "xtream"
+                    HayTvConnectionPolicy.SourceProfile.RADIO -> "radio-browser"
+                    else -> "m3u"
+                },
+                streamUrl = if (profile == HayTvConnectionPolicy.SourceProfile.LOCAL) "content://local/item" else "https://example.invalid/stream",
+                override = saved
+            )
+        }
+        val currentOverride = saved ?: HayTvConnectionPolicy.Override(
+            profile.defaultConnectSec, profile.defaultReadSec, profile.defaultRetryDelayMs, profile.defaultMaxRetries
+        )
+        Column(Modifier.fillMaxWidth().padding(vertical=4.dp), verticalArrangement=Arrangement.spacedBy(2.dp)){
+            Text(HayTvConnectionPolicy.summary(active), fontSize=11.sp, fontWeight=FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                HayTvTextButton(onClick={
+                    val list = HayTvConnectionPolicy.timeoutChoicesSec
+                    val next = list[(list.indexOfFirst { it >= currentOverride.connectSec }.takeIf { it >= 0 } ?: 0).let { (it + 1) % list.size }]
+                    HayTvConnectionPolicyStore.save(context, profile, currentOverride.copy(connectSec = next, readSec = maxOf(currentOverride.readSec, next)))
+                    connRevision++
+                }, modifier=Modifier.weight(1f).testTag("px38_connect_${profile.key}")){
+                    Text("Bağlan: ${active.connectTimeoutMs/1000} sn", fontSize=10.sp)
+                }
+                HayTvTextButton(onClick={
+                    val list = HayTvConnectionPolicy.maxRetryChoices
+                    val next = list[(list.indexOf(currentOverride.maxRetries).takeIf { it >= 0 } ?: 0).let { (it + 1) % list.size }]
+                    HayTvConnectionPolicyStore.save(context, profile, currentOverride.copy(maxRetries = next))
+                    connRevision++
+                }, modifier=Modifier.weight(1f).testTag("px38_retries_${profile.key}")){
+                    Text("Deneme: ${active.maxRetries}", fontSize=10.sp)
+                }
+                HayTvTextButton(onClick={
+                    val list = HayTvConnectionPolicy.retryDelayChoicesMs
+                    val next = list[(list.indexOfFirst { it >= currentOverride.retryDelayMs }.takeIf { it >= 0 } ?: 0).let { (it + 1) % list.size }]
+                    HayTvConnectionPolicyStore.save(context, profile, currentOverride.copy(retryDelayMs = next))
+                    connRevision++
+                }, modifier=Modifier.weight(1f).testTag("px38_delay_${profile.key}")){
+                    Text("Aralık: ${active.retryDelayMs} ms", fontSize=10.sp)
+                }
+                if (saved != null) {
+                    HayTvTextButton(onClick={
+                        HayTvConnectionPolicyStore.reset(context, profile)
+                        connRevision++
+                    }, modifier=Modifier.testTag("px38_reset_${profile.key}")){
+                        Text("Sıfırla", fontSize=10.sp)
+                    }
+                }
+            }
+        }
+    }
 }

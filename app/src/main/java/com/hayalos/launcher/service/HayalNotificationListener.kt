@@ -5,6 +5,7 @@ import com.hayalos.launcher.HayalProfile
 import com.hayalos.launcher.NotificationCenterPolicy
 import com.hayalos.launcher.NotificationCategoryPolicy
 import com.hayalos.launcher.NotificationCategoryStore
+import com.hayalos.launcher.NotificationReadSyncPolicy
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
@@ -139,9 +140,12 @@ class HayalNotificationListener : NotificationListenerService() {
         private const val KEY_READ_KEYS = "read_keys"
         private const val KEY_MUTED_PACKAGES = "muted_packages"
         private const val KEY_CACHE_HOURS = "notification_cache_hours"
+        private const val KEY_READ_SYNC_LOG = "read_state_sync_log_v1"
         private const val MAX_ITEMS = 60
 
         private val stateStore = com.hayalos.launcher.NotificationStateStore()
+        private val readSyncLock = Any()
+        private val readSyncEntries = linkedMapOf<String, NotificationReadSyncPolicy.Entry>()
         @Volatile private var stateLoaded = false
         val items = CopyOnWriteArrayList<Notice>()
         data class NoticeEvent(val id: Long, val notice: Notice)
@@ -149,18 +153,71 @@ class HayalNotificationListener : NotificationListenerService() {
         private val eventHistory = CopyOnWriteArrayList<NoticeEvent>()
         fun latestEventId(): Long = eventSequence.get()
         fun eventsAfter(id: Long): List<NoticeEvent> = eventHistory.filter { it.id > id }.sortedBy { it.id }
+        private fun recordReadSync(key: String, read: Boolean, timestamp: Long = System.currentTimeMillis()) {
+            val hash = NotificationReadSyncPolicy.hashKey(key)
+            if (hash.isEmpty() || timestamp <= 0L) return
+            synchronized(readSyncLock) {
+                readSyncEntries[hash] = NotificationReadSyncPolicy.Entry(hash, read, timestamp)
+                val trimmed = NotificationReadSyncPolicy.merge(readSyncEntries.values, emptyList())
+                readSyncEntries.clear()
+                trimmed.forEach { readSyncEntries[it.keyHash] = it }
+            }
+        }
         fun isRead(key: String): Boolean = stateStore.isRead(key)
         fun markRead(key: String) {
-            if (stateStore.markRead(key)) persistState()
+            if (stateStore.markRead(key)) {
+                recordReadSync(key, true)
+                persistState()
+            }
         }
         fun markUnread(key: String) {
-            if (items.any { it.key == key } && stateStore.markUnread(key)) persistState()
+            if (items.any { it.key == key } && stateStore.markUnread(key)) {
+                recordReadSync(key, false)
+                persistState()
+            }
         }
         fun markReadKeys(keys: Collection<String>) {
             val currentKeys = items.map { it.key }.toSet()
-            if (stateStore.markAllRead(keys.filter { it in currentKeys })) persistState()
+            val matched = keys.filter { it in currentKeys }
+            if (stateStore.markAllRead(matched)) {
+                val now = System.currentTimeMillis()
+                matched.forEach { recordReadSync(it, true, now) }
+                persistState()
+            }
         }
         fun markAllRead() = markReadKeys(items.map { it.key })
+
+        /** Privacy-safe NB07 snapshot containing only SHA-256 key hashes, read flags, and timestamps. */
+        fun exportReadStateSyncSnapshot(context: Context): String? {
+            if (AdvancedPrefs.get(context).profile != HayalProfile.MAIN) return null
+            ensureStateLoaded(context.applicationContext)
+            val snapshot = synchronized(readSyncLock) { readSyncEntries.values.toList() }
+            return NotificationReadSyncPolicy.encode(snapshot)
+        }
+
+        /** Deterministically merges remote hashed read-states without mutating Android OS notifications. */
+        fun mergeRemoteReadState(context: Context, payload: String): Int {
+            if (AdvancedPrefs.get(context).profile != HayalProfile.MAIN) return 0
+            ensureStateLoaded(context.applicationContext)
+            val remote = NotificationReadSyncPolicy.decode(payload) ?: return 0
+            if (remote.isEmpty()) return 0
+            val merged = synchronized(readSyncLock) {
+                val result = NotificationReadSyncPolicy.merge(readSyncEntries.values, remote)
+                readSyncEntries.clear()
+                result.forEach { readSyncEntries[it.keyHash] = it }
+                result
+            }
+            val activeKeys = items.map { it.key }
+            val nextRead = NotificationReadSyncPolicy.applyToReadKeys(activeKeys, stateStore.readSnapshot(), merged)
+            var changed = 0
+            activeKeys.forEach { key ->
+                val targetRead = key in nextRead
+                if (targetRead && stateStore.markRead(key)) changed++
+                else if (!targetRead && stateStore.markUnread(key)) changed++
+            }
+            persistState(context.applicationContext)
+            return changed
+        }
         /** Recheck current notice identity each time it may be shown or opened.
          * The explicit local test can work even when notification-listener access is off.
          */
@@ -274,6 +331,11 @@ class HayalNotificationListener : NotificationListenerService() {
                 val prefs = safeContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 val savedRead = prefs.getStringSet(KEY_READ_KEYS, emptySet()).orEmpty().toSet()
                 val savedMuted = prefs.getStringSet(KEY_MUTED_PACKAGES, emptySet()).orEmpty().toSet()
+                val savedSync = NotificationReadSyncPolicy.decode(prefs.getString(KEY_READ_SYNC_LOG, "").orEmpty()).orEmpty()
+                synchronized(readSyncLock) {
+                    readSyncEntries.clear()
+                    savedSync.forEach { readSyncEntries[it.keyHash] = it }
+                }
                 if(notificationCacheHours(safeContext)>0 && accessAllowed(safeContext))stateStore.markAllRead(savedRead)
                 savedMuted.forEach { pkg -> if (!stateStore.isMuted(pkg)) stateStore.toggleMute(pkg) }
                 stateLoaded = true
@@ -318,10 +380,12 @@ class HayalNotificationListener : NotificationListenerService() {
                         .put("time",notice.time).put("mediaPlayback",notice.isMediaPlayback))
                 }
                 val keys=eligible.map{it.key}.toSet()
+                val syncLog = synchronized(readSyncLock) { NotificationReadSyncPolicy.encode(readSyncEntries.values) }
                 safeContext.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit()
                     .putString(KEY_ITEMS,json.toString())
                     .putStringSet(KEY_READ_KEYS,HashSet(stateStore.readSnapshot().filter{it in keys}))
                     .putStringSet(KEY_MUTED_PACKAGES,HashSet(stateStore.mutedSnapshot()))
+                    .putString(KEY_READ_SYNC_LOG,syncLog)
                     .apply()
             }.onFailure { lastError=it.message.orEmpty() }
         }
@@ -410,6 +474,7 @@ class HayalNotificationListener : NotificationListenerService() {
             if(AdvancedPrefs.get(context).profile!=HayalProfile.MAIN)return
             items.clear()
             stateStore.clearReadKeys()
+            synchronized(readSyncLock) { readSyncEntries.clear() }
             persist()
         }
     }

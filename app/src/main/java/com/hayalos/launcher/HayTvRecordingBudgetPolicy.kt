@@ -12,4 +12,23 @@ internal object HayTvRecordingBudgetPolicy{
     }
     fun canWrite(settings:Settings,usableBytes:Long,plannedBytes:Long):Boolean=
         settings.valid()&&plannedBytes in 0..settings.capBytes&&usableBytes>settings.reserveBytes&&plannedBytes<usableBytes-settings.reserveBytes
+
+    /** Bytes available for a single new recording after reserving system space and capping at capMiB. */
+    fun safeRecordableBytes(settings:Settings,usableBytes:Long):Long{
+        if(!settings.valid()||usableBytes<=settings.reserveBytes)return 0L
+        return minOf(settings.capBytes,usableBytes-settings.reserveBytes)
+    }
+
+    /** Warns before disk hits reserve threshold (remaining budget <= 20% of cap or <= 256 MiB). */
+    fun isLowHeadroom(settings:Settings,usableBytes:Long):Boolean{
+        val available=safeRecordableBytes(settings,usableBytes)
+        return available>0L && (available<=256L*MIB || available*5L<=settings.capBytes)
+    }
+
+    /** Honest rough estimate based purely on nominal stream bitrate (Mbps). */
+    fun estimatedMinutes(recordableBytes:Long,bitrateMbps:Int):Int{
+        if(recordableBytes<=0L||bitrateMbps<=0)return 0
+        val bytesPerMinute=(bitrateMbps.toLong()*1_000_000L/8L)*60L
+        return (recordableBytes/bytesPerMinute).coerceIn(0L,Int.MAX_VALUE.toLong()).toInt()
+    }
 }

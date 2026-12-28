@@ -60,6 +60,15 @@ internal fun HayTvRecordingBudgetPanel(context:Context){
         }else message="Bağlantı ayarı değişti veya erişim kapalı."
     },modifier=Modifier.fillMaxWidth()){Text("Kayıt bağlantısı: "+HayTvRecordingNetworkPolicy.label(networkMode))}
     Text("Bağlanma/okuma zaman aşımı yalnız yeni kayıtlar için değişir. Normal izleme etkilenmez.",fontSize=11.sp)
+    val usableNow=remember(settings){context.filesDir.usableSpace}
+    val recordableBytes=remember(settings,usableNow){HayTvRecordingBudgetPolicy.safeRecordableBytes(settings,usableNow)}
+    val lowHeadroom=remember(settings,usableNow){HayTvRecordingBudgetPolicy.isLowHeadroom(settings,usableNow)}
+    if(recordableBytes>0L){
+        val sdMin=HayTvRecordingBudgetPolicy.estimatedMinutes(recordableBytes,4)
+        val hdMin=HayTvRecordingBudgetPolicy.estimatedMinutes(recordableBytes,8)
+        Text("Ayrılabilir tek kayıt alanı: ${StorageOverview.size(recordableBytes)} • Tahmini ~$sdMin dk (4 Mbps) / ~$hdMin dk (8 Mbps)",fontSize=11.sp)
+    }
+    if(lowHeadroom)Text("Uyarı: Ayrılan boş alana yaklaşılıyor; uzun kayıttan önce yer açılması önerilir.",fontSize=11.sp)
     if(!HayTvRecordingBudget.canStart(context))Text("Şu anda ayrılması gereken boş alan yetersiz. Zamanlı kayıt başlangıcında yeniden ölçülür.",fontSize=11.sp)
     if(message.isNotBlank())Text(message,fontSize=11.sp)
 }

@@ -199,6 +199,10 @@ private fun examOpen(ctx:Context,url:String){runCatching{ctx.startActivity(Inten
         history=(java.text.DateFormat.getDateTimeInstance().format(java.util.Date())+" • "+group+" • "+correct+"/"+questions.size+" doğru, "+wrongCount+" yanlış\n"+history).take(6000)
         if(group=="Ehliyet"&&!practice){val score=correct*100/questions.size;val line=java.text.DateFormat.getDateTimeInstance().format(java.util.Date())+" • "+(if(questions.map{it.exam}.distinct().size>1)"Karma ehliyet denemesi" else questions.first().exam)+" • "+score+"/100 • "+correct+" doğru, "+wrongCount+" yanlış, "+(questions.size-correct-wrongCount)+" boş • "+(if(score>=70)"Başarılı" else "Tekrar çalış");drivingResults=(listOf(line)+drivingResults.lines().filter{it.isNotBlank()}).take(10).joinToString("\n")}
         if(stillCurrent())prefs?.edit()?.putString("history",history)?.putString("driving_last10",drivingResults)?.putStringSet("wrong",wrong)?.apply()
+        if(stillCurrent()){
+            val outcomes=questions.indices.map{idx->questions[idx].id to (answerList.getOrNull(idx)==questions[idx].correct)}
+            HayBookLeitnerStore.recordResults(ctx,profile.name,outcomes)
+        }
         if(attemptOwner&&HayBookLearningStats.allowed(ctx))HayBookLearningStats.recordAttempt(ctx,
             HayBookLearningPolicy.Attempt(attemptId,System.currentTimeMillis(),group.trim().take(80),practice,correct,wrongCount,questions.size))
         result=true;confirm=false
@@ -301,6 +305,17 @@ private fun examOpen(ctx:Context,url:String){runCatching{ctx.startActivity(Inten
                             }
                             if(retry.isNotEmpty())BookKey("Tekrar çöz · ${retry.size} soru",Icons.Rounded.Refresh,Modifier.fillMaxWidth()){start(retry,0,true)}
                             else Text("Bu konuda kayıtlı eksik cevap yok.",color=muted,fontSize=12.sp)
+                        }
+                        val leitnerDue=remember(filtered,history,active,reviewLimit,profile){
+                            HayBookLeitnerStore.dueQuestions(ctx,profile.name,filtered,limit=reviewLimit)
+                        }
+                        if(profile!=HayalProfile.GUEST){
+                            BookPanel(Modifier.fillMaxWidth()){
+                                Text("Aralıklı tekrar (Leitner) · ${leitnerDue.size}",color=gold,fontSize=15.sp,fontWeight=FontWeight.Bold)
+                                Text("5 kutulu tekrar planı • doğru yanıt aralığı uzatır, yanlış yanıt başa alır.",color=muted,fontSize=11.sp)
+                                if(leitnerDue.isNotEmpty())BookKey("Tekrarı başlat · ${leitnerDue.size} soru",Icons.Rounded.AutoAwesome,Modifier.fillMaxWidth()){start(leitnerDue,0,true)}
+                                else Text("Bugün tekrar zamanı gelen kart yok.",color=muted,fontSize=12.sp)
+                            }
                         }
                         if(group=="Ehliyet"){BookPanel(Modifier.fillMaxWidth()){Text("GERÇEK SINAV DÜZENİNDE DENEME",color=gold,fontSize=18.sp,fontWeight=FontWeight.Bold);Text("50 soru • 45 dakika • 70 puan başarı sınırı",color=ink,fontSize=14.sp);Text("23 Trafik ve çevre · 12 İlk yardım · 9 Araç tekniği · 6 Trafik adabı",color=muted,fontSize=12.sp);Text("Sınav sırasında cevap açıklaması gösterilmez. Süre dolunca değerlendirilir. Alıştırma sorularıyla simülasyondur, resmî sınav değildir.",color=muted,fontSize=11.sp);BookKey("Sınavı başlat",Icons.Rounded.PlayArrow,Modifier.fillMaxWidth()){startDriving()}}}
                         Text("Deneme kitapları",color=gold,fontSize=15.sp,fontWeight=FontWeight.Bold)

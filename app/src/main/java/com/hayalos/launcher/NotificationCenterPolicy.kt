@@ -44,4 +44,34 @@ internal object NotificationCenterPolicy {
         isCurrent: (T) -> Boolean
     ): List<T> = (pending + arrived).asReversed()
         .distinctBy(keyOf).asReversed().filter(isCurrent).takeLast(20)
+
+    data class BurstGroup<T>(val id: String, val head: T, val items: List<T>) {
+        val count: Int get() = items.size
+    }
+
+    /** Collapses consecutive alerts sharing package and category into readable bursts (NB08). */
+    fun <T> groupConsecutive(
+        rows: List<T>,
+        packageOf: (T) -> String,
+        categoryOf: (T) -> String,
+        keyOf: (T) -> String
+    ): List<BurstGroup<T>> {
+        if (rows.isEmpty()) return emptyList()
+        val result = ArrayList<BurstGroup<T>>()
+        var current = mutableListOf(rows.first())
+        for (i in 1 until rows.size) {
+            val prev = current.last()
+            val next = rows[i]
+            if (packageOf(prev) == packageOf(next) && categoryOf(prev) == categoryOf(next)) {
+                current.add(next)
+            } else {
+                val head = current.first()
+                result.add(BurstGroup("${packageOf(head)}:${categoryOf(head)}:${keyOf(head)}", head, current.toList()))
+                current = mutableListOf(next)
+            }
+        }
+        val head = current.first()
+        result.add(BurstGroup("${packageOf(head)}:${categoryOf(head)}:${keyOf(head)}", head, current.toList()))
+        return result
+    }
 }

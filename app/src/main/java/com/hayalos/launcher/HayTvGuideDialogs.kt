@@ -219,7 +219,12 @@ internal fun HayTvReminderListDialog(onDismiss: () -> Unit) {
                             Column(Modifier.fillMaxWidth().padding(9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(reminder.title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text("${reminder.channel} • ${DateFormat.getDateTimeInstance().format(Date(reminder.start))}", fontSize = 11.sp)
-                                Text(reminder.status + if (reminder.pending) " • " + DateFormat.getDateTimeInstance().format(Date(reminder.at)) else "", fontSize = 11.sp)
+                                Text(
+                                    reminder.status +
+                                        (if (reminder.pending) " • " + DateFormat.getDateTimeInstance().format(Date(reminder.at)) else "") +
+                                        (if (reminder.rescheduledAt > 0L) " • EPG saatine göre güncellendi" else ""),
+                                    fontSize = 11.sp
+                                )
                                 if (reminder.pending) HayTvTextButton(enabled = busyKey == null, onClick = {
                                     busyKey = reminder.key
                                     scope.launch {

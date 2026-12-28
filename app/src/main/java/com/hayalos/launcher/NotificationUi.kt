@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -119,6 +120,14 @@ fun NotificationHeadsUp(ui: UiCtx, visible: Boolean, playerPage: Boolean = false
     val cardWidth = remember(prefRevision, theme.id) {
         NotificationThemeSizePolicy.normalize(runCatching { notificationPrefs.getInt(NotificationThemeSizePolicy.key(theme.id), NotificationThemeSizePolicy.DEFAULT_WIDTH) }.getOrDefault(NotificationThemeSizePolicy.DEFAULT_WIDTH))
     }
+    val categoryAccent = when (notice.category) {
+        NotificationCategoryPolicy.Group.CALL -> if (theme.light) Color(0xFF15803D) else Color(0xFF4ADE80)
+        NotificationCategoryPolicy.Group.REMINDER -> if (theme.light) Color(0xFFB45309) else Color(0xFFFBBF24)
+        NotificationCategoryPolicy.Group.SYSTEM -> if (theme.light) Color(0xFFB91C1C) else Color(0xFFF87171)
+        NotificationCategoryPolicy.Group.COMMUNICATION -> theme.hues.a
+        NotificationCategoryPolicy.Group.PROMOTION -> homeMuted(theme)
+        NotificationCategoryPolicy.Group.OTHER -> themeColor(Color(0xFF7FA8D8), theme)
+    }
     Box(Modifier.fillMaxSize()) {
         Row(
             Modifier.align(cardAlignment)
@@ -127,7 +136,11 @@ fun NotificationHeadsUp(ui: UiCtx, visible: Boolean, playerPage: Boolean = false
                 .widthIn(max = cardWidth.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(if (theme.isArtReferenceTheme() || theme.isSignatureTheme()) homePanel(theme).copy(alpha = cardOpacity) else themeColor(Color(0xF21B2A40), theme).copy(alpha = cardOpacity))
-                .border(1.dp, themeColor(Color(0x667FA8D8), LocalTheme.current).copy(alpha = cardOpacity), RoundedCornerShape(20.dp))
+                .border(
+                    width = if (notice.category in setOf(NotificationCategoryPolicy.Group.CALL, NotificationCategoryPolicy.Group.REMINDER, NotificationCategoryPolicy.Group.SYSTEM)) 1.5.dp else 1.dp,
+                    color = categoryAccent.copy(alpha = (cardOpacity * 0.85f).coerceIn(0.45f, 0.95f)),
+                    shape = RoundedCornerShape(20.dp)
+                )
                 .artFrame(theme).padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -151,8 +164,8 @@ fun NotificationHeadsUp(ui: UiCtx, visible: Boolean, playerPage: Boolean = false
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    app?.label ?: notice.packageName,
-                    color = themeColor(Color(0xFF9FC4F5), LocalTheme.current),
+                    (app?.label ?: notice.packageName) + if (notice.category != NotificationCategoryPolicy.Group.OTHER) " • ${notice.category.label}" else "",
+                    color = categoryAccent,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -176,14 +189,14 @@ fun NotificationHeadsUp(ui: UiCtx, visible: Boolean, playerPage: Boolean = false
                     )
                 }
             }
-            FocusBox(Modifier.size(30.dp), CircleShape, onClick = {
+            FocusBox(Modifier.minimumInteractiveComponentSize().size(30.dp), CircleShape, onClick = {
                 current = null
             }) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Close, "Bildirimi kapat", tint = if (theme.isArtReferenceTheme() || theme.isSignatureTheme()) homeInk(theme) else Color.White, modifier = Modifier.size(15.dp))
                 }
             }
-            FocusBox(Modifier.size(34.dp), RoundedCornerShape(11.dp), onClick = {
+            FocusBox(Modifier.minimumInteractiveComponentSize().size(34.dp), RoundedCornerShape(11.dp), onClick = {
                 if (!HayalNotificationListener.isHeadsUpCurrent(notificationContext, notice)) {
                     current = null
                     return@FocusBox

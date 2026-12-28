@@ -13,12 +13,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -108,6 +110,7 @@ internal fun HayalQuickActionPalette(ui:UiCtx,onClose:()->Unit,onBack:()->Unit){
     val theme=LocalTheme.current
     var query by remember{mutableStateOf("")}
     var message by remember{mutableStateOf("")}
+    var voiceBrowseMode by remember{mutableStateOf<String?>(null)}
     val focus=remember{FocusRequester()}
     val modules=paletteModules().filter{
         HayalSections.pageEnabled(context,if(it.kind==QuickPalettePolicy.Kind.BROWSE)"haytv" else it.target)
@@ -139,6 +142,52 @@ internal fun HayalQuickActionPalette(ui:UiCtx,onClose:()->Unit,onBack:()->Unit){
             }
         }
     }
+    fun openBrowse(mode:String){
+        if(!QuickPalettePolicy.safeBrowse(mode)||!HayalSections.pageEnabled(context,"haytv")){message="HayPlayer kapalı.";return}
+        if(ui.currentPage in setOf("haytv","iptv","iptv_settings")){
+            if(QuickPaletteBrowseRequest.post(context,mode))onClose() else message="HayPlayer bölümü kullanılamıyor."
+        }else{
+            IptvHomeContentRepository.requestOpen(context,"__browse_mode__",mode)
+            onClose();ui.go("haytv")
+        }
+    }
+    val (voice,toggleVoice)=rememberHayVoice(allowed=true,paused=false){alternatives->
+        val currentOwner=advanced.profile==HayalProfile.MAIN
+        when(val route=HayalVoiceCommandPolicy.parse(alternatives,currentOwner)){
+            is HayalVoiceCommandPolicy.Route.SettingsSearch -> {
+                query=route.query
+                if(currentOwner&&QuickPaletteSettingsQuery.post(context,route.query)){
+                    onClose();ui.go("settings");true
+                }else{
+                    message="Ayar araması yalnızca ana kullanıcı içindir.";false
+                }
+            }
+            is HayalVoiceCommandPolicy.Route.Page -> {
+                val entry=modules.firstOrNull{it.kind==QuickPalettePolicy.Kind.PAGE&&it.target==route.route}
+                if(entry!=null){open(entry);true}else{message="Bu bölüm kapalı veya kullanılamıyor.";false}
+            }
+            is HayalVoiceCommandPolicy.Route.Browse -> {
+                if(route.filterQuery.isBlank()){
+                    voiceBrowseMode=null
+                    openBrowse(route.mode);true
+                }else{
+                    // Populate query so multiple matching channels/items stay selectable (SA05).
+                    query=route.filterQuery
+                    voiceBrowseMode=route.mode
+                    val label=when(route.mode){"live"->"Canlı TV";"movie"->"Filmler";"series"->"Diziler";"radio"->"Radyo";else->"HayPlayer"}
+                    message="$label içinde “${route.filterQuery}” eşleşmeleri için listeden veya aşağıdaki düğmeden seç."
+                    true
+                }
+            }
+            is HayalVoiceCommandPolicy.Route.Filter -> {
+                voiceBrowseMode=null
+                query=route.query
+                message="“${route.query}” için sonuçlardan seç."
+                true
+            }
+            null -> false
+        }
+    }
     HayalDialogFocusGuard("hayal_quick_palette",firstFocusRequester=focus)
     Dialog(onDismissRequest=onBack,properties=DialogProperties(usePlatformDefaultWidth=false)){
         Column(Modifier.fillMaxWidth(.94f).widthIn(max=690.dp).fillMaxHeight(.9f).clip(RoundedCornerShape(22.dp))
@@ -146,10 +195,26 @@ internal fun HayalQuickActionPalette(ui:UiCtx,onClose:()->Unit,onBack:()->Unit){
             verticalArrangement=Arrangement.spacedBy(7.dp)){
             Text("Hızlı işlem paleti",color=homeInk(theme),fontSize=21.sp,fontWeight=FontWeight.Bold)
             Text("Uygulama, içerik türü veya ayar ara • yalnız bu cihaz",color=homeMuted(theme),fontSize=11.sp)
-            HayalGatedTextField(query,{query=it.take(100);message=""},Modifier.fillMaxWidth().focusRequester(focus),
-                label={Text("Örneğin: radyo, ağ, kumanda, YouTube")},singleLine=true)
-            if(owner&&query.isNotBlank())GlassButton("Ayarlar içinde “${query.take(34)}” ara",Icons.Rounded.Search,Modifier.fillMaxWidth()){
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+                HayalGatedTextField(query,{query=it.take(100);message="";voiceBrowseMode=null},Modifier.weight(1f).focusRequester(focus).testTag("quick_palette_query"),
+                    label={Text("Örneğin: radyo, ağ, kumanda, YouTube")},singleLine=true)
+                GlassButton(
+                    if(voice.enabled)"Durdur" else "Sesle",
+                    if(voice.enabled)Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                    Modifier.heightIn(min=48.dp).testTag("quick_palette_voice_button"),
+                    selected=voice.listening,
+                    onClick=toggleVoice
+                )
+            }
+            Text("${voice.status}${if(voice.heard.isNotBlank())" • “${voice.heard.take(40)}”" else ""} • Yalnız ön planda dinler, kayıt saklamaz",color=homeMuted(theme),fontSize=10.sp)
+            if(owner&&query.isNotBlank())GlassButton("Ayarlar içinde “${query.take(34)}” ara",Icons.Rounded.Search,Modifier.fillMaxWidth().testTag("quick_palette_settings_search")){
                 if(QuickPaletteSettingsQuery.post(context,query)){onClose();ui.go("settings")}else message="Ayar aramasına geçilemedi."
+            }
+            voiceBrowseMode?.takeIf{HayalSections.pageEnabled(context,"haytv")}?.let{mode->
+                val modeLabel=when(mode){"live"->"Canlı TV";"movie"->"Filmler";"series"->"Diziler";"radio"->"Radyo";else->"HayPlayer"}
+                GlassButton("HayPlayer • $modeLabel aç",Icons.Rounded.PlayArrow,Modifier.fillMaxWidth().testTag("quick_palette_voice_browse")){
+                    openBrowse(mode)
+                }
             }
             if(message.isNotBlank())Text(message,color=theme.hues.a,fontSize=11.sp)
             Text("${results.size} sonuç • en fazla 100",color=homeMuted(theme),fontSize=10.sp)

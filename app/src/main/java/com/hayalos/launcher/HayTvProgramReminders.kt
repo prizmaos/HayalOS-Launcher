@@ -17,7 +17,8 @@ import java.util.concurrent.TimeUnit
 internal data class HayTvReminder(
     val key: String, val sourceId: String, val itemId: String,
     val channel: String, val title: String, val start: Long, val end: Long,
-    val at: Long, val lead: Int, val work: String, val status: String
+    val at: Long, val lead: Int, val work: String, val status: String,
+    val rescheduledAt: Long = 0L
 ) {
     val pending get() = status == "Planlandı"
 }
@@ -33,7 +34,7 @@ internal object HayTvProgramReminders {
         val j = JSONObject(raw as String)
         HayTvReminder(key, j.getString("source"), j.getString("item"), j.getString("channel"),
             j.getString("title"), j.getLong("start"), j.getLong("end"), j.getLong("at"),
-            j.getInt("lead"), j.getString("work"), j.getString("status"))
+            j.getInt("lead"), j.getString("work"), j.getString("status"), j.optLong("rescheduledAt", 0L))
     }.getOrNull()
 
     private fun stored(ctx: Context) = prefs(ctx).all.mapNotNull { (k, v) ->
@@ -45,6 +46,7 @@ internal object HayTvProgramReminders {
             .put("channel", reminder.channel).put("title", reminder.title).put("start", reminder.start)
             .put("end", reminder.end).put("at", reminder.at).put("lead", reminder.lead)
             .put("work", reminder.work).put("status", reminder.status)
+            .apply { if (reminder.rescheduledAt > 0L) put("rescheduledAt", reminder.rescheduledAt) }
         return prefs(ctx).edit().putString(reminder.key, j.toString()).commit()
     }
 
@@ -157,7 +159,8 @@ internal object HayTvProgramReminders {
                 end = update.newEnd,
                 at = update.newAt,
                 work = request.id.toString(),
-                status = "Planlandı"
+                status = "Planlandı",
+                rescheduledAt = now
             )
             if (!save(ctx, next)) continue
             val enqueued = runCatching {

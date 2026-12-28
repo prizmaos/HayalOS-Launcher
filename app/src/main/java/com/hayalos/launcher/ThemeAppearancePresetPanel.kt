@@ -38,7 +38,9 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
         if (data == null) {
             Text("Görünüm kayıtları okunamadı; mevcut kayıtlar üzerine yazılmayacak.", color = homeMuted(theme))
         } else {
+            val contrastReport = remember(theme.id) { ThemeContrastAuditPolicy.audit(theme) }
             Text("${data.size} / ${ThemeAppearancePresetPolicy.MAX_PRESETS} kayıt • ${theme.title}", color = homeMuted(theme))
+            Text(ThemeContrastAuditPolicy.summaryLine(contrastReport), color = homeMuted(theme))
             GlassButton("Geçerli görünümü kaydet", Icons.Rounded.Bookmark) {
                 if (freshOwner()) { name = ""; adding = true }
             }

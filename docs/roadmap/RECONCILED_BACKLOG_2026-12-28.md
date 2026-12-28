@@ -1134,3 +1134,28 @@ Film veya bölüm oynatıcı sahne işaretleri penceresine kullanıcı tarafınd
 - **`CX07` + `PW16` (HayCast PWA v92 — kodlandı)**: Olay bazlı titreşim desenleri (`triggerHaptic`) ve bağlantı tanısında gizlilik filtreli bellek içi uyarı geçmişi (en fazla 12 kayıt, adres/IP/token/kod maskeli) eklendi. `haycast-pwa/`, `app/src/main/assets/haycast/` ve `cloudflare/haycast-relay/src/index.ts` v92 olarak birebir eşitlendi.
 - **Test sonucu**: `./gradlew :app:testDebugUnitTest --no-daemon` → **158 sınıf, 538 test başarılı (0 hata, 0 başarısız, 0 atlanan)**. `check_haycast_remote.py`, `node --check /tmp/haycast-inline.js`, `test_haybook_bibliographic.py`, `test_haybook_epub_bibliography.py`, `test_haybook_bibliographic_bulk.py` başarılı. `check_launcher_regressions.py` → 45/46 (`speechcomponent/build.gradle.kts` eksik).
 - **Ortam kısıtları**: Git dal/PR, imzalı release APK, fiziksel TV/telefon/emülatör doğrulaması, canlı Cloudflare dağıtımı ve kalan 316/137 maddeler bu oturumda tamamlanmış değildir.
+
+
+## 28 Aralık — Tüketici Bağlantıları Doğrulaması (`PX27`, `PX33`, `TX12`, `B01`, `BX05`, `CX02`/`W04`)
+- `PX27`: `HayTvReminderReschedulePolicy` + `HayTvProgramReminders.rescheduleFromGuide` (`rescheduledAt`) + `HayTvPlayer.kt` + `HayTvGuideDialogs.kt` bağlı.
+- `PX33`/`R2.23`: `HayTvSyncOffsetPolicy` + `HayTvSyncOffsetStore` hem `captionDialog` hem `playbackStatsDialog` içinde bağlı (canlı DSP uygulaması cihaz/işleyiciye bağlı olarak etiketlendi).
+- `TX12`: `WallpaperPalettePolicy` `WallpaperCenterPage` salt okunur kontrastlı önizlemesine bağlı.
+- `B01`/`BX05`: `HayBookReadingPaceStore` `HayBookPage.kt` ön plan sayfa süresine ve ayrıntı ETA'sına; `HayBookLeitnerStore` `HayBookExamPage.kt` `finish()` ve `Aralıklı tekrar (Leitner)` paneline bağlı.
+- `CX02`/`W04` (HayCast **v93**): `buildDiagSummary()` ve kopyalama düğmesi; 3 PWA kopyası v93 olarak birebir eşitlendi (`check_haycast_remote.py`, `node --check` geçti).
+- **Test**: `./gradlew :app:testDebugUnitTest --no-daemon` → **163 sınıf, 550 test başarılı (0 hata, 0 başarısız, 0 atlanan)**.
+- **Takip dosyası**: `docs/roadmap/EXECUTION_PROGRESS_2026-12-28.md`. `.git`, `bcb2c75`/`9079050`, release keystore, `translationcomponent/`, `speechcomponent/`, `test_haycast_relay.mjs`, `test_haycast_sync_contract.mjs`, emülatör/ADB ve canlı Cloudflare/GitHub erişimi bu ortamda bulunmamaktadır.
+
+## 2026-12-28 — Doğrulanan Ek Maddeler
+Aşağıdaki maddeler gerçek tüketici bağlantıları ve birim testleriyle tamamlanıp `docs/roadmap/EXECUTION_PROGRESS_2026-12-28.md` içine kaydedildi (168 test sınıfı / 566 test başarılı, `compile_applet` başarılı):
+- `SA04`, `SA05`: `HayalVoiceCommandPolicy.kt`, `HayalQuickPalette.kt`, `HayalVoiceCommandPolicyTest.kt`
+- `NB07`: `NotificationReadSyncPolicy.kt`, `HayalNotificationListener.kt`, `NotificationReadSyncPolicyTest.kt`
+- `TX16`: `NotificationUi.kt`
+- `TX11`: `ThemeContrastAuditPolicy.kt`, `ThemeAppearancePresetPanel.kt`, `ThemeContrastAuditPolicyTest.kt`
+- `NB08`: `NotificationCenterPolicy.kt`, `Pages.kt`, `NotificationCenterPolicyBurstTest.kt`
+- `A04`: `StorageOverviewPolicy.kt`, `StorageOverview.kt`, `StorageOverviewPolicyTest.kt`
+
+## 2026-12-28 — Doğrulanan Ek Maddeler (PX38, PX37)
+- `PX38`: `HayTvConnectionPolicy.kt`, `HayTvPlayer.kt`, `HayTvSettingsDiagnosticsPanel.kt`, `HayTvConnectionPolicyTest.kt`
+- `PX37`: `HayTvRecordingBudgetPolicy.kt`, `HayTvRecordingBudget.kt`, `HayTvRecordingBudgetPolicyTest.kt`
+- Mevcut doğrulandı: `BX19`, `BX12`, `R1.24`/`S03`
+- Test/derleme: **169 sınıf / 571 test başarılı**, `compile_applet` başarılı.

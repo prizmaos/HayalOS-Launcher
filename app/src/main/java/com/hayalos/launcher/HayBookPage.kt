@@ -460,6 +460,22 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
     DisposableEffect(Unit){onDispose{HayTvPhoneRemote.updateBookStatus(null)}}
     fun stopSpeech(){speech.stop();speaking=false;previewing=false}
     LaunchedEffect(foreground){if(!foreground)stopSpeech()}
+    var paceBookId by remember{mutableStateOf("")}
+    var pacePage by remember{mutableIntStateOf(-1)}
+    var paceEnteredMs by remember{mutableLongStateOf(0L)}
+    LaunchedEffect(chosen,loadedId,page,foreground,showLibrary,examOpen,book?.format){
+        val nowMs=android.os.SystemClock.elapsedRealtime()
+        val readingActive=foreground&&!showLibrary&&!examOpen&&book!=null&&loadedId==chosen&&!HayBookLibrary.isAudio(book!!)
+        if(readingActive){
+            if(paceBookId==chosen&&pacePage>=0&&pacePage!=page&&paceEnteredMs>0L){
+                val elapsedSec=(nowMs-paceEnteredMs)/1000L
+                HayBookReadingPaceStore.record(ctx,chosen,elapsedSec)
+            }
+            paceBookId=chosen;pacePage=page;paceEnteredMs=nowMs
+        }else{
+            paceEnteredMs=0L
+        }
+    }
     fun savePosition(){if(chosen.isNotBlank()&&loaded!=null&&loadedId==chosen)HayBookLibrary.savePosition(ctx,chosen,HayBookPosition(speakPage,offset,audioMs))}
     LaunchedEffect(sleepTimer,chosen,foreground,showLibrary,examOpen){
         val timer=sleepTimer?:return@LaunchedEffect
@@ -1350,6 +1366,10 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                                 val position=(saved.page.toLong().coerceAtLeast(0)+1).coerceAtMost(Int.MAX_VALUE.toLong())
                                 Text(if(knownPages>0)"Sayfa ${position.coerceAtMost(knownPages.toLong())} / $knownPages" else "Kaldığın sayfa $position • Toplam sayfa henüz doğrulanmadı",color=BookInk,fontSize=12.sp)
                                 if(knownPages>0)LinearProgressIndicator(progress={(position.toFloat()/knownPages).coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth(),color=BookGold)
+                                val etaText=remember(entry.id,saved.page,knownPages,openedRevision){
+                                    if(knownPages>0)HayBookReadingPaceStore.etaLabel(ctx,entry.id,saved.page,knownPages) else null
+                                }
+                                if(etaText!=null)Text("Tahmini kalan süre (ölçülen okuma hızına göre): $etaText",color=BookMuted,fontSize=11.sp)
                             }
                             Text("Yer işareti: $markCount • Not: $noteCount",color=BookMuted,fontSize=12.sp)
                         }

@@ -2262,10 +2262,17 @@ private fun HayTvPlayerSession.PlayerContent(
             source?.userAgent?.takeIf { it.isNotBlank() } ?: "HayalOS/4.4.0 (Android TV)"
         )
         engine.httpDataSourceFactory.setDefaultRequestProperties(requestHeaders)
-        val timeoutMs = (source?.timeoutSeconds ?: 20).coerceIn(5, 60) * 1000
         val packaged = source?.let(TurkiyeCatalog::includes) == true
-        engine.httpDataSourceFactory.setConnectTimeoutMs(if (packaged) 5000 else timeoutMs)
-            .setReadTimeoutMs(if (packaged) 10000 else timeoutMs)
+        val connectionRule = HayTvConnectionPolicyStore.resolveFor(
+            context,
+            packaged = packaged,
+            isRadio = hayIsRadioEntry(item),
+            sourceType = source?.type,
+            streamUrl = stream,
+            sourceTimeoutSeconds = source?.timeoutSeconds
+        )
+        engine.httpDataSourceFactory.setConnectTimeoutMs(connectionRule.connectTimeoutMs)
+            .setReadTimeoutMs(connectionRule.readTimeoutMs)
         val lowerStream = stream.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
         val explicitStreamMime = when {
             lowerStream.endsWith(".m3u8") -> androidx.media3.common.MimeTypes.APPLICATION_M3U8
@@ -2861,7 +2868,17 @@ private fun HayTvPlayerSession.PlayerContent(
             }
             if (latestAlternate.value()) return
         }
-        if (reconnectAttempts >= 3) {
+        val retryChannel = currentChannelForTracks.value
+        val retrySource = sources.firstOrNull { it.id == retryChannel?.sourceId }
+        val retryRule = HayTvConnectionPolicyStore.resolveFor(
+            context,
+            packaged = retrySource?.let(TurkiyeCatalog::includes) == true,
+            isRadio = retryChannel?.let(::hayIsRadioEntry) == true,
+            sourceType = retrySource?.type,
+            streamUrl = retryChannel?.streamUrl.orEmpty(),
+            sourceTimeoutSeconds = retrySource?.timeoutSeconds
+        )
+        if (reconnectAttempts >= retryRule.maxRetries) {
             if (latestAlternate.value()) return
             if (needsPortalResolution && !portalAutoRefreshed && archiveSelection == null && !localTimeshiftEnabled) {
                 portalAutoRefreshed = true
@@ -2871,10 +2888,11 @@ private fun HayTvPlayerSession.PlayerContent(
         }
         reconnectAttempts += 1
         val attempt = reconnectAttempts
+        val retryWaitMs = HayTvConnectionPolicy.retryDelayForAttempt(retryRule, attempt)
         val resumePosition = player.currentPosition.coerceAtLeast(0L)
-        playbackError = "Yeniden bağlanılıyor ($attempt/3)…"
+        playbackError = "Yeniden bağlanılıyor ($attempt/${retryRule.maxRetries})…"
         reconnectJob = scope.launch {
-            delay(attempt * 1500L)
+            delay(retryWaitMs)
             if (currentChannelIdForRetry.value == itemKey && latestPlaybackRequested.value && playerLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
                 (HayalAudioFocusCoordinator.currentOwner() == HayalAudioFocusCoordinator.Owner.PLAYER || requestPlayerFocus(player))) {
                 if (player.isCurrentMediaItemLive) player.seekToDefaultPosition()
@@ -2948,6 +2966,16 @@ private fun HayTvPlayerSession.PlayerContent(
                 append("\nSarılabilir: ").append(if (player.isCurrentMediaItemSeekable) "Evet" else "Hayır")
                 val offset = player.currentLiveOffset
                 if (offset != C.TIME_UNSET) append("\nCanlı yayın gecikmesi: ").append(offset / 1000).append(" sn")
+                val activeSrc = currentChannel?.let { ch -> sources.firstOrNull { it.id == ch.sourceId } }
+                val activeConn = HayTvConnectionPolicyStore.resolveFor(
+                    context,
+                    packaged = activeSrc?.let(TurkiyeCatalog::includes) == true,
+                    isRadio = currentChannel?.let(::hayIsRadioEntry) == true,
+                    sourceType = activeSrc?.type,
+                    streamUrl = visiblePlaybackUrl,
+                    sourceTimeoutSeconds = activeSrc?.timeoutSeconds
+                )
+                append("\nBağlantı kuralı: ").append(HayTvConnectionPolicy.summary(activeConn))
                 scopedPlaybackError?.let{append("\nSon hata kodu: ").append(it)}
             }
             delay(1000L)
@@ -5179,6 +5207,17 @@ private fun HayTvPlayerSession.PlayerContent(
         if (playbackStatsDialog) HayTvAlertDialog(onDismissRequest = { playbackStatsDialog = false }, title = { Text("Yayın istatistikleri") }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
                 Text(playbackStats)
+                if (favoriteProfile == HayalProfile.MAIN) {
+                    val savedSync = remember(currentChannel?.sourceId, currentChannel?.id, playbackStatsDialog) {
+                        HayTvSyncOffsetStore.read(context, currentChannel?.sourceId.orEmpty(), currentChannel?.id.orEmpty())
+                    }
+                    if (savedSync.subtitleMs != 0 || savedSync.audioMs != 0) {
+                        Text(
+                            "Kayıtlı zamanlama kalibrasyonu • Altyazı: ${HayTvSyncOffsetPolicy.format(savedSync.subtitleMs)} • Ses: ${HayTvSyncOffsetPolicy.format(savedSync.audioMs)}",
+                            fontSize = 12.sp
+                        )
+                    }
+                }
                 HayTvNativeDiagnosticExportPanel(nativeDiagnosticSnapshot){tag->
                     mayPlaySelectedEntry&&visiblePlaybackUrl.isNotBlank()&&canManageHayTvSources(context)&&frameTracker.owns(tag)&&
                         player.currentMediaItem?.localConfiguration?.tag===tag&&player.currentMediaItem?.mediaId==entryPlaybackKey
