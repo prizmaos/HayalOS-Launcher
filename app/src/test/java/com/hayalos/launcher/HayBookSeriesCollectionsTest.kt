@@ -23,7 +23,9 @@ class HayBookSeriesCollectionsTest {
         val group=groups.single{it.entries.size==3}
         assertEquals(listOf("b","a","c"),group.entries.map{it.record.id})
         assertEquals(listOf(1,2,null),group.entries.map{it.volume})
-        assertEquals(1,HayBookCollectionIndex.filterSeries(groups,"omER masallar yayinevi a").size)
+        assertEquals("Yayınevi A",HayBookCollectionIndex.filterSeries(groups,"omER masallar yayinevi a").single().publisher)
+        assertEquals("Yayınevi B",HayBookCollectionIndex.filterSeries(groups,"masallar b").single().publisher)
+        assertTrue(HayBookCollectionIndex.filterSeries(groups,"masallar z").isEmpty())
         assertEquals(1,HayBookCollectionIndex.filterSeries(groups,"ikinci").size)
         assertTrue(HayBookCollectionIndex.filterSeries(groups,"serisiz").isEmpty())
     }

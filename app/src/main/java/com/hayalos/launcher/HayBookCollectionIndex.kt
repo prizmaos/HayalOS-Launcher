@@ -73,9 +73,14 @@ internal object HayBookCollectionIndex {
         if(needles.isEmpty())return emptyList()
         return groups.filter{group->
             val common=fold(group.label+" "+group.author+" "+group.publisher)
-            needles.all{common.contains(it)}||group.entries.any{entry->
+            // A one-character token such as a publisher's "A" is a standalone
+            // label, not a match for every series containing the letter a.
+            fun matches(haystack:String,needle:String):Boolean =
+                if(needle.length==1)haystack.split(Regex("[^\\p{L}\\p{N}]+")).any{it==needle}
+                else haystack.contains(needle)
+            needles.all{matches(common,it)}||group.entries.any{entry->
                 val title=fold(entry.record.title)
-                needles.all{common.contains(it)||title.contains(it)}
+                needles.all{matches(common,it)||matches(title,it)}
             }
         }
     }
