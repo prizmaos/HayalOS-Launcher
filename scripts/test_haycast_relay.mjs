@@ -101,6 +101,17 @@ assert.equal(db.get('phone:'+hash).revoked,true);
 // Only the known shell may be stored; authentication query strings and API responses never are.
 const vm=await import('node:vm');
 const swSource=readFileSync(new URL('../haycast-pwa/sw.js',import.meta.url),'utf8');
+const pwaHtml=readFileSync(new URL('../haycast-pwa/index.html',import.meta.url),'utf8');
+assert.equal(readFileSync(new URL('../app/src/main/assets/haycast/sw.js',import.meta.url),'utf8'),swSource);
+assert.equal(readFileSync(new URL('../app/src/main/assets/haycast/index.html',import.meta.url),'utf8'),pwaHtml);
+const version=pwaHtml.match(/const pwaVersion='(\d+)'/);
+assert.ok(version,'Missing PWA version');
+assert.equal(swSource.match(/const CACHE = PREFIX \+ "v(\d+)";/)?.[1],version[1],'SW version must match HTML');
+for(const [name,expected] of [['UI_HTML',pwaHtml],['UI_SW',swSource]]){
+ const line=source.split('\n').find(line=>line.startsWith('const '+name+' = '));
+ assert.ok(line,'Missing relay constant '+name);
+ assert.equal(JSON.parse(line.slice(line.indexOf(' = ')+3,-1)),expected,'Relay serves stale '+name);
+}
 const scope='https://example.org/haycast/', handlers={}, stores=new Map();
 let networkOnline=true;
 const normalizeKey=request=>typeof request==='string'?request:request.url||request.href;
@@ -111,7 +122,7 @@ const caches={
   return {
    async addAll(reqs){for(const req of reqs)store.set(normalizeKey(req),new Response('shell '+normalizeKey(req)));},
    async put(key,response){store.set(normalizeKey(key),response);},
-   async match(key){return store.get(normalizeKey(key));},
+   async match(key){return store.get(normalizeKey(key))?.clone();},
   };
  },
  async keys(){return [...stores.keys()];},
@@ -136,6 +147,12 @@ stores.set('haycast-shell:'+scope+':v86',new Map());
 stores.set('haycast-shell:'+scope+':v87',new Map());
 stores.set('haycast-shell:'+scope+':v88',new Map());
 stores.set('haycast-shell:'+scope+':v89',new Map());
+const currentCache='haycast-shell:'+scope+':v'+version[1];
+assert.equal(stores.has(currentCache),true,'Install must create current shell cache');
+const staleVersions=new Set([90,91,92,Number(version[1])-1].filter(v=>v>=0&&v<Number(version[1])));
+for(const v of staleVersions)stores.set('haycast-shell:'+scope+':v'+v,new Map());
+const otherScopeCache='haycast-shell:https://example.org/other/:v91';
+stores.set(otherScopeCache,new Map());
 stores.set('unrelated-cache',new Map());
 await lifecycle('activate');
 assert.equal(stores.has('haycast-shell:'+scope+':v72'),false);
@@ -153,21 +170,27 @@ assert.equal(stores.has('haycast-shell:'+scope+':v86'),false);
 assert.equal(stores.has('haycast-shell:'+scope+':v87'),false);
 assert.equal(stores.has('haycast-shell:'+scope+':v88'),false);
 assert.equal(stores.has('haycast-shell:'+scope+':v89'),false);
-assert.equal(stores.has('haycast-shell:'+scope+':v91'),true);
+for(const v of staleVersions)assert.equal(stores.has('haycast-shell:'+scope+':v'+v),false,'Stale cache v'+v+' not removed');
+assert.equal(stores.has(currentCache),true,'Activation must preserve current shell');
+assert.equal(stores.has(otherScopeCache),true,'Other scope cache must not be removed');
+assert.deepEqual([...stores.keys()].filter(k=>k.startsWith('haycast-shell:'+scope+':')),[currentCache]);
 assert.equal(stores.has('unrelated-cache'),true);
 function runFetch(path,{method='GET',mode='cors'}={}){let promise;handlers.fetch({request:{url:new URL(path,scope).href,method,mode},respondWith(value){promise=value;}});return promise;}
 assert.equal(runFetch('index.html?token=secret'),undefined);
 assert.equal(runFetch('../status?token=secret'),undefined);
 assert.equal(runFetch('notification-summary?token=secret'),undefined);
 assert.equal(runFetch('../command',{method:'POST'}),undefined);
+assert.match(await(await runFetch('index.html?token=secret',{mode:'navigate'})).text(),/^network/);
+assert.equal(stores.get(currentCache).has(new URL('index.html?token=secret',scope).href),false);
 networkOnline=false;
+assert.match(await(await runFetch('index.html?token=secret',{mode:'navigate'})).text(),/^shell/);
+assert.equal(stores.get(currentCache).has(new URL('index.html?token=secret',scope).href),false);
 assert.match(await(await runFetch('index.html',{mode:'navigate'})).text(),/^shell/);
 assert.match(await(await runFetch('icon.svg')).text(),/^shell/);
 console.log('HayCast self-disconnect isolation and service worker offline/update/cache checks passed.');
 
 // Exercise the actual layout reordering function with a minimal DOM contract.
 // Browser CI separately tests pixel overflow and the real HTTP command for each style.
-const pwaHtml=readFileSync(new URL('../haycast-pwa/index.html',import.meta.url),'utf8');
 const arrangement=pwaHtml.slice(pwaHtml.indexOf('const remoteGroupOrder='),pwaHtml.indexOf('function applyPrefs()'));
 const defaultGroups=['.session','.v8system','.v8main','.v8split','.v8input','.v8media','#haybookRemote','.v8tools','.remote-feedback'];
 const expectedOrders={
