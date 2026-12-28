@@ -643,6 +643,9 @@ jobs:
             done
           fi
 
+      - name: Test exact HayBook archive recovery policy
+        run: python3 -m unittest discover -s scripts -p 'test_haybook_archive_recovery.py'
+
       - name: Publish verified on-demand HayBook editions
         env:
           GH_TOKEN: ${{ secrets.HAYALOS_RELEASE_TOKEN || github.token }}
