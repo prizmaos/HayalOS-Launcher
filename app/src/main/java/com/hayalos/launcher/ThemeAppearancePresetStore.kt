@@ -74,6 +74,19 @@ internal object ThemeAppearancePresetStore {
         return ThemeElementAppearancePrefs.applyPresetValues(context, activeThemeId, current.values)
     }
 
+    /** Save a reviewed portable appearance under a new local name, without applying it. */
+    fun importPortable(context: Context, activeThemeId: String, rawName: String, values: Map<String, Int>): Boolean {
+        if (!allowed(context) || Themes.none { it.id == activeThemeId } ||
+            values.isEmpty() || values.size > PortableThemeAppearancePolicy.MAX_VALUES ||
+            values.any { !PortableThemeAppearancePolicy.portableKey(it.key, it.value) }) return false
+        val name = ThemeAppearancePresetPolicy.validName(rawName) ?: return false
+        val rows = read(context) ?: return false
+        if (rows.size >= ThemeAppearancePresetPolicy.MAX_PRESETS ||
+            rows.any { it.themeId == activeThemeId && it.name.equals(name, ignoreCase = true) }) return false
+        val next = rows + ThemeAppearancePreset(UUID.randomUUID().toString(), activeThemeId, name, values.toMap())
+        return write(context, next) && read(context) == next
+    }
+
     fun delete(context: Context, expected: ThemeAppearancePreset): Boolean {
         val rows = read(context) ?: return false
         val current = rows.singleOrNull { it.id == expected.id } ?: return false

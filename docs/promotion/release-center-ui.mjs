@@ -1,4 +1,4 @@
-import {validateRelease,selectAsset,feedbackDraft,validateThemeCard,themeNames,categories} from './release-center.mjs';
+import {validateRelease,selectAsset,feedbackDraft,validateThemeCard,parseNativePack,themeNames,categories} from './release-center.mjs';
 const snapshot={
   "version": "4.4.0-ci.100012",
   "versionCode": 100021,
@@ -103,3 +103,16 @@ $('theme-card-save').addEventListener('click',()=>{const card=cardFrom();if(card
 $('theme-card-preview').addEventListener('click',()=>cardPreview(cardFrom()));
 $('theme-card-file').addEventListener('change',async()=>{const file=$('theme-card-file').files[0];if(!file)return;try{if(file.size>4096)throw Error();const card=JSON.parse(await file.text());if($('theme-card-file').files[0]!==file)return;if(!validateThemeCard(card))throw Error();$('theme-card-theme').value=card.theme;$('theme-card-view').value=card.view;$('theme-card-note').value=card.note;cardPreview(card);}catch{show('theme-card-status','Geçersiz veya uyumsuz kart; hiçbir ayar değiştirilmedi.');}});
 cardPreview(cardFrom());
+
+$('native-pack-file').addEventListener('change',async()=>{
+  const file=$('native-pack-file').files[0];$('native-pack-values').replaceChildren();if(!file)return;
+  try{
+    if(file.size>16384)throw Error();
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    if($('native-pack-file').files[0]!==file)return;
+    if(bytes.some(b=>b!==10&&(b<32||b>126)))throw Error();
+    const pack=parseNativePack(new TextDecoder('utf-8',{fatal:true}).decode(bytes));if(!pack)throw Error();
+    show('native-pack-status',pack.theme+' · '+pack.values.length+' doğrulanabilir alan. Uygulama yalnız aynı etkin temaya eklemeyi kabul eder. Dosya gönderilmedi veya uygulanmadı.');
+    $('native-pack-values').replaceChildren(...pack.values.map(v=>make('li',v.key+' = '+v.value)));
+  }catch{show('native-pack-status','Geçersiz veya desteklenmeyen paket. Ayarlar değiştirilmedi.');}
+});
