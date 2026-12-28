@@ -609,8 +609,7 @@ fun AppsPage(ui: UiCtx, all: List<TvApp>, initialTab: String, onBack: () -> Unit
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val folders = (store.appFolderNames + store.appFolders.values).distinct().sorted()
     val groups = store.appGroups.values.distinct().sorted()
-    val customTabs = groups.map { "Grup:$it" } + folders.map { "Klasör:$it" }
-    val categoryChoices = AppTabs + customTabs
+    val baseCustomTabs = groups.map { "Grup:$it" } + folders.map { "Klasör:$it" }
     fun openGroupEditor(choice: String = "") {
         editTab = choice
         groupDraft = choice.substringAfter(":", "")
@@ -626,13 +625,19 @@ fun AppsPage(ui: UiCtx, all: List<TvApp>, initialTab: String, onBack: () -> Unit
     val appContext = LocalContext.current
     val categoryThemeId=LocalTheme.current.id
     var categoryStyleRevision by remember{mutableIntStateOf(0)}
-    var categoryStyleTarget by remember{mutableStateOf<String?>(null)}
+    var categoryStyleTarget by remember(categoryThemeId){mutableStateOf<String?>(null)}
+    var categoryOrderOpen by remember(categoryThemeId){mutableStateOf(false)}
     val mayStyleCategory=!store.guestMode&&AppCategoryStyleStore.allowed(appContext)
+    val customTabs=remember(appContext,categoryThemeId,categoryStyleRevision,mayStyleCategory,baseCustomTabs){
+        if(mayStyleCategory)AppCategoryOrderStore.read(appContext,categoryThemeId,baseCustomTabs)else baseCustomTabs
+    }
+    val categoryChoices=AppTabs+customTabs
     val categoryStyles=remember(appContext,categoryThemeId,categoryStyleRevision,mayStyleCategory,customTabs){
         if(mayStyleCategory)customTabs.associateWith{AppCategoryStyleStore.read(appContext,categoryThemeId,it)} else emptyMap()
     }
     LaunchedEffect(mayStyleCategory,customTabs,categoryThemeId){
         if(!mayStyleCategory||categoryStyleTarget?.let{it !in customTabs}==true)categoryStyleTarget=null
+        if(!mayStyleCategory)categoryOrderOpen=false
     }
     val newBadgeProfile = AdvancedPrefs.get(appContext).profile
     val newBadgeGuest = store.guestMode || newBadgeProfile == HayalProfile.GUEST
@@ -997,6 +1002,9 @@ fun AppsPage(ui: UiCtx, all: List<TvApp>, initialTab: String, onBack: () -> Unit
                     GlassButton("Yeni grup oluştur", Icons.Rounded.Add, Modifier.fillMaxWidth()) { openGroupEditor() }
                     if(!store.guestMode&&AdvancedPrefs.get(appContext).profile==HayalProfile.MAIN)GlassButton("Toplu uygulama düzenle",Icons.Rounded.DoneAll,Modifier.fillMaxWidth()){groupPicker=false;bulkApps=true}
                     if (!store.guestMode && AdvancedPrefs.get(appContext).profile == HayalProfile.MAIN) GlassButton("Akıllı gruplandırma", Icons.Rounded.Apps, Modifier.fillMaxWidth()) { groupPicker = false; showAutoGroups = true }
+                    if(mayStyleCategory&&customTabs.size>1)GlassButton("Kategori sırası",Icons.Rounded.SwapVert,Modifier.fillMaxWidth()){
+                        if(!store.guestMode&&AppCategoryStyleStore.allowed(appContext)){groupPicker=false;categoryOrderOpen=true}
+                    }
                     customTabs.forEach { choice ->
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                             GlassButton(choice.substringAfter(":"), Icons.Rounded.Edit, Modifier.weight(1f)) { openGroupEditor(choice) }
@@ -1014,6 +1022,13 @@ fun AppsPage(ui: UiCtx, all: List<TvApp>, initialTab: String, onBack: () -> Unit
                 if(!store.guestMode&&AppCategoryStyleStore.allowed(appContext)&&target in customTabs&&AppCategoryStyleStore.save(appContext,categoryThemeId,target,draft)){categoryStyleRevision++;true}else false
             },onDismiss={categoryStyleTarget=null})
         }
+    }
+    if(categoryOrderOpen&&mayStyleCategory){
+        AppCategoryOrderDialog(baseCustomTabs,customTabs,onSave={draft->
+            val current=store.appGroups.values.distinct().sorted().map{"Grup:$it"}+
+                (store.appFolderNames+store.appFolders.values).distinct().sorted().map{"Klasör:$it"}
+            if(!store.guestMode&&AppCategoryStyleStore.allowed(appContext)&&current==baseCustomTabs&&AppCategoryOrderStore.save(appContext,categoryThemeId,current,draft)){categoryStyleRevision++;true}else false
+        },onDismiss={categoryOrderOpen=false})
     }
     if (showAutoGroups) AppAutoGroupDialog(ui, all) { showAutoGroups = false }
     if(bulkApps)AppBulkDialog(ui, all){bulkApps=false}
