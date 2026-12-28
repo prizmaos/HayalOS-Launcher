@@ -337,6 +337,113 @@ internal object HayBookLibrary{
         val book=books(c).firstOrNull{it.origin==origin}?:ingest(c,s.title+".txt","txt",origin,s.text.byteInputStream(),s.author)
         tags(c,book.id,HayBookTags(s.age,"Türkçe",s.category));return book
     }
+    internal data class ProgressTransferLocal(val record:HayBookRecord,val snapshot:HayBookProgressTransferPolicy.Snapshot,
+        val deletedMarks:Set<String>,val deletedNotes:Set<String>,val pageLengths:List<Int>)
+    internal data class ProgressTransferPlan(val expected:ProgressTransferLocal,val incoming:HayBookProgressTransferPolicy.Snapshot,
+        val merged:HayBookProgressTransferPolicy.Snapshot,val usePosition:Boolean)
+
+    fun progressTransferAllowed(c:Context)=HayalSections.enabled(c,"book")&&AdvancedPrefs.get(c).profile==HayalProfile.MAIN
+    /** Read only the current owner-selected existing internal text/PDF book. */
+    fun prepareProgressTransfer(c:Context,expected:HayBookRecord):ProgressTransferLocal?=runCatching{
+        if(!progressTransferAllowed(c)||isAudio(expected)||recordsForAudit(c).singleOrNull{it.id==expected.id}!=expected)return null
+        val file=File(expected.file).canonicalFile
+        if(!file.path.startsWith(root(c).canonicalPath+File.separator)||!file.isFile||file.length() !in 1L..LIMIT)return null
+        val length=file.length();val modified=file.lastModified()
+        val hash=java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use{stream->
+            val buffer=ByteArray(16384);var count=0L
+            while(true){val n=stream.read(buffer);if(n<0)break;require(n>0);count+=n;require(count<=LIMIT);hash.update(buffer,0,n)}
+            require(count==length)
+        }
+        val digest=hash.digest().joinToString(""){"%02x".format(it.toInt() and 255)}
+        val content=load(expected)
+        val total=content.count
+        if(total !in 1..100000)return null
+        val pageLengths=if(content.pages.isNotEmpty())content.pages.map{it.length} else List(total){0}
+        if(file.length()!=length||file.lastModified()!=modified||!progressTransferAllowed(c)||
+            recordsForAudit(c).singleOrNull{it.id==expected.id}!=expected)return null
+        val p=prefs(c);val id=expected.id
+        val snapshot=HayBookProgressTransferPolicy.Snapshot(digest,total,position(c,id),
+            HayBookProgressTransferCodec.marks(JSONArray(p.getString("marks_"+id,"[]"))),
+            HayBookProgressTransferCodec.notes(JSONArray(p.getString("notes_"+id,"[]"))))
+        require(HayBookProgressTransferPolicy.valid(snapshot)&&progressFitsPageLengths(snapshot,pageLengths))
+        ProgressTransferLocal(expected,snapshot,
+            parseTsMap(p.getStringSet("marks_del_"+id,emptySet()).orEmpty()).keys.toSet(),
+            parseTsMap(p.getStringSet("notes_del_"+id,emptySet()).orEmpty()).keys.toSet(),pageLengths)
+    }.getOrNull()?.takeIf{progressTransferAllowed(c)}
+
+    private fun progressFitsPageLengths(s:HayBookProgressTransferPolicy.Snapshot,lengths:List<Int>):Boolean{
+        fun fits(page:Int,offset:Int)=lengths.getOrNull(page)?.let{offset in 0..it}==true
+        return lengths.size==s.total&&fits(s.position.page,s.position.offset)&&s.marks.all{fits(it.page,it.offset)}&&s.notes.all{fits(it.page,it.offset)}
+    }
+    fun progressPlan(local:ProgressTransferLocal,incoming:HayBookProgressTransferPolicy.Snapshot,usePosition:Boolean):ProgressTransferPlan?{
+        if(!HayBookProgressTransferPolicy.valid(incoming)||!progressFitsPageLengths(incoming,local.pageLengths))return null
+        val markKeys=local.snapshot.marks.associateBy{tombstoneKeyOf(it.page,it.offset,it.audio.toString())}
+        val noteKeys=local.snapshot.notes.associateBy{tombstoneKeyOf(it.page,it.offset,it.text.trim())}
+        val filtered=incoming.copy(
+            marks=incoming.marks.filter{mark->
+                val key=tombstoneKeyOf(mark.page,mark.offset,mark.audio.toString())
+                (key !in local.deletedMarks)&&(markKeys[key]==null||markKeys[key]==mark)
+            },
+            notes=incoming.notes.filter{note->
+                val key=tombstoneKeyOf(note.page,note.offset,note.text.trim())
+                (key !in local.deletedNotes)&&(noteKeys[key]==null||noteKeys[key]==note)
+            })
+        if(filtered.marks.groupBy{tombstoneKeyOf(it.page,it.offset,it.audio.toString())}.values.any{it.distinct().size>1}||
+            filtered.notes.groupBy{tombstoneKeyOf(it.page,it.offset,it.text.trim())}.values.any{it.distinct().size>1})return null
+        val merged=HayBookProgressTransferPolicy.merge(local.snapshot,filtered,usePosition)?:return null
+        return ProgressTransferPlan(local,incoming,merged,usePosition)
+    }
+
+    fun exportProgressTransfer(c:Context,local:ProgressTransferLocal,includeNotes:Boolean,uri:Uri):Boolean=runCatching{
+        if(uri.scheme!="content"||!progressTransferAllowed(c)||prepareProgressTransfer(c,local.record)!=local)return false
+        val data=HayBookProgressTransferCodec.encode(if(includeNotes)local.snapshot else local.snapshot.copy(notes=emptyList()))
+        if(!progressTransferAllowed(c))return false
+        c.contentResolver.openOutputStream(uri,"wt")?.use{it.write(data);it.flush()}?:return false
+        c.contentResolver.openInputStream(uri)?.use{HayBookProgressTransferCodec.read(it).contentEquals(data)}==true
+    }.getOrDefault(false)
+
+    fun readProgressTransfer(c:Context,uri:Uri):HayBookProgressTransferPolicy.Snapshot?=runCatching{
+        if(uri.scheme!="content"||!progressTransferAllowed(c))return null
+        val data=c.contentResolver.openInputStream(uri)?.use{HayBookProgressTransferCodec.read(it)}?:return null
+        HayBookProgressTransferCodec.decode(data).takeIf{progressTransferAllowed(c)}
+    }.getOrNull()
+
+    /** One preference transaction, retaining local deletion markers and the default local position. */
+    @Synchronized fun applyProgressTransfer(c:Context,plan:ProgressTransferPlan):Boolean=runCatching{
+        val expected=plan.expected
+        val fresh=prepareProgressTransfer(c,expected.record)?:return false
+        if(fresh!=expected||progressPlan(fresh,plan.incoming,plan.usePosition)!=plan||!progressTransferAllowed(c))return false
+        val next=plan.merged;val prev=fresh.snapshot;val id=fresh.record.id
+        if(next==prev)return true
+        val now=System.currentTimeMillis();val p=prefs(c)
+        val markAdds=parseTsMap(p.getStringSet("marks_ts_"+id,emptySet()).orEmpty())
+        val noteAdds=parseTsMap(p.getStringSet("notes_ts_"+id,emptySet()).orEmpty())
+        (next.marks-prev.marks.toSet()).forEach{mark->
+            val key=tombstoneKeyOf(mark.page,mark.offset,mark.audio.toString())
+            require(key !in fresh.deletedMarks);markAdds[key]=maxOf(now,(markAdds[key]?:0L)+1L)
+        }
+        (next.notes-prev.notes.toSet()).forEach{note->
+            val key=tombstoneKeyOf(note.page,note.offset,note.text.trim())
+            require(key !in fresh.deletedNotes);noteAdds[key]=maxOf(now,(noteAdds[key]?:0L)+1L)
+        }
+        // Recheck immediately before committing; avoid silently overwriting intervening reads/notes.
+        if(!progressTransferAllowed(c)||position(c,id)!=prev.position||
+            HayBookProgressTransferCodec.marks(JSONArray(p.getString("marks_"+id,"[]")))!=prev.marks||
+            HayBookProgressTransferCodec.notes(JSONArray(p.getString("notes_"+id,"[]")))!=prev.notes||
+            parseTsMap(p.getStringSet("marks_del_"+id,emptySet()).orEmpty()).keys.toSet()!=fresh.deletedMarks||
+            parseTsMap(p.getStringSet("notes_del_"+id,emptySet()).orEmpty()).keys.toSet()!=fresh.deletedNotes)return false
+        val edit=p.edit().putString("marks_"+id,HayBookProgressTransferCodec.encodeMarks(next.marks))
+            .putString("notes_"+id,HayBookProgressTransferCodec.encodeNotes(next.notes)).putLong("updated_"+id,now)
+        if(markAdds.isNotEmpty())edit.putStringSet("marks_ts_"+id,encodeTsMap(markAdds,2000))
+        if(noteAdds.isNotEmpty())edit.putStringSet("notes_ts_"+id,encodeTsMap(noteAdds,1000))
+        if(next.position!=prev.position)edit.putInt("page_"+id,next.position.page).putInt("offset_"+id,next.position.offset)
+            .putLong("audio_"+id,next.position.audio).putLong("pos_updated_"+id,now)
+        val ok=progressTransferAllowed(c)&&edit.commit()&&position(c,id)==next.position&&marks(c,id)==next.marks&&notes(c,id)==next.notes
+        if(ok)HayalCloudBackup.scheduleDebouncedSync(c)
+        ok
+    }.getOrDefault(false)
+
     fun exportTransfer(c:Context,b:HayBookRecord,u:Uri){
         val pos=position(c,b.id);val tag=tags(c,b.id)
         val meta=JSONObject().put("version",1).put("title",b.title).put("author",b.author).put("format",b.format).put("origin",b.origin).put("page",pos.page).put("offset",pos.offset).put("audio",pos.audio).put("age",tag.age).put("language",tag.language).put("genre",tag.genre)

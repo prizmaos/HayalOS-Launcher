@@ -291,6 +291,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
     var sleepMessage by remember{mutableStateOf("")}
     val studyProfile=AdvancedPrefs.get(ctx).profile
     val studyToken=remember(studyProfile){Any()}
+    var progressWritingId by remember{mutableStateOf<String?>(null)}
     var study by remember(studyProfile){mutableStateOf<HayBookStudyPolicy.Session?>(null)}
     var studySeconds by remember(studyProfile){mutableLongStateOf(0)}
     var studyFocus by remember(studyProfile){mutableIntStateOf(25)}
@@ -482,7 +483,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
     DisposableEffect(Unit){onDispose{HayTvPhoneRemote.updateBookStatus(null)}}
     fun stopSpeech(){speech.stop();speaking=false;previewing=false}
     LaunchedEffect(foreground){if(!foreground)stopSpeech()}
-    fun savePosition(){if(chosen.isNotBlank()&&loaded!=null&&loadedId==chosen)HayBookLibrary.savePosition(ctx,chosen,HayBookPosition(speakPage,offset,audioMs))}
+    fun savePosition(){if(chosen.isNotBlank()&&loaded!=null&&loadedId==chosen&&progressWritingId!=chosen)HayBookLibrary.savePosition(ctx,chosen,HayBookPosition(speakPage,offset,audioMs))}
     LaunchedEffect(sleepTimer,chosen,foreground,showLibrary,examOpen){
         val timer=sleepTimer?:return@LaunchedEffect
         if(!HayBookSleepTimerPolicy.belongs(timer,chosen,foreground,!showLibrary&&!examOpen)){
@@ -576,6 +577,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
     }
     val exportAnnotationJson=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){finishAnnotationExport(it)}
     val exportAnnotationMarkdown=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")){finishAnnotationExport(it)}
+    var progressTargetId by remember(studyProfile){mutableStateOf("")}
     var transferId by rememberSaveable{mutableStateOf("")}
     val transferExport=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")){uri->if(uri!=null&&!busy){val record=books.firstOrNull{it.id==transferId};if(record!=null){busy=true;scope.launch{try{withContext(Dispatchers.IO){HayBookLibrary.exportTransfer(ctx,record,uri)};error="Aktarım dosyası kaydedildi. Telefona gönderip HayBook aktarımını aç."}catch(c:CancellationException){throw c}catch(e:Exception){error=e.message.orEmpty().ifBlank{"Aktarım kaydedilemedi."}}finally{busy=false}}}}}
     val transferImport=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null&&!busy){busy=true;scope.launch{try{val record=withContext(Dispatchers.IO){HayBookLibrary.importTransfer(ctx,uri)};books=HayBookLibrary.books(ctx);favorites=HayBookLibrary.favorites(ctx);selectBook(record.id);tab=0;error=""}catch(c:CancellationException){throw c}catch(e:Exception){error=e.message.orEmpty().ifBlank{"Aktarım okunamadı."}}finally{busy=false}}}}
@@ -1538,7 +1540,39 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                         if(!showLibrary && currentBookLocationReady() && !audio && wordbookSource == (chosen to speakPage)) wordbookCandidates else emptyList())
                     else Text("Kelime defteri yalnız ana profile özeldir.",color=BookMuted)
                 }
-                "Cihazlar arası aktarım"->{Text("Kitabı, okuma konumunu, yer işaretlerini ve notlarını tek .haybook dosyasına kaydet. USB, yerel paylaşım veya kendi bulut depolamana aktar; telefondaki HayBook uygulamasında içe aktar. Otomatik senkronizasyon değildir.",color=BookInk,fontSize=13.sp);BookKey("Aktarım dosyasını kaydet",Icons.Rounded.Save,Modifier.fillMaxWidth()){if(book!=null&&!busy){stopSpeech();savePosition();transferId=book.id;dialog="";transferExport.launch("kitap-"+book.id.take(12)+".haybook")}};BookKey("HayBook aktarımını aç",Icons.Rounded.FolderOpen,Modifier.fillMaxWidth()){dialog="";transferImport.launch(arrayOf("*/*"))};Text("Yalnızca kişisel kullanım ve aktarma hakkın olan kitapları taşı. Dosya notlarını da içerir.",color=BookMuted,fontSize=11.sp)}
+                "Cihazlar arası aktarım"->{Text("Kitabı, okuma konumunu, yer işaretlerini ve notlarını tek .haybook dosyasına kaydet. USB, yerel paylaşım veya kendi bulut depolamana aktar; telefondaki HayBook uygulamasında içe aktar. Otomatik senkronizasyon değildir.",color=BookInk,fontSize=13.sp);BookKey("Aktarım dosyasını kaydet",Icons.Rounded.Save,Modifier.fillMaxWidth()){if(book!=null&&!busy){stopSpeech();savePosition();transferId=book.id;dialog="";transferExport.launch("kitap-"+book.id.take(12)+".haybook")}};BookKey("HayBook aktarımını aç",Icons.Rounded.FolderOpen,Modifier.fillMaxWidth()){dialog="";transferImport.launch(arrayOf("*/*"))};Text("Yalnızca kişisel kullanım ve aktarma hakkın olan kitapları taşı. Dosya notlarını da içerir.",color=BookMuted,fontSize=11.sp)
+                    if(book!=null&&HayBookLibrary.progressTransferAllowed(ctx)&&!HayBookLibrary.isAudio(book))
+                        BookKey("Aynı kitabın ilerlemesini eşleştir",Icons.Rounded.Share,Modifier.fillMaxWidth(),contentId="book_progress_transfer"){
+                            if(!busy&&progressWritingId==null){stopSpeech();savePosition();if(!showLibrary)returnToLibrary();progressTargetId=book.id;dialog="İlerleme aktarımı"}
+                        }
+                }
+                "İlerleme aktarımı"->{
+                    val target=books.singleOrNull{it.id==progressTargetId}
+                    if(target==null||!HayBookLibrary.progressTransferAllowed(ctx)||HayBookLibrary.isAudio(target)){
+                        Text("Aynı metin kitabını ana profilde seç.",color=BookMuted)
+                    }else key(target.id,studyProfile){
+                        HayBookProgressTransferPanel(target,isCurrent={
+                            foreground&&dialog=="İlerleme aktarımı"&&progressTargetId==target.id&&
+                                HayBookLibrary.progressTransferAllowed(ctx)
+                        },onBeginApply={
+                            if(progressWritingId==null&&HayBookLibrary.progressTransferAllowed(ctx)){
+                                savePosition();progressWritingId=target.id;true
+                            }else false
+                        },onFinishApply={
+                            if(progressWritingId==target.id){
+                                if(chosen==target.id&&loadedId==chosen&&HayBookLibrary.progressTransferAllowed(ctx)){
+                                    val received=HayBookLibrary.position(ctx,target.id)
+                                    speakPage=received.page.coerceIn(0,(total-1).coerceAtLeast(0))
+                                    page=spreadStart(speakPage);offset=received.offset.coerceIn(0,textPages.getOrNull(speakPage)?.length?:0)
+                                    speakEnd=offset;audioMs=received.audio
+                                    marks=HayBookLibrary.marks(ctx,target.id);notes=HayBookLibrary.notes(ctx,target.id)
+                                }
+                                progressWritingId=null;openedRevision++;paceShelfRevision++
+                            }
+                        })
+                    }
+                    BookKey("Aktarım seçeneklerine dön",Icons.Rounded.ArrowBack,Modifier.fillMaxWidth()){dialog="Cihazlar arası aktarım"}
+                }
                 "Öğrenme panosu" -> HayBookLearningDashboard(ctx)
                 "Kitaplık denetimi" -> {
                     var report by remember { mutableStateOf<HayBookAuditReport?>(null) }
@@ -2256,5 +2290,97 @@ private fun HayBookBilingualPreview(source:String,original:String,pageNumber:Int
             pane("Özgün metin",original,Modifier.fillMaxWidth())
             pane("Türkçe",translated?:"Henüz çevrilmedi.",Modifier.fillMaxWidth())
         }
+    }
+}
+
+/** A targeted local SAF transfer; never creates a second book or sends it automatically. */
+@Composable
+private fun HayBookProgressTransferPanel(record:HayBookRecord,isCurrent:()->Boolean,onBeginApply:()->Boolean,onFinishApply:()->Unit){
+    val ctx=LocalContext.current
+    val scope=rememberCoroutineScope()
+    val current by rememberUpdatedState(isCurrent)
+    val beginApply by rememberUpdatedState(onBeginApply)
+    val finishApply by rememberUpdatedState(onFinishApply)
+    var busy by remember(record.id){mutableStateOf(false)}
+    var includeNotes by remember(record.id){mutableStateOf(false)}
+    var takePosition by remember(record.id){mutableStateOf(false)}
+    var pendingExport by remember(record.id){mutableStateOf<Pair<HayBookLibrary.ProgressTransferLocal,Boolean>?>(null)}
+    var pendingImport by remember(record.id){mutableStateOf(false)}
+    var preview by remember(record.id){mutableStateOf<HayBookLibrary.ProgressTransferPlan?>(null)}
+    var status by remember(record.id){mutableStateOf("")}
+    val exportPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->
+        val request=pendingExport;pendingExport=null
+        if(uri!=null&&request!=null&&current()&&!busy){
+            busy=true
+            scope.launch{
+                try{
+                    val ok=withContext(Dispatchers.IO){HayBookLibrary.exportProgressTransfer(ctx,request.first,request.second,uri)}
+                    if(current())status=if(ok)"İlerleme dosyası doğrulanarak kaydedildi." else "Kayıt değişti veya dosya doğrulanamadı."
+                }finally{busy=false}
+            }
+        }
+    }
+    val importPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+        val requested=pendingImport;pendingImport=false
+        if(uri!=null&&requested&&current()&&!busy){
+            busy=true;preview=null;takePosition=false
+            scope.launch{
+                try{
+                    val plan=withContext(Dispatchers.IO){
+                        val incoming=HayBookLibrary.readProgressTransfer(ctx,uri)?:return@withContext null
+                        val local=HayBookLibrary.prepareProgressTransfer(ctx,record)?:return@withContext null
+                        HayBookLibrary.progressPlan(local,incoming,false)
+                    }
+                    if(current()){preview=plan;status=if(plan!=null)"Aynı kitabın dosya özeti doğrulandı." else "Farklı kitap, geçersiz paket veya değişmiş kayıt."}
+                }finally{busy=false}
+            }
+        }
+    }
+    BookPanel(Modifier.fillMaxWidth()){
+        Text(record.title,color=BookGold,fontWeight=FontWeight.Bold,fontSize=15.sp)
+        Text("Kitabın dosyasını değil, aynı baskı için konum ve yer işaretlerini aktarır. İstersen notlarını da ekle. Dosyayı yalnız tanıdığın cihazla paylaş.",color=BookMuted,fontSize=11.sp)
+        BookKey("Özel notlarımı dosyaya dahil et",Icons.Rounded.EditNote,Modifier.fillMaxWidth(),includeNotes){if(!busy)includeNotes=!includeNotes}
+        BookKey("İlerleme dosyasını hazırla",Icons.Rounded.Save,Modifier.fillMaxWidth()){
+            if(!busy&&current()){
+                busy=true;val shareNotes=includeNotes
+                scope.launch{
+                    try{
+                        val local=withContext(Dispatchers.IO){HayBookLibrary.prepareProgressTransfer(ctx,record)}
+                        if(current()){
+                            if(local==null)status="Kitap veya okuma verileri doğrulanamadı."
+                            else{pendingExport=local to shareNotes;exportPicker.launch("HayBook-ilerleme.hayprogress")}
+                        }
+                    }finally{busy=false}
+                }
+            }
+        }
+        BookKey("İlerleme dosyasını incele",Icons.Rounded.FolderOpen,Modifier.fillMaxWidth()){
+            if(!busy&&current()){pendingImport=true;preview=null;importPicker.launch(arrayOf("application/json","text/plain","application/octet-stream"))}
+        }
+        preview?.let{candidate->
+            Text("Yerel sayfa: ${candidate.expected.snapshot.position.page+1} • Gelen sayfa: ${candidate.incoming.position.page+1}",color=BookInk,fontSize=12.sp)
+            Text("+${candidate.merged.marks.size-candidate.expected.snapshot.marks.size} yer imi • +${candidate.merged.notes.size-candidate.expected.snapshot.notes.size} not",color=BookGold,fontSize=12.sp)
+            Text("Mevcut notlar ve silinmiş işaret kayıtları korunur. Varsayılan olarak yerel okuma konumu değişmez.",color=BookMuted,fontSize=11.sp)
+            BookKey("Gelen okuma konumunu kullan",Icons.Rounded.MenuBook,Modifier.fillMaxWidth(),takePosition){
+                if(!busy&&current()){
+                    val next=HayBookLibrary.progressPlan(candidate.expected,candidate.incoming,!takePosition)
+                    if(next!=null){takePosition=!takePosition;preview=next}
+                }
+            }
+            BookKey("Birleştirmeyi onayla",Icons.Rounded.Check,Modifier.fillMaxWidth()){
+                if(!busy&&current()&&beginApply()){
+                    busy=true
+                    scope.launch(start=kotlinx.coroutines.CoroutineStart.UNDISPATCHED){
+                        try{
+                            val ok=withContext(Dispatchers.IO){HayBookLibrary.applyProgressTransfer(ctx,candidate)}
+                            if(current()){status=if(ok)"İlerleme birleştirildi; kitap çoğaltılmadı." else "Kayıt değişti; dosyayı tekrar incele.";preview=null}
+                        }finally{busy=false;finishApply()}
+                    }
+                }
+            }
+            BookKey("İçe aktarmadan vazgeç",Icons.Rounded.Close,Modifier.fillMaxWidth()){if(!busy)preview=null}
+        }
+        if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(status.isNotBlank())Text(status,color=BookGold,fontSize=12.sp)
     }
 }
