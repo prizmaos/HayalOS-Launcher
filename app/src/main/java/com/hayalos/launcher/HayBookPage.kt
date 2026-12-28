@@ -435,7 +435,27 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
     LaunchedEffect(doublePage,landscape){page=spreadStart(speakPage)}
     val lifecycle=androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     var foreground by remember{mutableStateOf(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))}
-    DisposableEffect(lifecycle){val observer=androidx.lifecycle.LifecycleEventObserver{_,_->foreground=lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)};lifecycle.addObserver(observer);onDispose{lifecycle.removeObserver(observer)}}
+    var paceResumed by remember(lifecycle){mutableStateOf(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))}
+    var paceEpoch by remember(lifecycle){mutableIntStateOf(0)}
+    DisposableEffect(lifecycle){
+        val observer=androidx.lifecycle.LifecycleEventObserver{_,_->
+            foreground=lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            paceResumed=lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+            if(!paceResumed)paceEpoch++
+        }
+        lifecycle.addObserver(observer);onDispose{lifecycle.removeObserver(observer)}
+    }
+    val paceKey=HayBookReadingPacePolicy.bookKey(studyProfile.name,chosen)
+    var paceEnabled by remember(studyProfile){mutableStateOf(HayBookReadingPaceStore.enabled(ctx,studyProfile.name))}
+    var paceSamples by remember(studyProfile,chosen){mutableStateOf(HayBookReadingPaceStore.read(ctx,studyProfile.name,chosen))}
+    var paceVisit by remember(studyProfile,chosen){mutableStateOf<HayBookReadingPacePolicy.PageVisit?>(null)}
+    var paceMessage by remember(studyProfile,chosen){mutableStateOf("")}
+    val paceEligible=paceEnabled&&paceKey!=null&&HayBookReadingPaceStore.enabled(ctx,studyProfile.name)&&
+        paceResumed&&!showLibrary&&!examOpen&&dialog.isBlank()&&!audio&&!doublePage&&!busy&&!turning&&
+        !speaking&&!previewing&&loadedId==chosen&&textPages.getOrNull(page)?.isNotBlank()==true
+    LaunchedEffect(paceEligible,paceKey,page,paceEpoch,loaded){
+        paceVisit=paceKey?.let{HayBookReadingPacePolicy.start(it,page,android.os.SystemClock.elapsedRealtime(),paceEligible)}
+    }
 
     SideEffect{HayBookStudyQuiet.update(studyToken,study?.quietActive==true&&study?.bookId==chosen&&foreground&&!showLibrary&&!examOpen)}
     LaunchedEffect(study?.bookId,study?.focusEnd,chosen,foreground,showLibrary,examOpen,studyProfile){
@@ -460,22 +480,6 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
     DisposableEffect(Unit){onDispose{HayTvPhoneRemote.updateBookStatus(null)}}
     fun stopSpeech(){speech.stop();speaking=false;previewing=false}
     LaunchedEffect(foreground){if(!foreground)stopSpeech()}
-    var paceBookId by remember{mutableStateOf("")}
-    var pacePage by remember{mutableIntStateOf(-1)}
-    var paceEnteredMs by remember{mutableLongStateOf(0L)}
-    LaunchedEffect(chosen,loadedId,page,foreground,showLibrary,examOpen,book?.format){
-        val nowMs=android.os.SystemClock.elapsedRealtime()
-        val readingActive=foreground&&!showLibrary&&!examOpen&&book!=null&&loadedId==chosen&&!HayBookLibrary.isAudio(book!!)
-        if(readingActive){
-            if(paceBookId==chosen&&pacePage>=0&&pacePage!=page&&paceEnteredMs>0L){
-                val elapsedSec=(nowMs-paceEnteredMs)/1000L
-                HayBookReadingPaceStore.record(ctx,chosen,elapsedSec)
-            }
-            paceBookId=chosen;pacePage=page;paceEnteredMs=nowMs
-        }else{
-            paceEnteredMs=0L
-        }
-    }
     fun savePosition(){if(chosen.isNotBlank()&&loaded!=null&&loadedId==chosen)HayBookLibrary.savePosition(ctx,chosen,HayBookPosition(speakPage,offset,audioMs))}
     LaunchedEffect(sleepTimer,chosen,foreground,showLibrary,examOpen){
         val timer=sleepTimer?:return@LaunchedEffect
@@ -692,18 +696,37 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
         if(previewing){if(done||msg.isNotBlank()){previewing=false;if(msg.isNotBlank())error=msg}}else
         if(msg.isNotBlank()){error=msg;stopSpeech()}else if(done){if(speaking&&speechChunkEnd<(textPages.getOrNull(speakPage)?.length?:0)){val current=textPages[speakPage];var next=speechChunkEnd;while(next<current.length&&current[next].isWhitespace())next++;if(next<current.length)startSpeech(speakPage,next)else{offset=current.length;speaking=false;if(autoRead&&speakPage+1<textPages.size){val following=speakPage+1;page=spreadStart(following);startSpeech(following,0)}}}else if(speaking&&autoRead&&speakPage+1<textPages.size){val next=speakPage+1;page=spreadStart(next);startSpeech(next,0)}else{offset=textPages.getOrNull(speakPage)?.length?:0;speaking=false}}else if(speaking&&loadedId==book?.id&&HayBookCursorPolicy.validEngineRange(textPages.getOrNull(speakPage).orEmpty(),s,e,speechChunkEnd)){offset=s;speakEnd=e}
     }}
-    fun jump(next:Int,nextOffset:Int=0){if(total<=0)return;searchFocus=null;stopSpeech();speakPage=next.coerceIn(0,total-1);page=spreadStart(speakPage);offset=nextOffset.coerceIn(0,textPages.getOrNull(speakPage)?.length?:0);speakEnd=(offset+1).coerceAtMost(textPages.getOrNull(speakPage)?.length?:0)}
+    fun jump(next:Int,nextOffset:Int=0){if(total<=0)return;paceVisit=null;searchFocus=null;stopSpeech();speakPage=next.coerceIn(0,total-1);page=spreadStart(speakPage);offset=nextOffset.coerceIn(0,textPages.getOrNull(speakPage)?.length?:0);speakEnd=(offset+1).coerceAtMost(textPages.getOrNull(speakPage)?.length?:0)}
     val paperAudio=remember{BookPaperSound()}
     DisposableEffect(paperAudio){onDispose{paperAudio.close()}}
     fun turn(delta:Int,spread:Boolean=doublePage&&landscape){
         if(turning||total==0||audio)return
         val target=(page+delta*(if(spread)2 else 1)).coerceAtLeast(0)
         if(target>=total||target==page)return
+        val sampledBook=chosen;val sampledContent=loaded;val sampledProfile=studyProfile;val sampledEpoch=paceEpoch
+        val paceSeconds=paceKey?.let{HayBookReadingPacePolicy.sample(paceVisit,it,page,target,
+            android.os.SystemClock.elapsedRealtime(),paceEligible&&!spread&&delta==1&&
+            lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))}
+        paceVisit=null
         turning=true
         if(pageSound)paperAudio.play()
         stopSpeech()
         val physical=HayBookComicPolicy.physicalDelta(delta,comicRtl)
-        scope.launch{try{if(animate)flip.animateTo(if(physical>0)-86f else 86f,tween(240));jump(target);if(animate){flip.snapTo(if(physical>0)88f else -88f);flip.animateTo(0f,tween(310))}}finally{turning=false;flip.snapTo(0f)}}
+        scope.launch{
+            try{
+                if(animate)flip.animateTo(if(physical>0)-86f else 86f,tween(240))
+                jump(target)
+                if(paceSeconds!=null&&page==target&&sampledEpoch==paceEpoch&&sampledBook==chosen&&loadedId==sampledBook&&
+                    sampledContent===loaded&&AdvancedPrefs.get(ctx).profile==sampledProfile&&paceEnabled&&
+                    !showLibrary&&!examOpen&&dialog.isBlank()&&!busy&&!doublePage&&
+                    lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)){
+                    if(HayBookReadingPaceStore.append(ctx,sampledProfile.name,sampledBook,paceSeconds)){
+                        paceSamples=HayBookReadingPaceStore.read(ctx,sampledProfile.name,sampledBook);paceMessage=""
+                    }else paceMessage="Süre kaydı kaydedilemedi; önceki ölçümler korundu."
+                }
+                if(animate){flip.snapTo(if(physical>0)88f else -88f);flip.animateTo(0f,tween(310))}
+            }finally{turning=false;flip.snapTo(0f)}
+        }
     }
     fun toggleRead(){if(book?.origin?.startsWith("Tanzil Quran Text")==true){error="Kur’an tilaveti için Dinî ve Antik Eserler içindeki gerçek okuyucu kaynağını kullan. Sistem TTS tilavet değildir.";return};if(audio){audioToggle=if(audioToggle<0)1 else audioToggle+1;return};if(speaking){stopSpeech();return};if(textPages.isEmpty()){error="Bu dosya görsel sayfalardan oluşuyor; metin seslendirme desteklenmiyor.";return};val current=textPages.getOrNull(speakPage)?:return;if(offset>=current.length&&speakPage<textPages.lastIndex){val next=speakPage+1;page=spreadStart(next);startSpeech(next,0)}else startSpeech(speakPage,if(offset>=current.length)0 else offset)}
     fun readingCursor(index:Int):HayBookCursorPolicy.Range?{
@@ -1061,6 +1084,17 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                     }
                     if(controls){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){BookKey("Önceki",Icons.Rounded.SkipPrevious,Modifier.weight(1f).focusRequester(readerFocus)){turn(-1,spread)};BookKey("Sayfa "+(if(total>0)page+1 else 0)+" / "+total,Icons.Rounded.MenuBook,Modifier.weight(1f)){pageDraft=(page+1).toString();dialog="Sayfaya Git"};BookKey("Sonraki",Icons.Rounded.SkipNext,Modifier.weight(1f)){turn(1,spread)}}
                         if(total>0)LinearProgressIndicator(progress={((page+1f)/total).coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth().height(3.dp),color=BookGold,trackColor=Color(0xFF483C30))
+                        if(paceEnabled&&HayBookReadingPaceStore.allowed(ctx,studyProfile.name)&&loadedId==chosen&&textPages.isNotEmpty()){
+                            val estimate=HayBookReadingPacePolicy.formatEtaTurkish(
+                                HayBookReadingPacePolicy.remainingMinutes(page,total,paceSamples.orEmpty()))
+                            Text(when{
+                                paceMessage.isNotBlank()->paceMessage
+                                paceSamples==null->"Okuma süresi kaydı okunamadı."
+                                doublePage->"Süre tahmini için tek sayfaya geç."
+                                estimate!=null->"Yaklaşık kalan okuma süresi • $estimate"
+                                else->"Süre tahmini için en az iki uygun sayfa geçişi gerekli."
+                            },color=BookMuted,fontSize=11.sp,modifier=Modifier.testTag("haybook-reading-pace"))
+                        }
                     }
                 }
                 if(controls){BookPanel(Modifier.fillMaxWidth()){
@@ -1098,6 +1132,8 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                     if(book!=null)BookKey(if(sleepTimer!=null)"Uyku • %02d:%02d".format(sleepSeconds/60,sleepSeconds%60) else "Uyku zamanlayıcısı",Icons.Rounded.Timer,Modifier.fillMaxWidth(),sleepTimer!=null,contentId="book_sleep_timer"){dialog="Uyku zamanlayıcısı"}
                     if(sleepMessage.isNotBlank())Text(sleepMessage,color=BookMuted,fontSize=11.sp)
                     if(book!=null)BookKey("Çalışma oturumu",Icons.Rounded.Timer,Modifier.fillMaxWidth(),study!=null,contentId="book_study_timer"){dialog="Çalışma oturumu"}
+                    if(!audio&&book!=null&&loadedId==chosen&&textPages.isNotEmpty()&&HayBookReadingPaceStore.allowed(ctx,studyProfile.name))
+                        BookKey("Okuma süresi tahmini",Icons.Rounded.Timer,Modifier.fillMaxWidth(),paceEnabled,contentId="book_reading_pace"){dialog="Okuma süresi tahmini"}
 
                     if(!audio&&textPages.isNotEmpty()&&loadedId==book?.id)BookKey("Metinde ara",Icons.Rounded.Search,Modifier.fillMaxWidth()){dialog="Kitap içinde ara"}
                     if(wordbookAllowed)BookKey("Kelime defteri",Icons.Rounded.Quiz,Modifier.fillMaxWidth(),contentId="wordbook_candidates"){openWordbook()}
@@ -1233,6 +1269,29 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
         AlertDialog(onDismissRequest={if(previewing)stopSpeech();dialog="";textFocus=false},containerColor=visiblePalette.surface,title={Text(dialog,color=BookGold,fontWeight=FontWeight.Bold)},text={
         Column(Modifier.heightIn(max=380.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
             when(dialog){
+                "Okuma süresi tahmini" -> {
+                    val allowed=HayBookReadingPaceStore.allowed(ctx,studyProfile.name)&&!showLibrary&&!audio&&loadedId==chosen
+                    if(allowed){
+                        Text("İsteğe bağlı tahmin; tek sayfada, ön planda ve seslendirme kapalıyken sayfanın ekranda kaldığı 10–600 saniyelik ardışık geçişlerden hesaplanır. Kitap metni ve içerik dışarı gönderilmez. Her profil ve kitap ayrı tutulur.",color=BookInk,fontSize=12.sp)
+                        BookKey(if(paceEnabled)"Tahmin açık" else "Tahmin kapalı",Icons.Rounded.Timer,Modifier.fillMaxWidth(),paceEnabled){
+                            if(HayBookReadingPaceStore.setEnabled(ctx,studyProfile.name,!paceEnabled)){
+                                paceEnabled=!paceEnabled;paceVisit=null;paceMessage=""
+                            }else error="Okuma süresi tercihi kaydedilemedi."
+                        }
+                        Text("Bu kitapta ölçülen sayfa: ${paceSamples?.size?:0} / ${HayBookReadingPacePolicy.MAX_SAMPLES}",color=BookMuted,fontSize=11.sp)
+                        if(paceSamples==null||paceSamples?.isNotEmpty()==true){
+                            BookKey("Bu kitabın süre kaydını temizle",Icons.Rounded.Restore,Modifier.fillMaxWidth()){dialog="Okuma süresi verisini temizle"}
+                        }
+                    }else Text("Önce desteklenen metinli kitabı aç.",color=BookMuted)
+                }
+                "Okuma süresi verisini temizle" -> {
+                    Text("Yalnız bu kitap ve mevcut profilin süre ölçümleri silinir. Okuma konumu, notlar ve diğer kitaplar korunur.",color=BookInk,fontSize=12.sp)
+                    BookKey("Bu kitabın süre kaydını temizle",Icons.Rounded.Delete,Modifier.fillMaxWidth()){
+                        if(!showLibrary&&loadedId==chosen&&HayBookReadingPaceStore.clear(ctx,studyProfile.name,chosen)){
+                            paceSamples=HayBookReadingPaceStore.read(ctx,studyProfile.name,chosen);paceVisit=null;paceMessage="";dialog=""
+                        }else error="Okuma süresi kaydı temizlenemedi."
+                    }
+                }
                 "Çizgi roman görünümü" -> {
                     var draft by remember(chosen,comicView){mutableStateOf(comicView)}
                     if(canComic&&!showLibrary){
@@ -1366,10 +1425,16 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                                 val position=(saved.page.toLong().coerceAtLeast(0)+1).coerceAtMost(Int.MAX_VALUE.toLong())
                                 Text(if(knownPages>0)"Sayfa ${position.coerceAtMost(knownPages.toLong())} / $knownPages" else "Kaldığın sayfa $position • Toplam sayfa henüz doğrulanmadı",color=BookInk,fontSize=12.sp)
                                 if(knownPages>0)LinearProgressIndicator(progress={(position.toFloat()/knownPages).coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth(),color=BookGold)
-                                val etaText=remember(entry.id,saved.page,knownPages,openedRevision){
-                                    if(knownPages>0)HayBookReadingPaceStore.etaLabel(ctx,entry.id,saved.page,knownPages) else null
+                                // The detail card uses the same opt-in samples as the live reader, never the old unscoped history.
+                                val etaText=remember(entry.id,saved.page,knownPages,openedRevision,studyProfile,paceEnabled,paceSamples){
+                                    if(knownPages>0&&paceEnabled&&HayBookReadingPaceStore.enabled(ctx,studyProfile.name)){
+                                        HayBookReadingPaceStore.read(ctx,studyProfile.name,entry.id)?.let{samples->
+                                            HayBookReadingPacePolicy.formatEtaTurkish(HayBookReadingPacePolicy.remainingMinutes(saved.page,knownPages,samples))
+                                        }
+                                    }else null
                                 }
-                                if(etaText!=null)Text("Tahmini kalan süre (ölçülen okuma hızına göre): $etaText",color=BookMuted,fontSize=11.sp)
+                                if(etaText!=null&&HayBookReadingPaceStore.enabled(ctx,studyProfile.name))
+                                    Text("Tahmini kalan süre (ölçülen okuma hızına göre): $etaText",color=BookMuted,fontSize=11.sp,modifier=Modifier.testTag("haybook-detail-reading-pace"))
                             }
                             Text("Yer işareti: $markCount • Not: $noteCount",color=BookMuted,fontSize=12.sp)
                         }

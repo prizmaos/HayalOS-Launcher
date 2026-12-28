@@ -151,6 +151,21 @@ private fun examOpen(ctx:Context,url:String){runCatching{ctx.startActivity(Inten
     var history by remember{mutableStateOf(prefs?.getString("history","").orEmpty())}
     var drivingResults by remember{mutableStateOf(prefs?.getString("driving_last10","").orEmpty())}
     var wrong by remember{mutableStateOf(prefs?.getStringSet("wrong",emptySet()).orEmpty().toSet())}
+    var leitnerEnabled by remember(profile){mutableStateOf(HayBookLeitnerStore.enabled(ctx,profile.name))}
+    var leitnerSnapshot by remember(profile){mutableStateOf(HayBookLeitnerStore.read(ctx,profile.name))}
+    var leitnerClock by remember(profile){mutableLongStateOf(System.currentTimeMillis())}
+    var leitnerResetConfirm by remember(profile){mutableStateOf(false)}
+    var leitnerMessage by rememberSaveable{mutableStateOf("")}
+    var sessionLeitnerKey by rememberSaveable{mutableStateOf("")}
+    var sessionLeitnerEnabled by rememberSaveable{mutableStateOf(false)}
+    LaunchedEffect(active,leitnerEnabled,profile){
+        if(!active&&leitnerEnabled){
+            while(stillCurrent()&&HayBookLeitnerStore.enabled(ctx,profile.name)){
+                leitnerClock=System.currentTimeMillis()
+                delay(60_000L)
+            }
+        }
+    }
     val first=remember{FocusRequester()}
     fun reloadBank(){if(!stillCurrent())return;scope.launch{try{bank=withContext(Dispatchers.IO){HayExamBank.load(ctx)};error=""}catch(c:CancellationException){throw c}catch(e:Exception){error=e.message.orEmpty()}}}
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
@@ -199,17 +214,26 @@ private fun examOpen(ctx:Context,url:String){runCatching{ctx.startActivity(Inten
         history=(java.text.DateFormat.getDateTimeInstance().format(java.util.Date())+" • "+group+" • "+correct+"/"+questions.size+" doğru, "+wrongCount+" yanlış\n"+history).take(6000)
         if(group=="Ehliyet"&&!practice){val score=correct*100/questions.size;val line=java.text.DateFormat.getDateTimeInstance().format(java.util.Date())+" • "+(if(questions.map{it.exam}.distinct().size>1)"Karma ehliyet denemesi" else questions.first().exam)+" • "+score+"/100 • "+correct+" doğru, "+wrongCount+" yanlış, "+(questions.size-correct-wrongCount)+" boş • "+(if(score>=70)"Başarılı" else "Tekrar çalış");drivingResults=(listOf(line)+drivingResults.lines().filter{it.isNotBlank()}).take(10).joinToString("\n")}
         if(stillCurrent())prefs?.edit()?.putString("history",history)?.putString("driving_last10",drivingResults)?.putStringSet("wrong",wrong)?.apply()
-        if(stillCurrent()){
-            val outcomes=questions.indices.map{idx->questions[idx].id to (answerList.getOrNull(idx)==questions[idx].correct)}
-            HayBookLeitnerStore.recordResults(ctx,profile.name,outcomes)
-        }
         if(attemptOwner&&HayBookLearningStats.allowed(ctx))HayBookLearningStats.recordAttempt(ctx,
             HayBookLearningPolicy.Attempt(attemptId,System.currentTimeMillis(),group.trim().take(80),practice,correct,wrongCount,questions.size))
+        if(practice&&sessionLeitnerEnabled&&leitnerEnabled&&stillCurrent()&&HayBookLeitnerStore.enabled(ctx,profile.name)){
+            if(answerList.none{it>=0})leitnerMessage="Tekrar planına eklenen cevap yok; boş sorular değiştirilmedi."
+            else{
+                val outcome=HayBookLeitnerStore.record(ctx,profile.name,attemptId,questions,answerList,sessionLeitnerKey,System.currentTimeMillis())
+                leitnerMessage=when{
+                    outcome==null->"Aralıklı tekrar planı güncellenemedi; mevcut plan korundu."
+                    outcome.duplicate->"Bu çalışma oturumu tekrar planına zaten işlendi."
+                    outcome.skipped>0->"${outcome.updated} soru planlandı; ${outcome.skipped} yeni soru yer sınırından eklenemedi."
+                    else->"${outcome.updated} cevap tekrar planına işlendi."
+                }
+                leitnerSnapshot=HayBookLeitnerStore.read(ctx,profile.name)
+            }
+        }
         result=true;confirm=false
     }
-    fun start(list:List<HayExamQuestion>,minutes:Int,learn:Boolean){if(!stillCurrent()||list.isEmpty()||list.any{!HayExamReviewPolicy.canAccess(profile.name,it.group)||byId[it.id]!=it}||list.map{it.id}.distinct().size!=list.size)return;attemptId=java.util.UUID.randomUUID().toString();attemptOwner=HayBookLearningStats.allowed(ctx);sessionIds=list.map{it.id};answerList=List(list.size){-1};sessionConfidence=confidenceEnabled;confidence=List(list.size){0};flags=emptyList();index=0;practice=learn;now=android.os.SystemClock.elapsedRealtime();deadline=if(learn)0 else now+minutes*60000L;active=true;result=false}
+    fun start(list:List<HayExamQuestion>,minutes:Int,learn:Boolean){if(!stillCurrent()||list.isEmpty()||list.any{!HayExamReviewPolicy.canAccess(profile.name,it.group)||byId[it.id]!=it}||list.map{it.id}.distinct().size!=list.size)return;leitnerMessage="";sessionLeitnerEnabled=learn&&leitnerEnabled&&HayBookLeitnerStore.enabled(ctx,profile.name);sessionLeitnerKey=if(sessionLeitnerEnabled)HayBookLeitnerStore.sessionKey(list).orEmpty() else "";attemptId=java.util.UUID.randomUUID().toString();attemptOwner=HayBookLearningStats.allowed(ctx);sessionIds=list.map{it.id};answerList=List(list.size){-1};sessionConfidence=confidenceEnabled;confidence=List(list.size){0};flags=emptyList();index=0;practice=learn;now=android.os.SystemClock.elapsedRealtime();deadline=if(learn)0 else now+minutes*60000L;active=true;result=false}
     fun startDriving(){val quotas=linkedMapOf("İlk Yardım" to 12,"Trafik ve Çevre" to 23,"Araç Tekniği" to 9,"Trafik Adabı" to 6);val selected=quotas.flatMap{(section,count)->bank.filter{it.group=="Ehliyet"&&it.section==section}.shuffled().take(count)};if(selected.size!=50){error="50 soruluk sınav için soru bankası eksik.";return};group="Ehliyet";start(selected.shuffled(),45,false)}
-    fun back(){when{pendingQuestionImport!=null&&!questionImportBusy->pendingQuestionImport=null;confirm->confirm=false;active&&!result->confirm=true;active->{active=false;result=false};else->onBack()}}
+    fun back(){when{leitnerResetConfirm->leitnerResetConfirm=false;pendingQuestionImport!=null&&!questionImportBusy->pendingQuestionImport=null;confirm->confirm=false;active&&!result->confirm=true;active->{active=false;result=false};else->onBack()}}
     fun choose(i:Int){if(!stillCurrent()||result||q==null||i !in q.options.indices||index !in answerList.indices||(practice&&answerList[index]>=0))return;answerList=answerList.toMutableList().also{it[index]=i}}
     fun step(n:Int){if(stillCurrent()&&questions.isNotEmpty())index=(index+n).coerceIn(0,questions.lastIndex)}
     var readingQuestion by remember{mutableStateOf(false)}
@@ -306,15 +330,33 @@ private fun examOpen(ctx:Context,url:String){runCatching{ctx.startActivity(Inten
                             if(retry.isNotEmpty())BookKey("Tekrar çöz · ${retry.size} soru",Icons.Rounded.Refresh,Modifier.fillMaxWidth()){start(retry,0,true)}
                             else Text("Bu konuda kayıtlı eksik cevap yok.",color=muted,fontSize=12.sp)
                         }
-                        val leitnerDue=remember(filtered,history,active,reviewLimit,profile){
-                            HayBookLeitnerStore.dueQuestions(ctx,profile.name,filtered,limit=reviewLimit)
-                        }
-                        if(profile!=HayalProfile.GUEST){
+                        if(HayBookLeitnerStore.allowed(ctx,profile.name)){
                             BookPanel(Modifier.fillMaxWidth()){
-                                Text("Aralıklı tekrar (Leitner) · ${leitnerDue.size}",color=gold,fontSize=15.sp,fontWeight=FontWeight.Bold)
-                                Text("5 kutulu tekrar planı • doğru yanıt aralığı uzatır, yanlış yanıt başa alır.",color=muted,fontSize=11.sp)
-                                if(leitnerDue.isNotEmpty())BookKey("Tekrarı başlat · ${leitnerDue.size} soru",Icons.Rounded.AutoAwesome,Modifier.fillMaxWidth()){start(leitnerDue,0,true)}
-                                else Text("Bugün tekrar zamanı gelen kart yok.",color=muted,fontSize=12.sp)
+                                Text("Aralıklı tekrar • 5 kutu",color=gold,fontSize=16.sp,fontWeight=FontWeight.Bold)
+                                Text("Konu çalışması bittiğinde yalnız cevaplanan sorular planlanır. Doğru cevapta kutu ilerler; yanlışta ilk kutuya dönülür. Boş cevap ve süreli sınav planı değiştirmez.",color=muted,fontSize=11.sp)
+                                BookKey(if(leitnerEnabled)"Tekrar planı açık" else "Tekrar planı kapalı",Icons.Rounded.CheckCircle,Modifier.fillMaxWidth(),leitnerEnabled,contentId="leitner_enable"){
+                                    if(stillCurrent()){
+                                        if(HayBookLeitnerStore.setEnabled(ctx,profile.name,!leitnerEnabled)){
+                                            leitnerEnabled=!leitnerEnabled;leitnerSnapshot=HayBookLeitnerStore.read(ctx,profile.name);leitnerClock=System.currentTimeMillis();leitnerMessage=""
+                                        }else error="Tekrar tercihi kaydedilemedi."
+                                    }
+                                }
+                                if(leitnerEnabled){
+                                    val due=remember(filtered,leitnerSnapshot,leitnerClock,profile,reviewLimit){HayBookLeitnerStore.due(filtered,leitnerSnapshot,profile.name,leitnerClock,reviewLimit.coerceAtMost(20)).filter{byId[it.id]==it}}
+                                    if(leitnerSnapshot==null)Text("Tekrar kaydı okunamadı.",color=muted,fontSize=12.sp)
+                                    else if(due.isEmpty())Text("Bu konuda zamanı gelmiş soru yok. Konu çalışması yaparak planı oluştur.",color=muted,fontSize=12.sp)
+                                    else BookKey("Zamanı gelen soruları çöz • ${due.size}",Icons.Rounded.Refresh,Modifier.fillMaxWidth(),contentId="leitner_due"){
+                                        if(stillCurrent()&&HayBookLeitnerStore.enabled(ctx,profile.name)){
+                                            val fresh=HayBookLeitnerStore.read(ctx,profile.name)
+                                            val ready=HayBookLeitnerStore.due(filtered,fresh,profile.name,System.currentTimeMillis(),reviewLimit.coerceAtMost(20)).filter{byId[it.id]==it}
+                                            leitnerSnapshot=fresh
+                                            if(ready.isNotEmpty())start(ready,0,true)else error="Şu anda tekrar edilecek soru bulunamadı."
+                                        }
+                                    }
+                                    Text("Her turda en fazla 20 soru · Bu profil ve mevcut konu",color=muted,fontSize=10.sp)
+                                }
+                                if(leitnerSnapshot==null||leitnerSnapshot?.cards?.isNotEmpty()==true)
+                                    BookKey("Bu profilin tekrar planını temizle",Icons.Rounded.Restore,Modifier.fillMaxWidth()){leitnerResetConfirm=true}
                             }
                         }
                         if(group=="Ehliyet"){BookPanel(Modifier.fillMaxWidth()){Text("GERÇEK SINAV DÜZENİNDE DENEME",color=gold,fontSize=18.sp,fontWeight=FontWeight.Bold);Text("50 soru • 45 dakika • 70 puan başarı sınırı",color=ink,fontSize=14.sp);Text("23 Trafik ve çevre · 12 İlk yardım · 9 Araç tekniği · 6 Trafik adabı",color=muted,fontSize=12.sp);Text("Sınav sırasında cevap açıklaması gösterilmez. Süre dolunca değerlendirilir. Alıştırma sorularıyla simülasyondur, resmî sınav değildir.",color=muted,fontSize=11.sp);BookKey("Sınavı başlat",Icons.Rounded.PlayArrow,Modifier.fillMaxWidth()){startDriving()}}}
@@ -340,6 +382,7 @@ private fun examOpen(ctx:Context,url:String){runCatching{ctx.startActivity(Inten
                 val questionPanel:@Composable ()->Unit={
                     BookPanel(Modifier.fillMaxWidth()){
                         if(result){val correct=questions.indices.count{answerList.getOrNull(it)==questions[it].correct};val blank=answerList.count{it<0};Text("Sonuç • "+(correct*100/questions.size)+" / 100",color=gold,fontSize=25.sp,fontWeight=FontWeight.Bold);Text("$correct doğru • "+(questions.size-correct-blank)+" yanlış • $blank boş",color=ink,fontSize=14.sp)
+                            if(leitnerMessage.isNotBlank())Text(leitnerMessage,color=muted,fontSize=12.sp)
                             if(reviewIndices.isEmpty())Text("Tüm cevaplar doğru.",color=gold,fontSize=13.sp)
                             else {
                                 Text("Yanlış ve boş cevaplar: "+reviewIndices.size,color=muted,fontSize=12.sp)
@@ -424,6 +467,17 @@ private fun examOpen(ctx:Context,url:String){runCatching{ctx.startActivity(Inten
         }
     }
     }
+    if(leitnerResetConfirm&&!active)AlertDialog(
+        onDismissRequest={leitnerResetConfirm=false},
+        title={HayalDialogFocusGuard("haybook_leitner_reset");Text("Tekrar planını temizle")},
+        text={Text("Yalnız mevcut profilin aralıklı tekrar planı silinir. Deneme sonuçları ve yanlış-cevap geçmişi korunur.")},
+        confirmButton={TextButton(onClick={
+            if(stillCurrent()&&!active&&HayBookLeitnerStore.clear(ctx,profile.name)){leitnerSnapshot=HayBookLeitnerStore.read(ctx,profile.name);leitnerMessage=""}
+            else error="Tekrar planı temizlenemedi."
+            leitnerResetConfirm=false
+        }){Text("Temizle")}},
+        dismissButton={TextButton(onClick={leitnerResetConfirm=false}){Text("Vazgeç")}}
+    )
     if(confirm)AlertDialog(
         onDismissRequest={confirm=false},
         title={
