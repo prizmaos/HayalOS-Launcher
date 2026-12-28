@@ -18,9 +18,9 @@ class SettingsScreenAuditTest {
     // Independent of the badges rendered by SettingsPage. Never invoke destructive
     // actions, Android permission dialogs, account or backup flows in a row sweep.
     private val counts = mapOf(
-        1 to 12, 2 to 7, 3 to 19, 4 to 16, 5 to 24, 6 to 13, 7 to 14, 8 to 10,
-        9 to 8, 10 to 13, 12 to 6, 13 to 17, 14 to 26, 16 to 5, 18 to 2,
-        19 to 182, 20 to 226, 21 to 15
+        1 to 13, 2 to 9, 3 to 19, 4 to 16, 5 to 24, 6 to 13, 7 to 15, 8 to 12,
+        9 to 8, 10 to 17, 12 to 6, 13 to 18, 14 to 29, 16 to 8, 18 to 2,
+        19 to 182, 20 to 228, 21 to 15
     )
 
     private val routes = mapOf(
@@ -40,13 +40,15 @@ class SettingsScreenAuditTest {
         (10 to "İzin ve erişim merkezi") to "permissions",
         (10 to "Bildirim merkezi") to "notif",
         (12 to "Güncelleme Merkezi") to "update",
+        (16 to "Canlı ağ laboratuvarı") to "perf",
         (16 to "Bluetooth aksesuar ve kulaklık eşleme") to Settings.ACTION_BLUETOOTH_SETTINGS,
         (16 to "Fiziksel klavye ve harici giriş düzeni") to Settings.ACTION_HARD_KEYBOARD_SETTINGS,
-        (16 to "Harici bellek ve USB depolama") to Settings.ACTION_MEMORY_CARD_SETTINGS,
+        (16 to "Harici bellek ve USB depolama") to "storage_overview",
         (16 to "HDMI ve TV giriş kaynakları") to "advanced_security",
         (16 to "Altyazı ve sistem erişilebilirlik tercihleri") to Settings.ACTION_CAPTIONING_SETTINGS,
         (14 to "Modül ve bileşen merkezi") to "modules",
         (14 to "Android görüntü ayarları") to Settings.ACTION_DISPLAY_SETTINGS,
+        (14 to "TV güvenli alan kalibrasyonu") to "safe_area",
         (14 to "Android ağ ayarları") to Settings.ACTION_WIFI_SETTINGS,
         (14 to "Tarih ve saat") to Settings.ACTION_DATE_SETTINGS,
         (14 to "Dil ve bölge") to Settings.ACTION_LOCALE_SETTINGS,
@@ -54,6 +56,7 @@ class SettingsScreenAuditTest {
         (14 to "Pil tasarrufu") to Settings.ACTION_BATTERY_SAVER_SETTINGS,
         (14 to "Güvenlik ve ekran kilidi") to Settings.ACTION_SECURITY_SETTINGS,
         (14 to "Depolama yönetimi") to Settings.ACTION_INTERNAL_STORAGE_SETTINGS,
+        (14 to "HayalOS depolama merkezi") to "storage_overview",
         (14 to "Geliştirici seçenekleri") to Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
         (14 to "Cihaz hakkında") to Settings.ACTION_DEVICE_INFO_SETTINGS,
         (14 to "Varsayılan uygulamalar") to Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS,
@@ -81,13 +84,20 @@ class SettingsScreenAuditTest {
 
     private fun verifyChangeAndUndo(node: SemanticsNodeInteraction, title: String) {
         val original = displayedValue(node)
+        val undo = screen.onNodeWithTag("settings-undo")
+        undo.assertDoesNotExist()
         node.performClick()
+        try {
+            undo.assertIsDisplayed().assertHasClickAction().assert(hasText("Geri al:", substring = true))
+        } catch (failure: AssertionError) {
+            throw AssertionError("$title için geri alma düğmesi görünür değil", failure)
+        }
         try {
             assertNotEquals("$title ekranda değişmedi", original, displayedValue(node))
         } finally {
-            screen.onNodeWithText("Geri al:", substring = true)
-                .assertIsDisplayed().performClick()
+            undo.performClick()
         }
+        undo.assertDoesNotExist()
         assertEquals("$title geri alınamadı", original, displayedValue(node))
     }
 
@@ -226,6 +236,25 @@ class SettingsScreenAuditTest {
         screen.onNodeWithTag("settings-row-0").assertDoesNotExist()
     }
 
+    @Test fun undoRemainsInViewAfterScrollingQuickActions() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("settings_undo_visibility", Context.MODE_PRIVATE)
+        val oldMode = SettingsCenterStore.viewMode(context)
+        val ui = UiCtx(Cfg(prefs), Store(prefs, context, db = null, migrateLegacy = false), Live(), emptyList(),
+            {}, {}, {}, {}, {}, {}, {})
+        try {
+            SettingsCenterStore.setViewMode(context, SettingsViewMode.ADVANCED)
+            screen.setContent { SettingsPage(ui, emptyList(), initialAppearance = true) {} }
+            screen.onNodeWithTag("settings-quick-actions").performScrollToNode(hasText("Yardım"))
+            screen.onNodeWithText("Yardım").assertIsDisplayed()
+            val panel = screen.onNode(hasText("Panel şeffaflığı") and hasAnyAncestor(hasTestTag("settings-tab-1")))
+                .performScrollTo().assertIsDisplayed()
+            verifyChangeAndUndo(panel, "Panel şeffaflığı")
+        } finally {
+            SettingsCenterStore.setViewMode(context, oldMode)
+        }
+    }
+
     @Test fun settingsAcrossAllTabsRenderAndDispatch() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("settings_ui_audit", Context.MODE_PRIVATE)
@@ -247,7 +276,7 @@ class SettingsScreenAuditTest {
                     screen.onNodeWithTag("settings-category-$tab").performClick()
                     val list = screen.onNodeWithTag("settings-tab-$tab")
                     val count = counts.getValue(tab)
-                    if (tab == 14) screen.onNodeWithTag("settings-category-14").assert(hasText("26"))
+                    screen.onNodeWithTag("settings-category-$tab").assert(hasText("($count)", substring = true))
                     repeat(count) { row ->
                         list.performScrollToIndex(row)
                         val node = screen.onNode(hasTestTag("settings-row-$row") and hasAnyAncestor(hasTestTag("settings-tab-$tab")))
@@ -266,9 +295,20 @@ class SettingsScreenAuditTest {
                                     assertEquals(title, routes.getValue(routeKey), actions.last())
                                 }
                             }
-                            tab in 19..21 || (tab == 5 && row in 18..23) || (tab == 1 && row in listOf(1,2,5,6,7)) ->
+                            tab in 19..21 || (tab == 5 && row in 18..23) ||
+                                (tab == 1 && title in setOf("Panel şeffaflığı", "Arayüz yoğunluğu", "Arka plan hareket hızı", "Yazı boyutu", "Animasyonlar")) ->
                                 verifyChangeAndUndo(node, title)
-                            tab == 1 && row == 4 -> {
+                            tab == 1 && title == "Menü geçişleri" -> {
+                                // The new menu transition preference opens a draft dialog, rather
+                                // than changing the current preference or pushing an undo entry.
+                                val original = displayedValue(node)
+                                node.performClick()
+                                screen.onNodeWithText("Menü geçişleri ·", substring = true).assertIsDisplayed()
+                                screen.onNodeWithText("Vazgeç").assertIsDisplayed().performClick()
+                                screen.onNodeWithTag("settings-undo").assertDoesNotExist()
+                                assertEquals(title, original, displayedValue(node))
+                            }
+                            tab == 1 && title == "Ayar açıklamalarını göster" -> {
                                 val label = "Ayar satırlarının altındaki açıklamaları gösterir veya gizler"
                                 node.assert(hasText(label)).performClick()
                                 node.assert(!hasText(label)).performClick()
