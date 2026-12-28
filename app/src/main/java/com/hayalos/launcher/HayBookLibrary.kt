@@ -344,7 +344,7 @@ internal object HayBookLibrary{
 
     fun progressTransferAllowed(c:Context)=HayalSections.enabled(c,"book")&&AdvancedPrefs.get(c).profile==HayalProfile.MAIN
     /** Read only the current owner-selected existing internal text/PDF book. */
-    fun prepareProgressTransfer(c:Context,expected:HayBookRecord):ProgressTransferLocal?=runCatching{
+    fun prepareProgressTransfer(c:Context,expected:HayBookRecord):ProgressTransferLocal? { return runCatching{
         if(!progressTransferAllowed(c)||isAudio(expected)||recordsForAudit(c).singleOrNull{it.id==expected.id}!=expected)return null
         val file=File(expected.file).canonicalFile
         if(!file.path.startsWith(root(c).canonicalPath+File.separator)||!file.isFile||file.length() !in 1L..LIMIT)return null
@@ -370,7 +370,7 @@ internal object HayBookLibrary{
         ProgressTransferLocal(expected,snapshot,
             parseTsMap(p.getStringSet("marks_del_"+id,emptySet()).orEmpty()).keys.toSet(),
             parseTsMap(p.getStringSet("notes_del_"+id,emptySet()).orEmpty()).keys.toSet(),pageLengths)
-    }.getOrNull()?.takeIf{progressTransferAllowed(c)}
+    }.getOrNull()?.takeIf{progressTransferAllowed(c)} }
 
     private fun progressFitsPageLengths(s:HayBookProgressTransferPolicy.Snapshot,lengths:List<Int>):Boolean{
         fun fits(page:Int,offset:Int)=lengths.getOrNull(page)?.let{offset in 0..it}==true
@@ -395,22 +395,22 @@ internal object HayBookLibrary{
         return ProgressTransferPlan(local,incoming,merged,usePosition)
     }
 
-    fun exportProgressTransfer(c:Context,local:ProgressTransferLocal,includeNotes:Boolean,uri:Uri):Boolean=runCatching{
+    fun exportProgressTransfer(c:Context,local:ProgressTransferLocal,includeNotes:Boolean,uri:Uri):Boolean { return runCatching{
         if(uri.scheme!="content"||!progressTransferAllowed(c)||prepareProgressTransfer(c,local.record)!=local)return false
         val data=HayBookProgressTransferCodec.encode(if(includeNotes)local.snapshot else local.snapshot.copy(notes=emptyList()))
         if(!progressTransferAllowed(c))return false
         c.contentResolver.openOutputStream(uri,"wt")?.use{it.write(data);it.flush()}?:return false
         c.contentResolver.openInputStream(uri)?.use{HayBookProgressTransferCodec.read(it).contentEquals(data)}==true
-    }.getOrDefault(false)
+    }.getOrDefault(false) }
 
-    fun readProgressTransfer(c:Context,uri:Uri):HayBookProgressTransferPolicy.Snapshot?=runCatching{
+    fun readProgressTransfer(c:Context,uri:Uri):HayBookProgressTransferPolicy.Snapshot? { return runCatching{
         if(uri.scheme!="content"||!progressTransferAllowed(c))return null
         val data=c.contentResolver.openInputStream(uri)?.use{HayBookProgressTransferCodec.read(it)}?:return null
         HayBookProgressTransferCodec.decode(data).takeIf{progressTransferAllowed(c)}
-    }.getOrNull()
+    }.getOrNull() }
 
     /** One preference transaction, retaining local deletion markers and the default local position. */
-    @Synchronized fun applyProgressTransfer(c:Context,plan:ProgressTransferPlan):Boolean=runCatching{
+    @Synchronized fun applyProgressTransfer(c:Context,plan:ProgressTransferPlan):Boolean { return runCatching{
         val expected=plan.expected
         val fresh=prepareProgressTransfer(c,expected.record)?:return false
         if(fresh!=expected||progressPlan(fresh,plan.incoming,plan.usePosition)!=plan||!progressTransferAllowed(c))return false
@@ -442,7 +442,7 @@ internal object HayBookLibrary{
         val ok=progressTransferAllowed(c)&&edit.commit()&&position(c,id)==next.position&&marks(c,id)==next.marks&&notes(c,id)==next.notes
         if(ok)HayalCloudBackup.scheduleDebouncedSync(c)
         ok
-    }.getOrDefault(false)
+    }.getOrDefault(false) }
 
     fun exportTransfer(c:Context,b:HayBookRecord,u:Uri){
         val pos=position(c,b.id);val tag=tags(c,b.id)

@@ -1335,6 +1335,22 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                         BookKey("Uygula",Icons.Rounded.Check,Modifier.fillMaxWidth()){if(applyComicView(draft))dialog="" else error="Çizgi roman görünümü kaydedilemedi."}
                     }else Text("Önce CBZ kitabını açın.",color=BookMuted)
                 }
+                "PDF metni / yeniden akış"->{
+                    val selected=book
+                    if(selected==null||!canCropPdf||showLibrary||studyProfile!=HayalProfile.MAIN){
+                        Text("Geçerli PDF sayfasını açın.",color=BookMuted)
+                    }else{
+                        val selectedPage=speakPage
+                        key(selected.id,selectedPage,studyProfile){
+                            HayBookPdfReflowPreview(selected,selectedPage,foreground&&!busy){
+                                AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN&&HayalSections.enabled(ctx,"book")&&
+                                    foreground&&dialog=="PDF metni / yeniden akış"&&!showLibrary&&
+                                    loadedId==selected.id&&chosen==selected.id&&speakPage==selectedPage
+                            }
+                        }
+                    }
+                    BookKey("PDF ayarlarına dön",Icons.Rounded.ArrowBack,Modifier.fillMaxWidth()){dialog="PDF kenarları"}
+                }
                 "PDF kenarları" -> {
                     var draft by remember(chosen,pdfCrop){mutableStateOf(pdfCrop)}
                     Text("Yalnız bu PDF'nin görüntü alanı değişir. Dosya, sayfa numarası ve okuma konumu korunur.",color=BookInk,fontSize=12.sp)
@@ -1636,7 +1652,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                     }
                 }
                 "Kitap ekle"->{Text("Birden fazla dosya seçebilir, doğrudan HTTPS kitap bağlantısı yapıştırabilir veya telefondan HayBook aktarımı açabilirsin.",color=BookInk,fontSize=12.sp);BookKey("Kitaplık denetimi",Icons.Rounded.Info,Modifier.fillMaxWidth()){dialog="Kitaplık denetimi"};BookKey("Dosya / çoklu seçim",Icons.Rounded.FolderOpen,Modifier.fillMaxWidth()){dialog="";importFile()};HayalGatedTextField(importAddress,{importAddress=it.take(2048)},label={Text("Doğrudan kitap dosyası HTTPS adresi")},modifier=Modifier.fillMaxWidth());BookKey("Bağlantıdan indir",Icons.Rounded.Download,Modifier.fillMaxWidth()){importLink()};BookKey("HayBook aktarımı aç",Icons.Rounded.PhoneAndroid,Modifier.fillMaxWidth()){dialog="";transferImport.launch(arrayOf("*/*"))}}
-                "Metni çıkar"->{Text("PDF içindeki yazılar doğrudan çıkarılır; taranmış ve görsel sayfalarda Latin alfabesi OCR kullanılır. İşlem cihazda yapılır. Orijinal dosya korunur, okunamayan sayfalar işaretlenir. OCR her yazı dilini desteklemez ve hata yapabilir.",color=BookInk,fontSize=12.sp);BookKey("Okunabilir kitap oluştur",Icons.Rounded.TextFields,Modifier.fillMaxWidth()){extractReadableBook()}}
+                "Metni çıkar"->{Text("PDF içindeki yazılar doğrudan çıkarılır; taranmış ve görsel sayfalarda Latin alfabesi OCR kullanılır. İşlem cihazda yapılır. Orijinal dosya korunur, okunamayan sayfalar işaretlenir. OCR her yazı dilini desteklemez ve hata yapabilir.",color=BookInk,fontSize=12.sp);if(canCropPdf&&!showLibrary&&studyProfile==HayalProfile.MAIN)BookKey("Bu PDF sayfasını yeniden akışta oku",Icons.Rounded.TextFields,Modifier.fillMaxWidth()){stopSpeech();dialog="PDF metni / yeniden akış"};BookKey("Okunabilir kitap oluştur",Icons.Rounded.TextFields,Modifier.fillMaxWidth()){extractReadableBook()}}
                 "Türkçeye çevir"->{
                     Text("Hazır Türkçe baskı bulunamazsa seçtiğin sayfalar cihazda çevrilir. Orijinal dosya korunur. Taranmış PDF için önce Metni çıkar.",color=BookInk,fontSize=12.sp)
                     Text("Kaynak dil: "+Locale.forLanguageTag(translationSource.ifBlank{language}).getDisplayLanguage(Locale("tr","TR"))+" • "+textPages.size+" metin sayfası",color=BookGold,fontSize=12.sp)
@@ -2131,8 +2147,28 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                         }
                     }
                 }
+                "Sesli okuma alıştırması"->{
+                    val text=textPages.getOrNull(speakPage)
+                    if(studyProfile!=HayalProfile.MAIN||loadedId!=chosen||Locale.forLanguageTag(language).language!="tr"||text.isNullOrBlank()){
+                        Text("Türkçe metin sayfası açın.",color=BookMuted)
+                    }else{
+                        val practiceBook=chosen;val practicePage=speakPage
+                        key(practiceBook,practicePage,studyProfile){
+                            HayBookReadAloudPractice(text,foreground&&!busy&&HayalSections.enabled(ctx,"book")){
+                                AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN&&HayalSections.enabled(ctx,"book")&&
+                                    foreground&&dialog=="Sesli okuma alıştırması"&&chosen==practiceBook&&loadedId==practiceBook&&
+                                    speakPage==practicePage&&textPages.getOrNull(practicePage)==text
+                            }
+                        }
+                    }
+                    BookKey("Ses stüdyosuna dön",Icons.Rounded.ArrowBack,Modifier.fillMaxWidth()){dialog="Ses"}
+                }
                 "Ses"->{
                     Text("HayBook • Ses Stüdyosu",color=BookGold,fontSize=17.sp,fontWeight=FontWeight.Bold)
+                    if(studyProfile==HayalProfile.MAIN&&loadedId==chosen&&Locale.forLanguageTag(language).language=="tr"&&textPages.getOrNull(speakPage)?.isNotBlank()==true)
+                        BookKey("Sesli okuma alıştırması",Icons.Rounded.Mic,Modifier.fillMaxWidth(),contentId="read_aloud_practice"){
+                            stopSpeech();dialog="Sesli okuma alıştırması"
+                        }
                     Text(speech.status,color=BookMuted)
                     Text("Ses motoru",color=BookGold,fontSize=13.sp)
                     BookKey("Android varsayılan motor",Icons.Rounded.Settings,Modifier.fillMaxWidth(),enginePackage.isBlank()){stopSpeech();enginePackage="";voice=""}
@@ -2409,5 +2445,62 @@ private fun HayBookProgressTransferPanel(record:HayBookRecord,isCurrent:()->Bool
         }
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
         if(status.isNotBlank())Text(status,color=BookGold,fontSize=12.sp)
+    }
+}
+
+/** Non-destructive local reflow of one explicitly chosen PDF page. */
+@Composable
+private fun HayBookPdfReflowPreview(book:HayBookRecord,index:Int,active:Boolean,isCurrent:()->Boolean){
+    val ctx=LocalContext.current
+    val current by rememberUpdatedState(isCurrent)
+    var ticket by remember(book.id,index){mutableIntStateOf(0)}
+    var allowOcr by remember(book.id,index){mutableStateOf(false)}
+    var running by remember(book.id,index){mutableStateOf(false)}
+    var result by remember(book.id,index){mutableStateOf<HayBookPdfReflowPolicy.Page?>(null)}
+    var notice by remember(book.id,index){mutableStateOf("")}
+    var fontSize by remember(book.id,index){mutableIntStateOf(18)}
+    var part by remember(result){mutableIntStateOf(0)}
+    LaunchedEffect(ticket,book,index,active){
+        if(!active){ticket=0;running=false;result=null;return@LaunchedEffect}
+        if(ticket==0||!current())return@LaunchedEffect
+        running=true;result=null;notice=""
+        try{
+            val page=HayBookTextExtraction.reflowPage(ctx,book,index,allowOcr)
+            if(current()){result=page;notice=if(page==null)"Bu sayfada okunabilir metin bulunmadı. İstersen Latin OCR dene."else ""}
+        }catch(cancel:CancellationException){throw cancel}
+        catch(_:Exception){if(current())notice="PDF/OCR bileşenini ve kaynak dosyayı kontrol edin; özgün PDF korunuyor."}
+        finally{running=false}
+    }
+    Text("PDF • Sayfa ${index+1}",color=BookGold,fontWeight=FontWeight.Bold,fontSize=15.sp)
+    Text("Orijinal belge, okuma konumu ve kırpma ayarı değişmez. Bu ekranda seçili sayfayı yazı boyutuna göre oku.",color=BookMuted,fontSize=11.sp)
+    BookKey("Sayfa metnini çıkar",Icons.Rounded.TextFields,Modifier.fillMaxWidth()){
+        if(active&&!running&&current()){allowOcr=false;ticket++}
+    }
+    BookKey("Latin OCR ile dene",Icons.Rounded.TextFields,Modifier.fillMaxWidth()){
+        if(active&&!running&&current()){allowOcr=true;ticket++}
+    }
+    if(running)LinearProgressIndicator(Modifier.fillMaxWidth())
+    if(notice.isNotBlank())Text(notice,color=BookMuted,fontSize=12.sp)
+    result?.let{page->
+        Text(if(page.source==HayBookPdfReflowPolicy.Source.EMBEDDED)"PDF içindeki metin"else"Latin OCR • tanıma hatası olabilir",color=BookGold,fontSize=12.sp)
+        val parts=remember(page.text){page.text.chunked(2400)}
+        val selected=part.coerceIn(0,parts.lastIndex)
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+            BookKey("A−",Icons.Rounded.Remove,Modifier.weight(1f)){fontSize=(fontSize-2).coerceAtLeast(14)}
+            Text("$fontSize sp",color=BookMuted,modifier=Modifier.align(Alignment.CenterVertically))
+            BookKey("A+",Icons.Rounded.Add,Modifier.weight(1f)){fontSize=(fontSize+2).coerceAtMost(32)}
+        }
+        key(page.index,selected){
+            Column(Modifier.fillMaxWidth().heightIn(max=300.dp).verticalScroll(rememberScrollState())){
+                Text(parts[selected],color=BookInk,fontSize=fontSize.sp,lineHeight=(fontSize+7).sp)
+            }
+        }
+        if(parts.size>1){
+            Text("Metin bölümü ${selected+1}/${parts.size}",color=BookMuted,fontSize=11.sp)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                if(selected>0)BookKey("Önceki",Icons.Rounded.ChevronLeft,Modifier.weight(1f)){part=selected-1}
+                if(selected<parts.lastIndex)BookKey("Sonraki",Icons.Rounded.ChevronRight,Modifier.weight(1f)){part=selected+1}
+            }
+        }
     }
 }

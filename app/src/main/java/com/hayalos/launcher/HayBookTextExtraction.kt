@@ -77,6 +77,45 @@ internal object HayBookTextExtraction {
         }
     }
 
+    /** Read just the selected PDF page locally, without rewriting it or creating a copy. */
+    suspend fun reflowPage(ctx:Context,book:HayBookRecord,index:Int,allowLatinOcr:Boolean):HayBookPdfReflowPolicy.Page? = withContext(Dispatchers.IO){
+        require(book.format=="pdf"&&HayalSections.enabled(ctx,"book")&&AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN&&
+            HayBookLibrary.books(ctx).singleOrNull{it.id==book.id}==book)
+        val file=File(book.file)
+        require(file.isFile&&file.length() in 1L..(120L*1024*1024))
+        val length=file.length();val modified=file.lastModified()
+        val content=HayBookLibrary.load(book)
+        require(HayBookPdfReflowPolicy.validIndex(index,content.count))
+        if(!HayalComponents.isInstalled(ctx,HayalComponent.PDF)){
+            withContext(Dispatchers.Main){HayalComponents.openInstaller(ctx,HayalComponent.PDF)}
+            error("PDF bileşeni gerekli.")
+        }
+        val embedded=HayalBinding.pdfText(ctx).use{binding->
+            val session=ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY).use{binding.api.openDocument(it)}
+            try{require(binding.api.pageCount(session)==content.count);binding.api.extractPage(session,index)}
+            finally{runCatching{binding.api.closeDocument(session)}}
+        }
+        coroutineContext.ensureActive()
+        require(embedded.length<=HayBookPdfReflowPolicy.MAX_CHARS){"Metin önizleme sınırı aşıldı."}
+        val result=if(embedded.isNotBlank())HayBookPdfReflowPolicy.result(index,content.count,embedded,HayBookPdfReflowPolicy.Source.EMBEDDED)
+        else if(!allowLatinOcr)null else {
+            if(!HayalComponents.isInstalled(ctx,HayalComponent.OCR)){
+                withContext(Dispatchers.Main){HayalComponents.openInstaller(ctx,HayalComponent.OCR)}
+                error("OCR bileşeni gerekli.")
+            }
+            val bitmap=HayBookLibrary.image(book,content,index)?:error("Sayfa açılamadı.")
+            try{
+                val text=HayalBinding.ocr(ctx).use{it.api.readPage(ctx,bitmap)}
+                require(text.length<=HayBookPdfReflowPolicy.MAX_CHARS){"Metin önizleme sınırı aşıldı."}
+                HayBookPdfReflowPolicy.result(index,content.count,text,HayBookPdfReflowPolicy.Source.LATIN_OCR)
+            }finally{bitmap.recycle()}
+        }
+        coroutineContext.ensureActive()
+        require(file.length()==length&&file.lastModified()==modified&&HayalSections.enabled(ctx,"book")&&
+            AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN&&HayBookLibrary.books(ctx).singleOrNull{it.id==book.id}==book)
+        result
+    }
+
     suspend fun createReadableCopy(ctx: Context, book: HayBookRecord, onProgress: suspend (Int, Int) -> Unit): HayBookRecord {
         val text = pages(ctx, book, true, onProgress).joinToString("\n\n")
         return withContext(Dispatchers.IO) { HayBookLibrary.saveExtracted(ctx, book, text) }
