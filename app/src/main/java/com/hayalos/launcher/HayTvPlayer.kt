@@ -964,8 +964,9 @@ private fun HayTvPlayerSession.PlayerContent(
         mutableIntStateOf(HayTvNextEpisodePolicy.normalizedDelay(prefs.getInt("next_episode_delay_seconds", HayTvNextEpisodePolicy.DEFAULT_SECONDS)))
     }
     val nextEpisodeCancelFocus = remember { FocusRequester() }
+    var subtitleSyncDialog by remember { mutableStateOf(false) }
     val otherPlayerModalOpen = sourceCenterVisible || sourceListDialog || sourceDialog || searchDialog || settingsDialog ||
-        pinDialog || pinSetupDialog || multiViewDialog || fullGuideDialog || favoriteMosaicDialog || epgReminderListDialog || epgReminderSelection != null || recordingsDialog || recordVodDialog || recordPlanDialog || infoDialog || historyDialog || watchCollectionsOpen || sceneBookmarkScope != null || categoryDialog || backupDialog || captionDialog || playbackStatsDialog ||
+        pinDialog || pinSetupDialog || multiViewDialog || fullGuideDialog || favoriteMosaicDialog || epgReminderListDialog || epgReminderSelection != null || recordingsDialog || recordVodDialog || recordPlanDialog || infoDialog || historyDialog || watchCollectionsOpen || sceneBookmarkScope != null || categoryDialog || backupDialog || captionDialog || subtitleSyncDialog || playbackStatsDialog ||
         trackDialogType != C.TRACK_TYPE_UNKNOWN || recordingDelete != null || receivedPreviewImage != null || receivedDeleteCandidate != null || remotePendingEntry != null || deleteSourceId.isNotBlank() || portalTestReport != null || remoteResetConfirm
     val playerModalOpen = otherPlayerModalOpen || nextEpisodeOffer != null
     val playerPanelOpen = toolsDrawer || libraryDialog || epgDialog || playerModalOpen || adaptiveTray != "none"
@@ -988,6 +989,18 @@ private fun HayTvPlayerSession.PlayerContent(
     }
     var externalSubtitle by remember(entryPlaybackKey) { mutableStateOf<Pair<android.net.Uri, String>?>(null) }
     var subtitleResumePosition by remember(entryPlaybackKey) { mutableStateOf<Long?>(null) }
+    val srtCache = remember(context) { HayTvSrtOffsetCache(context) }
+    DisposableEffect(srtCache) { onDispose { srtCache.close() } }
+    var adjustedSubtitleFile by remember(entryPlaybackKey, externalSubtitle) { mutableStateOf<File?>(null) }
+    var srtOffsetMs by remember(entryPlaybackKey, externalSubtitle) { mutableIntStateOf(0) }
+    var srtAdjustBusy by remember(entryPlaybackKey, externalSubtitle) { mutableStateOf(false) }
+    var srtAdjustNotice by remember(entryPlaybackKey, externalSubtitle) { mutableStateOf("") }
+    val srtSelection = remember(entryPlaybackKey, externalSubtitle) { Any() }
+    val latestSrtSelection = rememberUpdatedState(srtSelection)
+    val effectiveExternalSubtitle = adjustedSubtitleFile?.let {
+        android.net.Uri.fromFile(it) to androidx.media3.common.MimeTypes.APPLICATION_SUBRIP
+    } ?: externalSubtitle
+    LaunchedEffect(srtSelection) { subtitleSyncDialog = false }
     val latestSubtitleKey = rememberUpdatedState(entryPlaybackKey)
     val externalSubtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && subtitlePickKey == latestSubtitleKey.value) {
@@ -1049,7 +1062,61 @@ private fun HayTvPlayerSession.PlayerContent(
     val providerPlaybackUrl = playbackUrls.getOrNull(alternateIndex).orEmpty()
     val activePlaybackUrl = localTimeshiftUrl ?: archiveSelection?.first ?: providerPlaybackUrl
     var firstProgressMs by remember(entryPlaybackKey, activePlaybackUrl) { mutableLongStateOf(-1L) }
-    val frameTracker = remember(entryPlaybackKey, activePlaybackUrl, externalSubtitle, mayPlaySelectedEntry, favoriteProfile) {
+    val canAdjustSrt = favoriteProfile == HayalProfile.MAIN && mayPlaySelectedEntry && !playerControlsLocked &&
+        currentChannel?.kind in setOf("movie", "episode") && archiveSelection == null &&
+        externalSubtitle?.first?.scheme == "content" &&
+        externalSubtitle?.second == androidx.media3.common.MimeTypes.APPLICATION_SUBRIP &&
+        activePlaybackUrl.isNotBlank() && extractYouTubeVideoId(activePlaybackUrl) == null
+    val latestCanAdjustSrt = rememberUpdatedState(canAdjustSrt)
+    val latestSrtDialog = rememberUpdatedState(subtitleSyncDialog)
+    val latestSrtStream = rememberUpdatedState(activePlaybackUrl)
+    fun adjustExternalSrt(requestedMs: Int) {
+        if (!canAdjustSrt || srtAdjustBusy || !subtitleSyncDialog ||
+            player.currentMediaItem?.mediaId != entryPlaybackKey ||
+            AdvancedPrefs.get(context).profile != HayalProfile.MAIN) return
+        val desired = HayTvSyncOffsetPolicy.clampSubtitle(requestedMs)
+        if (desired == srtOffsetMs) return
+        val original = externalSubtitle?.first ?: return
+        val selection = srtSelection
+        val stream = activePlaybackUrl
+        fun stillEligible() = latestSrtSelection.value === selection && latestCanAdjustSrt.value &&
+            latestSrtDialog.value && latestSrtStream.value == stream &&
+            AdvancedPrefs.get(context).profile == HayalProfile.MAIN &&
+            player.currentMediaItem?.mediaId == entryPlaybackKey &&
+            playerLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        if (!stillEligible()) return
+        if (desired == 0) {
+            subtitleResumePosition = player.currentPosition.coerceAtLeast(0L)
+            adjustedSubtitleFile = null
+            srtOffsetMs = 0
+            srtAdjustNotice = "Orijinal SRT yeniden kullanılacak."
+            return
+        }
+        srtAdjustBusy = true
+        srtAdjustNotice = "SRT hazırlanıyor…"
+        scope.launch {
+            var temporary: File? = null
+            try {
+                val generated = withContext(Dispatchers.IO) { srtCache.create(original, desired) }
+                temporary = generated
+                if (stillEligible()) {
+                    subtitleResumePosition = player.currentPosition.coerceAtLeast(0L)
+                    adjustedSubtitleFile = generated
+                    srtOffsetMs = desired
+                    temporary = null
+                    srtAdjustNotice = "Zamanlama kopyası oynatıcıya gönderildi."
+                }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                if (stillEligible()) srtAdjustNotice = "SRT okunamadı veya biçim/sınır desteklenmiyor. Önceki altyazı korunuyor."
+            } finally {
+                temporary?.let(srtCache::discard)
+                srtAdjustBusy = false
+            }
+        }
+    }
+    val frameTracker = remember(entryPlaybackKey, activePlaybackUrl, effectiveExternalSubtitle, mayPlaySelectedEntry, favoriteProfile) {
         HayTvFirstFrameTracker()
     }
     var firstFrameMs by remember(frameTracker) { mutableLongStateOf(-1L) }
@@ -2001,6 +2068,7 @@ private fun HayTvPlayerSession.PlayerContent(
             settingsDialog -> settingsDialog = false
             multiViewDialog -> { multiViewDialog = false; if (resumeAfterMultiView) playActivePlayer(); resumeAfterMultiView = false }
             backupDialog -> backupDialog = false
+            subtitleSyncDialog -> subtitleSyncDialog = false
             captionDialog -> captionDialog = false
             watchCollectionsOpen -> watchCollectionsOpen = false
             historyDialog -> historyDialog = false
@@ -2209,7 +2277,7 @@ private fun HayTvPlayerSession.PlayerContent(
             controlsVisible = true
         }
     }
-    LaunchedEffect(currentChannel?.id, activePlaybackUrl, currentChannel?.sourceId, mayPlaySelectedEntry, externalSubtitle) {
+    LaunchedEffect(currentChannel?.id, activePlaybackUrl, currentChannel?.sourceId, mayPlaySelectedEntry, effectiveExternalSubtitle) {
         frameTracker.clear()
         firstFrameMs = -1L
         scopedPlaybackError=null
@@ -2295,7 +2363,7 @@ private fun HayTvPlayerSession.PlayerContent(
         }
         val mediaItemBuilder = MediaItem.Builder().setUri(stream).setMediaId(entryPlaybackKey).apply {
             sharedMimeType?.let { setMimeType(it) }
-            externalSubtitle?.let { (uri, mime) ->
+            effectiveExternalSubtitle?.let { (uri, mime) ->
                 setSubtitleConfigurations(listOf(MediaItem.SubtitleConfiguration.Builder(uri).setMimeType(mime).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()))
             }
         }
@@ -5469,6 +5537,7 @@ private fun HayTvPlayerSession.PlayerContent(
                         if (currentChannel?.kind in setOf("movie", "episode")) {
                             ToolAction(Icons.Rounded.Subtitles, "Harici altyazı ekle", "SRT, ASS, SSA, VTT, TTML") { subtitlePickKey = entryPlaybackKey; externalSubtitlePicker.launch(arrayOf("*/*")) }
                             if (externalSubtitle != null) ToolAction(Icons.Rounded.Close, "Harici altyazıyı kaldır", "Mevcut konumu koru") { subtitleResumePosition = player.currentPosition.coerceAtLeast(0L); externalSubtitle = null }
+                            if (canAdjustSrt) ToolAction(Icons.Rounded.Subtitles, "SRT zamanlama düzeltmesi", HayTvSyncOffsetPolicy.format(srtOffsetMs)) { subtitleSyncDialog = true }
                         }
                         ToolAction(Icons.Rounded.Subtitles, "Canlı altyazı ve çeviri", "İsteğe bağlı konuşma tanıma") { captionDialog = true }
 
@@ -5899,6 +5968,27 @@ private fun HayTvPlayerSession.PlayerContent(
                 }
             }
         }
+        if (subtitleSyncDialog) HayTvAlertDialog(
+            onDismissRequest = { subtitleSyncDialog = false },
+            containerColor = HayPanel,
+            title = { Text("Harici SRT zamanlama düzeltmesi", color = Color.White) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("Yalnız seçili, UTF-8 SRT film/dizi dosyasının özel geçici kopyası değiştirilir. Orijinal dosya korunur. + geciktirir, − öne alır. Ses veya gömülü altyazı zamanlaması değişmez.", color = HayTextMuted, fontSize = 12.sp)
+                    Text("Seçili ayar: ${HayTvSyncOffsetPolicy.format(srtOffsetMs)}", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    if (srtAdjustNotice.isNotBlank()) Text(srtAdjustNotice, color = HayTextMuted, fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        HayTvTextButton(enabled = canAdjustSrt && !srtAdjustBusy && srtOffsetMs > -HayTvSrtOffsetPolicy.MAX_OFFSET_MS,
+                            onClick = { adjustExternalSrt(srtOffsetMs - 250) }) { Text("−250 ms") }
+                        HayTvTextButton(enabled = canAdjustSrt && !srtAdjustBusy && srtOffsetMs != 0,
+                            onClick = { adjustExternalSrt(0) }) { Text("Sıfırla") }
+                        HayTvTextButton(enabled = canAdjustSrt && !srtAdjustBusy && srtOffsetMs < HayTvSrtOffsetPolicy.MAX_OFFSET_MS,
+                            onClick = { adjustExternalSrt(srtOffsetMs + 250) }) { Text("+250 ms") }
+                    }
+                }
+            },
+            confirmButton = { HayTvTextButton(onClick = { subtitleSyncDialog = false }) { Text("Kapat") } }
+        )
         if (captionDialog) HayTvAlertDialog(
             onDismissRequest = { captionDialog = false },
             containerColor = HayPanel,
@@ -5916,43 +6006,7 @@ private fun HayTvPlayerSession.PlayerContent(
                     if (captionOriginal.isNotBlank()) Text("Algılanan: $captionOriginal", color = Color.White, fontSize = 12.sp)
                     if (captionTranslated.isNotBlank()) Text("Çeviri: $captionTranslated", color = Color(0xFFD6C4FF), fontSize = 12.sp)
                     if (captionStatus.isNotBlank()) Text(captionStatus, color = Color(0xFFBDA4FF), fontSize = 11.sp)
-                    if (favoriteProfile == HayalProfile.MAIN) {
-                        val scopeSource = currentChannel?.sourceId.orEmpty()
-                        val scopeItem = currentChannel?.id.orEmpty()
-                        var syncState by remember(scopeSource, scopeItem, captionDialog) {
-                            mutableStateOf(HayTvSyncOffsetStore.read(context, scopeSource, scopeItem))
-                        }
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
-                        Text("Altyazı / ses zamanlama kalibrasyonu", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                        Text("Kanal bazlı tercih olarak saklanır; canlı uygulama cihaz ve akış işleyicisine bağlıdır.", color = HayTextMuted, fontSize = 10.sp)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Altyazı: ${HayTvSyncOffsetPolicy.format(syncState.subtitleMs)}", color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                            HayTvTextButton(onClick = {
-                                val next = syncState.copy(subtitleMs = HayTvSyncOffsetPolicy.clampSubtitle(syncState.subtitleMs - HayTvSyncOffsetPolicy.SUBTITLE_STEP_MS))
-                                if (HayTvSyncOffsetStore.save(context, next, scopeSource, scopeItem)) syncState = next
-                            }) { Text("−250") }
-                            HayTvTextButton(onClick = {
-                                val next = syncState.copy(subtitleMs = HayTvSyncOffsetPolicy.clampSubtitle(syncState.subtitleMs + HayTvSyncOffsetPolicy.SUBTITLE_STEP_MS))
-                                if (HayTvSyncOffsetStore.save(context, next, scopeSource, scopeItem)) syncState = next
-                            }) { Text("+250") }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Ses: ${HayTvSyncOffsetPolicy.format(syncState.audioMs)}", color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                            HayTvTextButton(onClick = {
-                                val next = syncState.copy(audioMs = HayTvSyncOffsetPolicy.clampAudio(syncState.audioMs - HayTvSyncOffsetPolicy.AUDIO_STEP_MS))
-                                if (HayTvSyncOffsetStore.save(context, next, scopeSource, scopeItem)) syncState = next
-                            }) { Text("−25") }
-                            HayTvTextButton(onClick = {
-                                val next = syncState.copy(audioMs = HayTvSyncOffsetPolicy.clampAudio(syncState.audioMs + HayTvSyncOffsetPolicy.AUDIO_STEP_MS))
-                                if (HayTvSyncOffsetStore.save(context, next, scopeSource, scopeItem)) syncState = next
-                            }) { Text("+25") }
-                            if (syncState.subtitleMs != 0 || syncState.audioMs != 0) {
-                                HayTvTextButton(onClick = {
-                                    if (HayTvSyncOffsetStore.reset(context, scopeSource, scopeItem)) syncState = HayTvSyncOffsets()
-                                }) { Text("Sıfırla") }
-                            }
-                        }
-                    }
+                    Text("Canlı ve gömülü altyazı ile ses gecikmesi bu oynatma motorunda ayarlanamıyor. Harici SRT seçtiğinde Araçlar → Yayın bölümünden dosya zamanlamasını düzeltebilirsin.", color = HayTextMuted, fontSize = 11.sp)
                 }
             },
             confirmButton = {
