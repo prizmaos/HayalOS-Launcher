@@ -659,7 +659,29 @@ class LauncherRegressionGuards(unittest.TestCase):
         self.assertIn('category = target\n        categoryMemory.select', player)
         self.assertIn('sourceId == null && restoreCatalogCategory()', player)
         self.assertIn('onBrowse = { browseChannelIndex = selectedChannelPosition; adaptiveTray = "channels"; browseFocusSignal++ }', player)
-        self.assertIn('LaunchedEffect(browseFocusSignal, channelRailSection, visibleChannels.isEmpty())', player)
+        # A style switch replaces the rail state; both browse effects must be keyed
+        # to the active state and scroll before requesting focus on the new layout.
+        self.assertIn(
+            "val channelRailState = key(LocalTheme.current.id, LocalPlayerVisualStyle.current) {\n"
+            "        rememberHayalLazyListState(channelRailSection, itemCount = visibleChannels.size, itemIds = channelRailItemIds)", player)
+        self.assertIn(
+            "LaunchedEffect(browseFocusSignal, channelRailSection, visibleChannels.isEmpty(), channelRailState) {\n"
+            "                    if (browseFocusSignal > 0 && visibleChannels.isNotEmpty()) {\n"
+            "                        val index = browseChannelIndex.coerceIn(0, visibleChannels.lastIndex)\n"
+            "                        if (channelRailState.layoutInfo.visibleItemsInfo.none { it.index == index }) channelRailState.scrollToItem(index)\n"
+            "                        withFrameNanos { }\n"
+            "                        runCatching { channelEntryFocusRequester.requestFocus() }", player)
+        self.assertIn(
+            "LaunchedEffect(browseFocusSignal, activeRailSection, visibleChannels.isEmpty(), channelRailState, gridState) {\n"
+            "                    if (browseFocusSignal > 0 && visibleChannels.isNotEmpty()) {\n"
+            "                        ensureRailItemVisible(browseChannelIndex.coerceIn(0, visibleChannels.lastIndex))\n"
+            "                        withFrameNanos { }\n"
+            "                        runCatching { channelEntryFocusRequester.requestFocus() }", player)
+        self.assertIn(
+            "suspend fun ensureRailItemVisible(index: Int) {\n"
+            "            if (contextualGrid && gridState != null) {\n"
+            "                if (gridState.layoutInfo.visibleItemsInfo.none { it.index == index }) gridState.scrollToItem(index)\n"
+            "            } else if (channelRailState.layoutInfo.visibleItemsInfo.none { it.index == index }) channelRailState.scrollToItem(index)", player)
 
     def test_ready_stream_failure_exam_alignment_and_pending_apk(self):
         policy = source("HayTvReadyStreamPolicy.kt")
