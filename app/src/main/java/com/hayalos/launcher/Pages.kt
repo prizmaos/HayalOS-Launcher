@@ -624,6 +624,16 @@ fun AppsPage(ui: UiCtx, all: List<TvApp>, initialTab: String, onBack: () -> Unit
         groupEditor = true
     }
     val appContext = LocalContext.current
+    val categoryThemeId=LocalTheme.current.id
+    var categoryStyleRevision by remember{mutableIntStateOf(0)}
+    var categoryStyleTarget by remember{mutableStateOf<String?>(null)}
+    val mayStyleCategory=!store.guestMode&&AppCategoryStyleStore.allowed(appContext)
+    val categoryStyles=remember(appContext,categoryThemeId,categoryStyleRevision,mayStyleCategory,customTabs){
+        if(mayStyleCategory)customTabs.associateWith{AppCategoryStyleStore.read(appContext,categoryThemeId,it)} else emptyMap()
+    }
+    LaunchedEffect(mayStyleCategory,customTabs,categoryThemeId){
+        if(!mayStyleCategory||categoryStyleTarget?.let{it !in customTabs}==true)categoryStyleTarget=null
+    }
     val newBadgeProfile = AdvancedPrefs.get(appContext).profile
     val newBadgeGuest = store.guestMode || newBadgeProfile == HayalProfile.GUEST
     val newBadgePrefs = remember(appContext) { appContext.getSharedPreferences("hayalos_new_app_badges", Context.MODE_PRIVATE) }
@@ -787,7 +797,16 @@ fun AppsPage(ui: UiCtx, all: List<TvApp>, initialTab: String, onBack: () -> Unit
                         .background(hayalSurfaceBrush(LocalTheme.current, focused || active))
                         .border(if (active || focused) 1.5.dp else .7.dp, if (active) homeFocus(LocalTheme.current) else hayalOutline(LocalTheme.current, focused), shape)
                         .padding(horizontal = if (compactLayout) 10.dp else 14.dp), contentAlignment = Alignment.Center) {
-                        Text(choice.substringAfter(":"), color = homeInk(LocalTheme.current), fontSize = if (compactLayout) 11.sp else 13.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                        val style=categoryStyles[choice]
+                        val styleIcon=style?.let{appCategoryStyleIcon(it.icon)}
+                        if(styleIcon==null&&(style==null||style.color=="theme")){
+                            Text(choice.substringAfter(":"), color = homeInk(LocalTheme.current), fontSize = if (compactLayout) 11.sp else 13.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                        }else Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                            val tint=style?.let{appCategoryStyleColor(it.color)}?:homeFocus(LocalTheme.current)
+                            if(styleIcon!=null)Icon(styleIcon,null,tint=tint,modifier=Modifier.size(15.dp))
+                            else Box(Modifier.size(7.dp).clip(CircleShape).background(tint))
+                            Text(choice.substringAfter(":"), color=homeInk(LocalTheme.current),fontSize=if(compactLayout)11.sp else 13.sp,fontWeight=if(active)FontWeight.Bold else FontWeight.Medium,maxLines=1)
+                        }
                     }
                 }
             }
@@ -808,7 +827,8 @@ fun AppsPage(ui: UiCtx, all: List<TvApp>, initialTab: String, onBack: () -> Unit
                         val members = orderApps(AppGroupPreviewPolicy.members(all,{it.pkg},if(isFolder)store.appFolders else store.appGroups,choice.substringAfter(":"),store.hidden.toSet()),cfg,store)
                         val shape = RoundedCornerShape(12.dp)
                         FocusBox(Modifier.width(if (compactLayout) 146.dp else 184.dp).height(if (compactLayout) 76.dp else 96.dp), shape, onClick = { tab = choice }, onLongClick = { openGroupEditor(choice) },focusKey="app_group_preview",contentId=choice,scaleOnFocus=false) { focused ->
-                            Box(Modifier.fillMaxSize().clip(shape).background(hayalSurfaceBrush(LocalTheme.current, focused)).border(if (focused) 2.dp else 1.dp, hayalOutline(LocalTheme.current, focused), shape).padding(8.dp)) {
+                            val styleTint=categoryStyles[choice]?.let{appCategoryStyleColor(it.color)}
+                            Box(Modifier.fillMaxSize().clip(shape).background(hayalSurfaceBrush(LocalTheme.current, focused)).border(if (focused) 2.dp else 1.dp, if(focused)hayalOutline(LocalTheme.current,true) else styleTint?:hayalOutline(LocalTheme.current,false), shape).padding(8.dp)) {
                                 AppGroupPreviewCard(choice.substringAfter(":"),members,isFolder,compactLayout,focused,cfg.anim.value&&!cfg.lite.value)
                             }
                         }
@@ -978,10 +998,22 @@ fun AppsPage(ui: UiCtx, all: List<TvApp>, initialTab: String, onBack: () -> Unit
                     if(!store.guestMode&&AdvancedPrefs.get(appContext).profile==HayalProfile.MAIN)GlassButton("Toplu uygulama düzenle",Icons.Rounded.DoneAll,Modifier.fillMaxWidth()){groupPicker=false;bulkApps=true}
                     if (!store.guestMode && AdvancedPrefs.get(appContext).profile == HayalProfile.MAIN) GlassButton("Akıllı gruplandırma", Icons.Rounded.Apps, Modifier.fillMaxWidth()) { groupPicker = false; showAutoGroups = true }
                     customTabs.forEach { choice ->
-                        GlassButton(choice.substringAfter(":"), Icons.Rounded.Edit, Modifier.fillMaxWidth()) { openGroupEditor(choice) }
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                            GlassButton(choice.substringAfter(":"), Icons.Rounded.Edit, Modifier.weight(1f)) { openGroupEditor(choice) }
+                            if(mayStyleCategory)GlassButton("Görünüm",Icons.Rounded.Palette,Modifier.weight(1f)){
+                                if(!store.guestMode&&AppCategoryStyleStore.allowed(appContext)){groupPicker=false;categoryStyleTarget=choice}
+                            }
+                        }
                     }
                 }
             }, confirmButton = { TextButton(onClick = { groupPicker = false }) { Text("Kapat") } })
+    }
+    categoryStyleTarget?.takeIf{it in customTabs&&mayStyleCategory}?.let{target->
+        androidx.compose.runtime.key(categoryThemeId,target){
+            AppCategoryStyleDialog(target,categoryStyles[target]?:AppCategoryStylePolicy.Style(),onSave={draft->
+                if(!store.guestMode&&AppCategoryStyleStore.allowed(appContext)&&target in customTabs&&AppCategoryStyleStore.save(appContext,categoryThemeId,target,draft)){categoryStyleRevision++;true}else false
+            },onDismiss={categoryStyleTarget=null})
+        }
     }
     if (showAutoGroups) AppAutoGroupDialog(ui, all) { showAutoGroups = false }
     if(bulkApps)AppBulkDialog(ui, all){bulkApps=false}
