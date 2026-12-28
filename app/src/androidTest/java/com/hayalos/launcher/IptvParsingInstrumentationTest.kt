@@ -186,6 +186,30 @@ class IptvParsingInstrumentationTest {
     }
 
     @Test
+    fun xmltvSharedEpgIdMatchesHdAndSdVariantsWithoutDuplicates() {
+        val hd=IptvEntry(id="local-hd",name="Kanal D HD",streamUrl="https://stream.example/hd.m3u8",epgId="kanald",sourceId="s")
+        val sd=hd.copy(id="local-sd",name="Kanal D SD",streamUrl="https://stream.example/sd.m3u8",epgId=" KanalD ")
+        val foreign=hd.copy(id="foreign",sourceId="other",epgId="foreign")
+        val xml="""<tv><channel id="kanald"><display-name>Kanal D</display-name></channel><programme channel="kanald" start="20261228180000 +0000" stop="20261228190000 +0000"><title>Program</title></programme></tv>"""
+        val programs=IptvNexusCatalog.parseGuideForTest(xml,listOf(hd,sd,foreign),"s")
+        assertEquals(1,programs.size)
+        assertTrue(hayEpgChannelMatches(programs.single(),hd))
+        assertTrue(hayEpgChannelMatches(programs.single(),sd))
+        assertTrue(!hayEpgChannelMatches(programs.single(),foreign))
+    }
+
+    @Test
+    fun xmltvNameAliasesResolveSharedTargetButRejectDistinctTargets() {
+        val hd=IptvEntry(id="hd",name="TRT 1 HD",streamUrl="https://stream.example/hd.m3u8",epgId="trt1",sourceId="s")
+        val sd=hd.copy(id="sd",name="TRT 1 SD")
+        val other=hd.copy(id="other",epgId="different-guide")
+        val xml="""<tv><channel id="remote"><display-name>TR: TRT 1</display-name></channel><programme channel="remote" start="20261228180000 +0000" stop="20261228190000 +0000"><title>Program</title></programme></tv>"""
+        assertEquals("trt1",IptvNexusCatalog.parseGuideForTest(xml,listOf(hd,sd),"s").single().channelId)
+        assertTrue(IptvNexusCatalog.parseGuideForTest(xml,listOf(hd,sd,other),"s").isEmpty())
+        assertEquals("trt1",IptvNexusCatalog.parseGuideForTest(xml,listOf(hd,sd,other.copy(sourceId="another")),"s").single().channelId)
+    }
+
+    @Test
     fun xmltvDoesNotAttachUnmatchedOrWrongSourcePrograms() {
         val entry=IptvEntry(id="one",name="Kanal D",streamUrl="https://stream.example/a.m3u8",epgId="channel")
         val xml="""<tv><channel id="remote"><display-name>Show TV</display-name></channel><programme channel="remote" start="20261228180000 +0000" stop="20261228190000 +0000"><title>Program</title></programme></tv>"""

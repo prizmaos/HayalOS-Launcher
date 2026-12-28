@@ -639,17 +639,20 @@ internal object IptvNexusCatalog {
         }
         // Channel declarations can follow programmes. Match only after the entire
         // guide is parsed, and never choose an arbitrary ambiguous alias.
+        // HD/SD stream variants can deliberately share the same provider EPG ID.
+        // Resolve a unique logical guide target, not a unique streaming entry.
+        // Distinct target IDs remain ambiguous; do not guess by display name.
+        fun uniqueGuideTarget(candidates:List<IptvEntry>):String? =
+            candidates.map{it.epgId.ifBlank{it.id}.trim()}.filter{it.isNotBlank()}
+                .distinctBy{it.lowercase(Locale.ROOT)}.singleOrNull()
         val mapped=raw.mapNotNull{programme->
             val id=programme.channelId
             val exact=byId[id.trim().lowercase(Locale.ROOT)].orEmpty()
-            val aliases=(names[id].orEmpty()+id).map{HayTvEpgSourcePolicy.name(it,matchByName)}.filter{it.isNotBlank()}.distinct()
-            val candidates=aliases.flatMap{byName[it].orEmpty()}.distinct()
-            val matched=when{
-                exact.size==1->exact.single()
-                exact.size>1->candidates.filter{it in exact}.singleOrNull()
-                else->candidates.singleOrNull()
+            val target=if(exact.isNotEmpty()) uniqueGuideTarget(exact) else {
+                val aliases=(names[id].orEmpty()+id).map{HayTvEpgSourcePolicy.name(it,matchByName)}.filter{it.isNotBlank()}.distinct()
+                uniqueGuideTarget(aliases.flatMap{byName[it].orEmpty()})
             }
-            matched?.let{programme.copy(channelId=it.epgId.ifBlank{it.id})}
+            target?.let{programme.copy(channelId=it)}
         }
         return mapped
     }
