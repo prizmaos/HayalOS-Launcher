@@ -1,6 +1,7 @@
 package com.hayalos.launcher
 
 import android.content.Context
+import java.io.File
 
 /** Local, opt-in reading durations. Only opaque book keys and bounded page durations are stored. */
 internal object HayBookReadingPaceStore {
@@ -47,13 +48,43 @@ internal object HayBookReadingPaceStore {
         }.getOrDefault(false)
     }
 
+    /** Record only a real opened text page, in the currently opted-in profile. */
+    @Synchronized fun recordShelfSnapshot(ctx:Context, profile:String, bookId:String, page:Int, total:Int):Boolean {
+        if(profile!="MAIN"||!enabled(ctx,profile))return false
+        val key=HayBookReadingPacePolicy.bookKey(profile,bookId)?.replace("pace.","shelf.")?:return false
+        return runCatching {
+            val record=HayBookLibrary.books(ctx).singleOrNull{it.id==bookId}?:return false
+            if(HayBookLibrary.isAudio(record))return false
+            val file=File(record.file)
+            if(!file.isFile)return false
+            val raw=HayBookReadingShelfPolicy.encode(HayBookReadingShelfPolicy.Snapshot(page,total,file.length(),file.lastModified()))?:return false
+            val p=prefs(ctx)
+            if(!p.contains(key)&&p.all.keys.count{it.startsWith("shelf.$profile.")}>=LIMIT_PER_PROFILE)return false
+            if(p.getString(key,null)==raw)return false
+            enabled(ctx,profile)&&p.edit().putString(key,raw).commit()&&p.getString(key,null)==raw
+        }.getOrDefault(false)
+    }
+
+    /** Only current file metadata and existing measured pace; no extraction or network on shelf. */
+    @Synchronized fun shelfEta(ctx:Context,profile:String, record:HayBookRecord):Int? {
+        if(profile!="MAIN"||!enabled(ctx,profile)||HayBookLibrary.isAudio(record))return null
+        val key=HayBookReadingPacePolicy.bookKey(profile,record.id)?.replace("pace.","shelf.")?:return null
+        return runCatching {
+            val snapshot=HayBookReadingShelfPolicy.decode(prefs(ctx).getString(key,null))?:return null
+            val f=File(record.file)
+            if(!f.isFile||f.length()!=snapshot.fileBytes||f.lastModified()!=snapshot.modifiedMs)return null
+            val samples=read(ctx,profile,record.id)?:return null
+            HayBookReadingShelfPolicy.eta(snapshot,samples).takeIf{enabled(ctx,profile)}
+        }.getOrNull()
+    }
+
     @Synchronized fun clear(ctx: Context, profile: String, bookId: String): Boolean {
         if (!allowed(ctx, profile)) return false
         val key = HayBookReadingPacePolicy.bookKey(profile, bookId) ?: return false
         // Explicit per-book reset can clear malformed records; never touches other books or profiles.
         return runCatching {
-            allowed(ctx, profile) && prefs(ctx).edit().remove(key).commit() &&
-                allowed(ctx, profile) && !prefs(ctx).contains(key)
+            allowed(ctx, profile) && prefs(ctx).edit().remove(key).remove(key.replace("pace.","shelf.")).commit() &&
+                allowed(ctx, profile) && !prefs(ctx).contains(key) && !prefs(ctx).contains(key.replace("pace.","shelf."))
         }.getOrDefault(false)
     }
 }

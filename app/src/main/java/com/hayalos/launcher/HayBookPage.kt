@@ -450,11 +450,13 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
     var paceSamples by remember(studyProfile,chosen){mutableStateOf(HayBookReadingPaceStore.read(ctx,studyProfile.name,chosen))}
     var paceVisit by remember(studyProfile,chosen){mutableStateOf<HayBookReadingPacePolicy.PageVisit?>(null)}
     var paceMessage by remember(studyProfile,chosen){mutableStateOf("")}
+    var paceShelfRevision by remember(studyProfile){mutableIntStateOf(0)}
     val paceEligible=paceEnabled&&paceKey!=null&&HayBookReadingPaceStore.enabled(ctx,studyProfile.name)&&
         paceResumed&&!showLibrary&&!examOpen&&dialog.isBlank()&&!audio&&!doublePage&&!busy&&!turning&&
         !speaking&&!previewing&&loadedId==chosen&&textPages.getOrNull(page)?.isNotBlank()==true
     LaunchedEffect(paceEligible,paceKey,page,paceEpoch,loaded){
         paceVisit=paceKey?.let{HayBookReadingPacePolicy.start(it,page,android.os.SystemClock.elapsedRealtime(),paceEligible)}
+        if(paceEligible && HayBookReadingPaceStore.recordShelfSnapshot(ctx,studyProfile.name,chosen,page,textPages.size))paceShelfRevision++
     }
 
     SideEffect{HayBookStudyQuiet.update(studyToken,study?.quietActive==true&&study?.bookId==chosen&&foreground&&!showLibrary&&!examOpen)}
@@ -721,7 +723,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                     !showLibrary&&!examOpen&&dialog.isBlank()&&!busy&&!doublePage&&
                     lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)){
                     if(HayBookReadingPaceStore.append(ctx,sampledProfile.name,sampledBook,paceSeconds)){
-                        paceSamples=HayBookReadingPaceStore.read(ctx,sampledProfile.name,sampledBook);paceMessage=""
+                        paceSamples=HayBookReadingPaceStore.read(ctx,sampledProfile.name,sampledBook);paceMessage="";paceShelfRevision++
                     }else paceMessage="Süre kaydı kaydedilemedi; önceki ölçümler korundu."
                 }
                 if(animate){flip.snapTo(if(physical>0)88f else -88f);flip.animateTo(0f,tween(310))}
@@ -912,6 +914,11 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
             }
         }
         val shelf:@Composable ()->Unit={
+            val measuredShelf=remember(books,paceShelfRevision,openedRevision,studyProfile,paceEnabled,foreground){
+                if(studyProfile!=HayalProfile.MAIN||!paceEnabled||!foreground||!HayBookReadingPaceStore.enabled(ctx,studyProfile.name))emptyList()
+                else HayBookReadingShelfPolicy.rank(books.take(512).map{it.id to HayBookReadingPaceStore.shelfEta(ctx,studyProfile.name,it)})
+            }
+            val measuredMinutes=remember(measuredShelf){measuredShelf.toMap()}
             if(referenceHome){
                 val tags=remember(books,tagRefresh){books.associate{it.id to HayBookLibrary.tags(ctx,it.id)}}
                 val history=remember(books,openedRevision){books.filter{HayBookLibrary.openCount(ctx,it.id)>0||HayBookLibrary.position(ctx,it.id)!=HayBookPosition()}.sortedByDescending{HayBookLibrary.openedAt(ctx,it.id)}}
@@ -983,6 +990,10 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                         ReferenceLibraryShelf(if(popularBooks.isEmpty()) "Kütüphaneden Seçkiler" else "En Çok Okunan ve Seçkiler",Icons.Rounded.BarChart,selection,1,normalHeight,wide,referenceAtlas){popularShelf=popularBooks.isNotEmpty();tab=if(popularBooks.isNotEmpty())1 else 3}
                     }
                     ReferenceLibraryShelf("Okumaya Devam Et",Icons.Rounded.MenuBook,hero,0,heroHeight,wide,referenceAtlas,"Bir kitap açınca burada görünür.",firstFocus=if(recommendationsFirst)null else referenceFirst){popularShelf=false;tab=1}
+                    if(measuredShelf.isNotEmpty()&&HayBookReadingPaceStore.enabled(ctx,studyProfile.name)){
+                        val shortReads=measuredShelf.mapNotNull{(id,minutes)->books.firstOrNull{it.id==id}?.let{localTile(it,HayBookReadingPacePolicy.formatEtaTurkish(minutes).orEmpty())}}
+                        ReferenceLibraryShelf("Kısa okuma seçkisi",Icons.Rounded.Timer,shortReads,5,normalHeight,wide,referenceAtlas){popularShelf=false;tab=1}
+                    }
                     if(!recommendationsFirst)ReferenceLibraryShelf("En Çok Okunan",Icons.Rounded.BarChart,popularBooks,1,normalHeight,wide,referenceAtlas,"Okuduğun kitaplardan sıralama oluşur."){popularShelf=true;tab=1}
                     ReferenceLibraryShelf("Favori Kitaplar",Icons.Rounded.FavoriteBorder,favBooks,2,normalHeight,wide,referenceAtlas,"Beğendiğin kitapları favorilerine ekle."){popularShelf=false;tab=4}
                     if(!recommendationsFirst||mosaicCoverWall)ReferenceLibraryShelf("Sana Önerilenler",Icons.Rounded.AutoStories,recommended.take(6).map{onlineTile(it)},5,normalHeight,wide,referenceAtlas){tab=3}
@@ -1011,12 +1022,16 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                     val history=remember(list,openedRevision){list.filter{HayBookLibrary.openCount(ctx,it.id)>0||HayBookLibrary.position(ctx,it.id)!=HayBookPosition()}.sortedByDescending{HayBookLibrary.openedAt(ctx,it.id)}}
                     val popular=remember(history,openedRevision){history.sortedByDescending{HayBookLibrary.openCount(ctx,it.id)}}
                     val groups=if(tab==1)linkedMapOf(if(popularShelf) "En Çok Okunan" to popular else "Okumaya Devam Et" to history) else if(tab==0)linkedMapOf("Okumaya devam et" to history,"En çok okudukların" to popular,"Favori kitaplar" to list.filter{it.id in favorites},"Çevrimdışı Türkçe masallar" to list.filter{it.origin.startsWith("HayBook özgün kısa masal")},"İndirilen ve hazır kitaplar" to list) else linkedMapOf(bookTabs[tab] to list)
+                    if(tab==0&&measuredShelf.isNotEmpty()&&HayBookReadingPaceStore.enabled(ctx,studyProfile.name)){
+                        val shortReads=measuredShelf.mapNotNull{(id,_)->list.firstOrNull{it.id==id}}
+                        if(shortReads.isNotEmpty())groups["Kısa okuma seçkisi"]=shortReads
+                    }
                     val selectedGroup=groups.entries.firstOrNull{(_,items)->items.take(if(tab==0)18 else 120).any{it.id==chosen}}?.key
                     groups.forEach{(genre,items)->
                         BookShelfHeader(genre,items.size)
                         if(items.isEmpty())Text(when { query.isNotBlank() -> "Bu aramayla eşleşen kitap yok."; tab == 5 -> "Keşfet bölümünden indirdiğin kitaplar burada görünür."; genre.contains("Favori") -> "Beğendiğin kitapları favorilere ekle."; else -> "Kitap okudukça bu raf dolacak." },color=BookMuted,fontSize=12.sp,modifier=Modifier.padding(8.dp))
                         else BookShelfRow("local_${tab}_$genre"){items.take(if(tab==0)18 else 120).forEach{b->
-                            BookShelfTile(b.title,b.author,b.cover.takeIf{it.isNotBlank()}?.let{File(it)},"Ayrıntılar",wide,chosen==b.id,contentId="local_${b.id}",modifier=if(chosen==b.id&&genre==selectedGroup)Modifier.focusRequester(selectedShelfFocus)else Modifier){showBookInfo(b.id)}
+                            BookShelfTile(b.title,b.author,b.cover.takeIf{it.isNotBlank()}?.let{File(it)},if(genre=="Kısa okuma seçkisi")HayBookReadingPacePolicy.formatEtaTurkish(measuredMinutes[b.id])?:"Ayrıntılar" else "Ayrıntılar",wide,chosen==b.id,contentId="local_${b.id}",modifier=if(chosen==b.id&&genre==selectedGroup)Modifier.focusRequester(selectedShelfFocus)else Modifier){showBookInfo(b.id)}
                         }}
                     }
                     if(tab==0){
@@ -1288,7 +1303,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                     Text("Yalnız bu kitap ve mevcut profilin süre ölçümleri silinir. Okuma konumu, notlar ve diğer kitaplar korunur.",color=BookInk,fontSize=12.sp)
                     BookKey("Bu kitabın süre kaydını temizle",Icons.Rounded.Delete,Modifier.fillMaxWidth()){
                         if(!showLibrary&&loadedId==chosen&&HayBookReadingPaceStore.clear(ctx,studyProfile.name,chosen)){
-                            paceSamples=HayBookReadingPaceStore.read(ctx,studyProfile.name,chosen);paceVisit=null;paceMessage="";dialog=""
+                            paceSamples=HayBookReadingPaceStore.read(ctx,studyProfile.name,chosen);paceVisit=null;paceMessage="";paceShelfRevision++;dialog=""
                         }else error="Okuma süresi kaydı temizlenemedi."
                     }
                 }

@@ -1,0 +1,3 @@
+# B01 / Kısa okuma seçkisi
+
+Sahibin opt-in ölçülmüş okuma temposuna dayanır. Gerçek açılmış tek sayfalı metin, mevcut dosya bayt boyutu ve güncelleme tarihi, sayfa konumu ve toplamı yerel olarak hash anahtarında tutulur (64 kayıt). Dosya değişirse, ölçüm yoksa, son sayfadaysa, kitap sesliyse ya da profili/izin değişirse tahmin sunulmaz. Raf gerçek mevcut kitaplara bağlanır; en kısa ölçümlü süre önce gelir, genel raf varsayılanı ve filtreler korunur. MAIN dışında yeni raf görünmez; eski MAIN/CHILD tempo kayıtları korunur. Kayıt sıfırlama ilgili raf ölçümünü de kaldırır. JVM testleri yazıldı, Android CI bekliyor.
