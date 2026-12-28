@@ -6,6 +6,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.Properties
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,8 +47,20 @@ class HayCastFileTransferStoreTest {
             val file = restartedStore.complete(transfer.id)
             assertTrue(file.isFile)
             assertEquals(6L, file.length())
-            assertTrue(file.parentFile == File(root, "received"))
+            assertEquals(File(root, "received/video").canonicalFile, file.parentFile.canonicalFile)
+            assertEquals("${transfer.id}-film.mp4", file.name)
+            assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5, 6), file.readBytes())
+            assertEquals(hash, restartedStore.details(file.name)?.verifiedSha256)
             assertTrue(restartedStore.activeTransfers().isEmpty())
+            assertFalse(File(root, "${transfer.id}.part").exists())
+            assertFalse(File(root, "${transfer.id}.meta").exists())
+
+            // Categorized data survives another process restart; the opaque
+            // ID and verified digest still resolve to the same private file.
+            val completedStore = HayCastFileTransferStore(root)
+            assertEquals(file.canonicalFile, completedStore.completedFileById(transfer.id)?.canonicalFile)
+            assertEquals(listOf(file.canonicalFile), completedStore.completedFiles().map { it.canonicalFile })
+            assertEquals(hash, completedStore.details(file.name)?.verifiedSha256)
         } finally {
             root.deleteRecursively()
         }
@@ -268,11 +281,30 @@ class HayCastFileTransferStoreTest {
             val apk = store.begin("approved-file.apk", "application/vnd.android.package-archive", 1, owner = "phone-a")
             store.append(apk.id, 0, byteArrayOf(42))
             val staged = store.complete(apk.id)
-            assertEquals(File(root, "received"), staged.parentFile)
+            assertEquals(File(root, "received/packages").canonicalFile, staged.parentFile.canonicalFile)
             assertEquals("approved-file.apk", apk.fileName)
+            assertEquals("${apk.id}-approved-file.apk", staged.name)
+            assertArrayEquals(byteArrayOf(42), staged.readBytes())
             assertTrue(store.ownedBy(apk.id, "phone-a"))
             assertFalse(store.ownedBy(apk.id, "phone-b"))
-            assertTrue(store.deleteCompletedFileById(apk.id))
+
+            // A categorized APK remains private data, with durable ownership
+            // metadata and explicit owner-checked reading after restart.
+            val restarted = HayCastFileTransferStore(root)
+            assertEquals(staged.canonicalFile, restarted.completedFileById(apk.id)?.canonicalFile)
+            assertTrue(restarted.ownedBy(apk.id, "phone-a"))
+            assertFalse(restarted.ownedBy(apk.id, "phone-b"))
+            assertArrayEquals(byteArrayOf(42), restarted.readChunk(apk.id, "phone-a", 0, 1))
+            try {
+                restarted.readChunk(apk.id, "phone-b", 0, 1)
+                fail("A different device must not read a staged APK")
+            } catch (_: IllegalArgumentException) {
+                // Expected.
+            }
+            assertTrue(restarted.deleteCompletedFileById(apk.id))
+            assertFalse(staged.exists())
+            assertFalse(File(root, "received/${apk.id}.owner").exists())
+            assertTrue(restarted.completedFiles().isEmpty())
         } finally {
             root.deleteRecursively()
         }
