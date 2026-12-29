@@ -852,6 +852,7 @@ private fun HayTvPlayerSession.PlayerContent(
     val engine=rememberPlayerEngine()
     val player=engine.player
     val initialQuality=rememberHayTvInitialQuality(player)
+    val localResume=rememberHayTvLocalResume(player)
     val playQueue=rememberHayTvPlayQueue(context)
     LaunchedEffect(player, nightVolumeEnabled, nightVolumeLimit) { applyPlayerVolume(player) }
     LaunchedEffect(player,highestVideoQuality){player.trackSelectionParameters=player.trackSelectionParameters.buildUpon()
@@ -1531,6 +1532,9 @@ private fun HayTvPlayerSession.PlayerContent(
     val nativeAudioAllowed = favoriteProfile==HayalProfile.MAIN&&mayPlaySelectedEntry&&entryPlaybackKey !in lockedChannelKeys&&
         !playerControlsLocked&&youtubeVideoId==null&&!multiViewDialog&&HayRadioMini.entry==null&&visiblePlaybackUrl.isNotBlank()
     val fullAudioStudio=rememberHayPlayerAudioStudio(player,entryPlaybackKey,nativeAudioAllowed,nightVolumeEnabled,isPlaying)
+    var nightBrightnessOptIn by remember{mutableStateOf(prefs.getBoolean("night_window_brightness_v1",false))}
+    var nightBrightnessLevel by remember{mutableFloatStateOf(HayTvNightBrightnessPolicy.normalize(prefs.getFloat("night_window_brightness_level_v1",.35f)))}
+    val nightBrightnessStatus=rememberHayTvNightBrightness(context,nightVolumeEnabled&&nightBrightnessOptIn&&nativeAudioAllowed,nightBrightnessLevel)
     var fullSpectrumOptIn by remember(entryPlaybackKey){mutableStateOf(false)}
     var spectrumRequestScope by remember{mutableStateOf("")}
     val latestSpectrumScope=rememberUpdatedState(entryPlaybackKey)
@@ -2396,6 +2400,7 @@ private fun HayTvPlayerSession.PlayerContent(
             position = if (latestYoutubeId.value != null) (latestYoutubeSecond.value * 1000f).toLong() else player.currentPosition.coerceAtLeast(0L)
             duration = player.duration.takeIf { it > 0L } ?: 0L
             isPlaying = if (latestYoutubeId.value != null) latestYoutubePlaying.value else player.isPlaying
+            localResume.progress(player.currentPosition,player.duration,player.isPlaying,player.isCurrentMediaItemSeekable)
             delay(500L)
         }
     }
@@ -2566,6 +2571,7 @@ private fun HayTvPlayerSession.PlayerContent(
     }
     LaunchedEffect(currentChannel?.id, activePlaybackUrl, currentChannel?.sourceId, mayPlaySelectedEntry, effectiveExternalSubtitle) {
         initialQuality.end()
+        localResume.end()
         frameTracker.clear()
         firstFrameMs = -1L
         scopedPlaybackError=null
@@ -2696,6 +2702,11 @@ private fun HayTvPlayerSession.PlayerContent(
                 sources.firstOrNull{it.id==source?.id}==source
         }
         player.prepare()
+        localResume.begin(item,entryPlaybackKey,frameToken,eligible=mayPlaySelectedEntry&&archiveSelection==null&&localTimeshiftUrl==null&&!privateSaf){
+            canManageHayTvSources(context)&&frameTracker.owns(frameToken)&&channels.getOrNull(channelIndex)==item&&familyAllowedFresh(item)&&
+                entryPlaybackKey !in lockedChannelKeys&&!playerControlsLocked&&!multiViewDialog&&!recordingActive&&!recordingFinishing&&
+                archiveSelection==null&&localTimeshiftUrl==null
+        }
         if (item.kind in setOf("movie", "episode") && archiveSelection == null) {
             val resumeAt = subtitleResumePosition ?: if (resumeEnabled&&!privateSaf)
                 HayTvHistoryScope.resumeKey(historyProfile,item.sourceId,item.id)?.let { prefs.getLong(it,0L) } ?: 0L
@@ -2707,6 +2718,20 @@ private fun HayTvPlayerSession.PlayerContent(
         val shouldPlay = playbackRequested && playerLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         val focusGranted = shouldPlay && (HayalAudioFocusCoordinator.currentOwner() == HayalAudioFocusCoordinator.Owner.PLAYER || requestPlayerFocus(player))
         player.playWhenReady = focusGranted
+    }
+    var lastLocalResumeOptIn by remember{mutableStateOf(localResume.enabled)}
+    LaunchedEffect(localResume.enabled){
+        val changed=lastLocalResumeOptIn!=localResume.enabled
+        lastLocalResumeOptIn=localResume.enabled
+        if(!changed||!localResume.enabled)return@LaunchedEffect
+        val item=currentChannel?:return@LaunchedEffect
+        val tag=player.currentMediaItem?.localConfiguration?.tag?:return@LaunchedEffect
+        if(!frameTracker.owns(tag)||player.currentMediaItem?.mediaId!=entryPlaybackKey)return@LaunchedEffect
+        localResume.begin(item,entryPlaybackKey,tag,eligible=mayPlaySelectedEntry&&archiveSelection==null&&localTimeshiftUrl==null&&!privateSaf){
+            canManageHayTvSources(context)&&frameTracker.owns(tag)&&channels.getOrNull(channelIndex)==item&&familyAllowedFresh(item)&&
+                entryPlaybackKey !in lockedChannelKeys&&!playerControlsLocked&&!multiViewDialog&&!recordingActive&&!recordingFinishing&&
+                archiveSelection==null&&localTimeshiftUrl==null
+        }
     }
     LaunchedEffect(entryPlaybackKey) { lastResumeSavedBucket = -1L }
     LaunchedEffect(entryPlaybackKey,position,duration,isPlaying) {
@@ -2872,41 +2897,46 @@ private fun HayTvPlayerSession.PlayerContent(
     }
 
     // Menü modu kullanıcı tarafından OK/Back ile kapatılır; odak gezinirken otomatik kapanmaz.
+    fun freshQueueStartAllowed()=canManageHayTvSources(context)&&sourceOwner&&!privateSaf&&!playerControlsLocked&&!multiViewDialog&&
+        !recordingActive&&!recordingFinishing&&!recordPlanDialog&&!recordVodDialog&&archiveSelection==null&&localTimeshiftUrl==null&&!localTimeshiftEnabled&&
+        playerLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)&&(context as? Activity)?.isInPictureInPictureMode!=true
     val onEpisodeEnded = rememberUpdatedState {
         val ended = currentChannel
-        if(ended?.sourceId==HAYTV_LOCAL_SAF_SOURCE){playbackRequested=false;controlsVisible=true}
-        else if (ended != null && ended.kind in setOf("movie", "episode") && mayPlaySelectedEntry &&
-            AdvancedPrefs.get(context).profile.name == historyProfile && archiveSelection == null && player.currentMediaItem?.mediaId == entryPlaybackKey && player.duration > 0L) {
-            HayTvWatchStats.completed(context,historyProfile,ended)
-            if (favoriteProfile != HayalProfile.GUEST && ended.sourceId !in setOf("external-share", "haytv-recording")) {
-                completedEntries = (listOf(entryPlaybackKey) + completedEntries.filterNot { it == entryPlaybackKey }).take(500).toSet()
-                prefs.edit().putStringSet(completionKey, completedEntries).apply()
-            }
-            val queueEligible=playbackRequested&&sourceOwner&&canManageHayTvSources(context)&&familyAllowedFresh(ended)&&
-                entryPlaybackKey !in lockedChannelKeys&&!privateSaf&&!playerControlsLocked&&!otherPlayerModalOpen&&!toolsDrawer&&!libraryDialog&&!epgDialog&&
-                layoutPreview==null&&!multiViewDialog&&!recordingActive&&!recordingFinishing&&localTimeshiftUrl==null&&
-                playerLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)&&(context as? Activity)?.isInPictureInPictureMode!=true&&
-                player.playbackState==Player.STATE_ENDED&&frameTracker.owns(player.currentMediaItem?.localConfiguration?.tag)&&
-                player.duration in 1L..HayTvSceneBookmarkPolicy.MAX_DURATION&&player.currentPosition>=player.duration-1000L
-            val queuedNext=playQueue.nextOnEnded(ended,allEntries,sources,manualSelectionGeneration.toLong(),queueEligible,::familyAllowedFresh)
-            if(queuedNext!=null){
-                if(queuedNext.sourceId+"|"+queuedNext.id !in lockedChannelKeys&&familyAllowedFresh(queuedNext)&&canManageHayTvSources(context)){
-                    openEntry(queuedNext)
-                    return@rememberUpdatedState
-                }
-                playQueue.stop()
-            }
-            if (ended.kind == "episode" && canContinueEpisode() && nextEpisodeOffer == null) {
-                val offer = HayTvNextEpisodePolicy.offer(episodeRef(ended), episodeOrder(), manualSelectionGeneration,
-                    historyProfile, android.os.SystemClock.elapsedRealtime(), nextEpisodeDelaySeconds, currentBlockedEpisodes())
-                if (offer != null && latestNextEpisode.value(offer, true) != null) {
-                    nextEpisodeSeconds = nextEpisodeDelaySeconds
-                    nextEpisodeOffer = offer
+        val requestedBeforeEnd=playbackRequested
+        if(ended?.sourceId==HAYTV_LOCAL_SAF_SOURCE){playbackRequested=false;controlsVisible=true;playQueue.stop()}
+        else if(ended!=null&&mayPlaySelectedEntry&&AdvancedPrefs.get(context).profile.name==historyProfile&&archiveSelection==null&&
+            player.currentMediaItem?.mediaId==entryPlaybackKey&&frameTracker.owns(player.currentMediaItem?.localConfiguration?.tag)&&
+            player.playbackState==Player.STATE_ENDED&&player.duration>0L){
+            val filmOrEpisode=ended.kind in setOf("movie","episode")
+            val completedLocalAudio=ended.kind=="radio"&&ended.sourceId=="haycast-received"&&ended.id.startsWith("haycast_file:")
+            if(filmOrEpisode){
+                HayTvWatchStats.completed(context,historyProfile,ended)
+                if(favoriteProfile!=HayalProfile.GUEST&&ended.sourceId !in setOf("external-share","haytv-recording")){
+                    completedEntries=(listOf(entryPlaybackKey)+completedEntries.filterNot{it==entryPlaybackKey}).take(500).toSet()
+                    prefs.edit().putStringSet(completionKey,completedEntries).apply()
                 }
             }
-            if (nextEpisodeOffer == null) playbackRequested = false
-            controlsVisible = true
-            remoteNavigationPulse++
+            if(filmOrEpisode||completedLocalAudio){
+                val queueEligible=requestedBeforeEnd&&freshQueueStartAllowed()&&familyAllowedFresh(ended)&&entryPlaybackKey !in lockedChannelKeys&&
+                    !otherPlayerModalOpen&&!toolsDrawer&&!libraryDialog&&!epgDialog&&layoutPreview==null&&
+                    player.isCurrentMediaItemSeekable&&player.duration in 1L..HayTvSceneBookmarkPolicy.MAX_DURATION&&player.currentPosition>=player.duration-1000L
+                val queuedNext=playQueue.nextOnEnded(ended,allEntries,sources,manualSelectionGeneration.toLong(),queueEligible,::familyAllowedFresh)
+                if(queuedNext!=null){
+                    if(freshQueueStartAllowed()&&queuedNext.sourceId+"|"+queuedNext.id !in lockedChannelKeys&&familyAllowedFresh(queuedNext)){
+                        openEntry(queuedNext)
+                        return@rememberUpdatedState
+                    }
+                    playQueue.stop()
+                }
+                if(ended.kind=="episode"&&canContinueEpisode()&&nextEpisodeOffer==null){
+                    val offer=HayTvNextEpisodePolicy.offer(episodeRef(ended),episodeOrder(),manualSelectionGeneration,
+                        historyProfile,android.os.SystemClock.elapsedRealtime(),nextEpisodeDelaySeconds,currentBlockedEpisodes())
+                    if(offer!=null&&latestNextEpisode.value(offer,true)!=null){nextEpisodeSeconds=nextEpisodeDelaySeconds;nextEpisodeOffer=offer}
+                }
+                if(nextEpisodeOffer==null)playbackRequested=false
+                controlsVisible=true
+                remoteNavigationPulse++
+            }
         }
     }
 
@@ -6953,6 +6983,7 @@ private fun HayTvPlayerSession.PlayerContent(
                 if(adaptiveSettingsSection == "general"){
                 if(sourceOwner){
                     HayTvModePresetPanel(mediaMode,modePreset.state,modePreset.current,modePreset.save)
+                    if(!privateSaf)HayTvLocalResumePanel(localResume)
                     val modeAtEdit=mediaMode
                     HayTvQuickControlEditor(panelTheme+"|"+modeAtEdit,quickControls){next->
                         if(currentPanelTheme.value!=panelTheme||currentQuickMode.value!=modeAtEdit||!canManageHayTvSources(context))false
@@ -7221,6 +7252,18 @@ private fun HayTvPlayerSession.PlayerContent(
                         if(nativeAudioAllowed&&canManageHayTvSources(context))systemMediaOptIn=it
                     }
                 }
+                if(sourceOwner){
+                    HayPlayerSettingSwitch("Gece ekran parlaklığı","Yalnız bu pencereye istek; TV donanımı uygulamayabilir, sistem ayarı değişmez.",nightBrightnessOptIn){
+                        if(canManageHayTvSources(context)){nightBrightnessOptIn=it;prefs.edit().putBoolean("night_window_brightness_v1",it).apply()}
+                    }
+                    if(nightBrightnessOptIn){
+                        Text("Pencere parlaklığı isteği: %"+(nightBrightnessLevel*100).toInt(),fontSize=11.sp,color=playerPanelMuted())
+                        HayTvSlider(value=nightBrightnessLevel,onValueChange={value->
+                            if(canManageHayTvSources(context)){nightBrightnessLevel=HayTvNightBrightnessPolicy.normalize(value);prefs.edit().putFloat("night_window_brightness_level_v1",nightBrightnessLevel).apply()}
+                        },valueRange=.15f..0.75f)
+                        Text(if(nightVolumeEnabled)nightBrightnessStatus else "Gece ses sınırı açıldığında etkinleşir.",fontSize=10.sp,color=playerPanelMuted())
+                    }
+                }
                 Text("Ses seviyesi: ${(volume*100).toInt()}%",color=playerPanelInk())
                 HayTvSlider(value=volume,onValueChange={adjustVolume(it-volume)},valueRange=0f..1f)
                 HayPlayerSettingSwitch("Sessize al","Sesi aç veya kapat",muted){if(muted!=it)toggleMute()}
@@ -7452,9 +7495,9 @@ private fun HayTvPlayerSession.PlayerContent(
             })
         if(playQueueDialog)HayTvPlayQueueDialog(context,allEntries,sources,currentChannel,playQueue,::familyAllowedFresh,
             onClose={playQueueDialog=false},onPlay={request->
-                if(!canManageHayTvSources(context)||playerControlsLocked)false else{
+                if(!freshQueueStartAllowed())false else{
                     val next=playQueue.start(request,allEntries,sources,manualSelectionGeneration.toLong()+1,::familyAllowedFresh)
-                    if(next==null)false else if(next.sourceId+"|"+next.id in lockedChannelKeys){playQueue.stop();false}
+                    if(next==null)false else if(!freshQueueStartAllowed()||next.sourceId+"|"+next.id in lockedChannelKeys||!familyAllowedFresh(next)){playQueue.stop();false}
                     else{playQueueDialog=false;adaptiveTray="none";openEntry(next);true}
                 }
             })
