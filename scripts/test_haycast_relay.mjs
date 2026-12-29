@@ -348,6 +348,83 @@ assert.ok(uploadReports.every(text=>!/Dosya TV’ye gönderildi/.test(text)));
 assert.match(uploadReports.at(-1),/son boyut onayı geçersiz/);
 console.log('HayCast actual upload completion requires exact TV byte acknowledgement passed.');
 
+
+/* Execute the actual pad gesture policy with a deterministic clock and scoped TV session. */
+const prefPolicySource=pwaHtml.slice(pwaHtml.indexOf('const prefDefaults='),pwaHtml.indexOf('function normalizePrefs(raw)'))+
+ pwaHtml.split('\n').find(line=>line.startsWith('function normalizePrefs(raw)'));
+const padTuneSource=pwaHtml.slice(pwaHtml.indexOf('/* TOUCHPAD_TUNING_BEGIN */'),pwaHtml.indexOf('/* TOUCHPAD_TUNING_END */'));
+const padPolicySource=pwaHtml.slice(pwaHtml.indexOf('/* HAYCAST_PAD_GESTURE_POLICY_BEGIN */'),pwaHtml.indexOf('/* HAYCAST_PAD_GESTURE_POLICY_END */'));
+const padContext=vm.createContext({});
+vm.runInContext(prefPolicySource+padTuneSource+padPolicySource,padContext);
+const mapping=JSON.parse(vm.runInContext('JSON.stringify(normalizeGestureMap(JSON.parse(\'{"tap":"power","double":"back","twoUp":"native","unknown":"home","long":"constructor"}\')))',padContext));
+assert.equal(mapping.tap,'native');assert.equal(mapping.long,'native');assert.equal(mapping.double,'back');assert.equal(mapping.twoUp,'native');assert.equal(mapping.twoDown,'off');assert.ok(!('unknown' in mapping));
+vm.runInContext(`
+let clockNow=1000,sessionEpoch=1,nextTimer=0,timers=new Map(),events=[];
+const state=()=>({epoch:sessionEpoch,prefs:normalizePrefs(null),mapping:normalizeGestureMap(null)});
+const machine=createPadGestureMachine({snapshot:state,current:s=>!!s&&s.epoch===sessionEpoch,
+ emit:(kind,start,end,s)=>events.push({kind,start,end,epoch:s.epoch}),now:()=>clockNow,
+ schedule:(fn,delay)=>{const id=++nextTimer;timers.set(id,{at:clockNow+delay,fn});return id},cancel:id=>timers.delete(id)});
+function advance(ms){const end=clockNow+ms;while(true){const sorted=[...timers].filter(([,t])=>t.at<=end).sort((a,b)=>a[1].at-b[1].at);if(!sorted.length)break;const [id,t]=sorted[0];timers.delete(id);clockNow=t.at;t.fn()}clockNow=end}
+function single(id,x,y){machine.down(id,[x,y]);machine.up(id,[x,y]);}
+function clean(){machine.reset();events=[]}
+`,padContext);
+const padRun=body=>vm.runInContext(body,padContext);
+const padEvents=()=>JSON.parse(padRun('JSON.stringify(events)'));
+padRun('single(1,.5,.5);advance(359)');assert.equal(padEvents().length,0);
+padRun('advance(1)');assert.deepEqual(padEvents().map(e=>e.kind),['tap']);
+padRun('clean();single(1,.5,.5);advance(100);single(2,.51,.51);advance(500)');assert.deepEqual(padEvents().map(e=>e.kind),['double']);
+padRun('clean();single(1,.1,.1);advance(100);single(2,.9,.9);advance(500)');assert.deepEqual(padEvents().map(e=>e.kind),['tap','tap']);
+padRun('clean();machine.down(1,[.3,.3]);advance(550);machine.up(1,[.3,.3]);advance(500)');assert.deepEqual(padEvents().map(e=>e.kind),['long']);
+padRun('clean();machine.down(1,[.3,.3]);machine.move(1,[.6,.3]);machine.up(1,[.6,.3]);advance(500)');assert.deepEqual(padEvents().map(e=>e.kind),['swipeRight']);
+padRun('clean();machine.down(1,[.3,.3]);machine.move(1,[.6,.3]);machine.up(1,[.3,.3]);advance(800)');assert.equal(padEvents().length,0);
+padRun('clean();machine.down(1,[.35,.55]);machine.down(2,[.65,.55]);machine.up(1,[.35,.55]);machine.up(2,[.65,.55]);advance(800)');assert.deepEqual(padEvents().map(e=>e.kind),['twoTap']);
+padRun('clean();machine.down(1,[.35,.7]);machine.down(2,[.65,.7]);machine.move(1,[.35,.4]);machine.move(2,[.65,.4]);machine.up(1,[.35,.4]);machine.up(2,[.65,.4])');
+assert.deepEqual(padEvents().map(e=>e.kind),['twoUp']);assert.ok(padEvents()[0].start[1]>padEvents()[0].end[1]);
+padRun('clean();machine.down(1,[.35,.55]);machine.down(2,[.65,.55]);machine.move(1,[.2,.55]);machine.move(2,[.8,.55]);machine.up(1,[.2,.55]);machine.up(2,[.8,.55]);advance(800)');assert.equal(padEvents().length,0);
+padRun('clean();machine.down(1,[.35,.55]);machine.down(2,[.65,.55]);machine.down(3,[.5,.7]);machine.up(1,[.35,.55]);machine.up(2,[.65,.55]);machine.up(3,[.5,.7]);advance(800)');assert.equal(padEvents().length,0);
+padRun('clean();single(1,.4,.4);sessionEpoch++;advance(800)');assert.equal(padEvents().length,0);
+padRun('clean();machine.down(1,[.4,.4]);sessionEpoch++;advance(1000);machine.up(1,[.4,.4]);advance(800)');assert.equal(padEvents().length,0);
+padRun('clean();machine.down(1,[.4,.4]);machine.reset();advance(800);single(1,.4,.4);advance(360)');assert.deepEqual(padEvents().map(e=>e.kind),['tap']);
+console.log('HayCast actual gesture palette: strict action allowlist, tap/double/long, directional swipe, two-finger motion, no pinch/third finger or stale timer passed.');
+
+const gestureAckSource=pwaHtml.slice(pwaHtml.indexOf('/* HAYCAST_GESTURE_ACK_BEGIN */'),pwaHtml.indexOf('/* HAYCAST_GESTURE_ACK_END */'));
+let gestureEpoch=1,gesturePermission=true,gestureReply,gestureNetworkCalls=0,gestureAbort=false;
+const gestureAckCtx=vm.createContext({AbortController,setTimeout,clearTimeout,
+ captureTextContext:()=>({epoch:gestureEpoch,allowed:gesturePermission}),
+ textContextCurrent:old=>!!old&&old.allowed&&gesturePermission&&old.epoch===gestureEpoch,
+ api:(_path,options)=>{gestureNetworkCalls++;return new Promise((resolve,reject)=>{gestureReply=resolve;options.signal.addEventListener('abort',()=>{gestureAbort=true;reject(Error('aborted'));},{once:true})})}
+});
+vm.runInContext(gestureAckSource,gestureAckCtx);
+const sendPad=()=>vm.runInContext('sendGesture("/tap",{x:.5,y:.5})',gestureAckCtx);
+let sent=sendPad();gestureReply({ok:true,json:async()=>({ok:false})});await assert.rejects(sent,/onaylanmadı/);
+sent=sendPad();gestureReply({ok:true,json:async()=>({ok:true})});assert.equal(await sent,true);
+sent=sendPad();gestureEpoch++;gestureReply({ok:false,json:async()=>({ok:false,error:'previous-tv-error'})});assert.equal(await sent,false);
+const callsBeforeGesture=gestureNetworkCalls;gesturePermission=false;await assert.rejects(sendPad(),/Kumanda izni/);assert.equal(gestureNetworkCalls,callsBeforeGesture);
+gesturePermission=true;sent=sendPad();let second=sendPad();await assert.rejects(sendPad(),/kuyruğu dolu/);
+vm.runInContext('for(const controller of gestureRequests)controller.abort();gestureRequests.clear()',gestureAckCtx);
+assert.equal(gestureAbort,true);assert.equal(await sent,false);assert.equal(await second,false);
+console.log('HayCast gesture HTTP result, stale scope, bounded in-flight queue and controller cancellation passed.');
+
+const padDispatchSource=pwaHtml.slice(pwaHtml.indexOf("const gestureMapKey='haycast_touchpad_mapping_v1'"),pwaHtml.indexOf('function showGestureMapSettings('));
+let padRaw='',padAllowed=true,padOverlay=false;const padDispatchCalls=[];
+const padDispatchCtx=vm.createContext({
+ readStored:()=>padRaw,captureTextContext:()=>({allowed:padAllowed}),textContextCurrent:ctx=>!!ctx&&ctx.allowed&&padAllowed,
+ $:()=>({classList:{contains:()=>padOverlay}}),command:async action=>{padDispatchCalls.push({action});return true},
+ sendGesture:async(path,payload)=>{padDispatchCalls.push({path,payload:JSON.parse(JSON.stringify(payload))});return true},commandFeedback(){},pwaPrefs:{}
+});
+vm.runInContext(prefPolicySource+padTuneSource+padPolicySource+padDispatchSource,padDispatchCtx);
+const padDispatch=()=>vm.runInContext("dispatchPadGesture('twoUp',[.5,.8],[.5,.3],padSessionSnapshot())",padDispatchCtx);
+assert.equal(await padDispatch(),false);assert.equal(padDispatchCalls.length,0);
+padRaw=JSON.stringify({twoUp:'native',double:'back'});
+assert.equal(await padDispatch(),true);assert.deepEqual(padDispatchCalls.at(-1),{path:'/swipe',payload:{x1:.5,y1:.8,x2:.5,y2:.3,duration:250}});
+assert.equal(await vm.runInContext("dispatchPadGesture('double',[.5,.5],[.5,.5],padSessionSnapshot())",padDispatchCtx),true);
+assert.deepEqual(padDispatchCalls.at(-1),{action:'back'});
+vm.runInContext("let oldPadSession=padSessionSnapshot()",padDispatchCtx);
+padRaw=JSON.stringify({twoUp:'vol_up'});assert.equal(await vm.runInContext("dispatchPadGesture('twoUp',[.5,.8],[.5,.3],oldPadSession)",padDispatchCtx),false);
+padOverlay=true;assert.equal(await padDispatch(),false);padOverlay=false;padAllowed=false;assert.equal(await padDispatch(),false);
+assert.equal(padDispatchCalls.length,2);
+console.log('HayCast actual mapped dispatch: opt-in native two-finger scroll, allowed command, stale settings/overlay/permission blocked.');
+
 // Execute the actual notification-dialog implementation; no permission or hidden page may fetch.
 const summarySource=pwaHtml.slice(pwaHtml.indexOf('let notificationSummaryRequest='),pwaHtml.indexOf('const prefsKey='));
 let summaryCalls=0, pendingSummary, summaryVisible=true;

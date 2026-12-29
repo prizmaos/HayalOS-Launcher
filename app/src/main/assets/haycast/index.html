@@ -716,7 +716,7 @@ const backgroundPresets=['#090b0e','radial-gradient(ellipse at 50% 0%,#5c4b2c66,
 function applyTheme(index,save=true){const i=Number(index);if(!Number.isInteger(i)||i<0||i>=themeGolds.length)return;document.documentElement.style.setProperty('--gold',themeGolds[i]);if(save)try{localStorage.setItem('haycast_theme',String(i))}catch{}}
 function applyBackground(index,save=true){const i=Number(index);if(!Number.isInteger(i)||i<0||i>=backgroundPresets.length)return;document.body.style.background=backgroundPresets[i];if(save)try{localStorage.setItem('haycast_background',String(i))}catch{}}
 try{const t=localStorage.getItem('haycast_theme'),b=localStorage.getItem('haycast_background');if(t!==null)applyTheme(t,false);if(b!==null)applyBackground(b,false)}catch{}
-const shareParams=new URLSearchParams(location.search);let sharedUrl=shareParams.get('url')||'';if(!sharedUrl){const shareText=shareParams.get('text')||'';sharedUrl=(shareText.match(/https?:\/\/[^\s]+/i)||[])[0]||''}let base=location.origin+(location.pathname.startsWith('/v1/')?location.pathname:''),pairCode=new URLSearchParams(location.search).get('pairCode')||'',token=new URLSearchParams(location.search).get('token')||'',clientId='',approved=false,grantedScopes=new Set(),pairTimer=null,activeTab='remote',lastPoint=null,tapTimer=null,lastTapAt=0,transferId='',transferCancelRequested=false,touchPointers=new Set();
+const shareParams=new URLSearchParams(location.search);let sharedUrl=shareParams.get('url')||'';if(!sharedUrl){const shareText=shareParams.get('text')||'';sharedUrl=(shareText.match(/https?:\/\/[^\s]+/i)||[])[0]||''}let base=location.origin+(location.pathname.startsWith('/v1/')?location.pathname:''),pairCode=new URLSearchParams(location.search).get('pairCode')||'',token=new URLSearchParams(location.search).get('token')||'',clientId='',approved=false,grantedScopes=new Set(),pairTimer=null,activeTab='remote',transferId='',transferCancelRequested=false,touchPointers=new Set();
 const tokenKey=()=> 'haycast_token_'+base.replace(/\/+$/,'').replace(/[^a-z0-9]/gi,'_');
 const clientKey=()=> 'haycast_pair_client_'+base.replace(/\/+$/,'').replace(/[^a-z0-9]/gi,'_');
 const forgetKey=()=> 'haycast_forget_'+base.replace(/\/+$/,'').replace(/[^a-z0-9]/gi,'_');
@@ -735,7 +735,7 @@ function newClientId(){return Array.from(crypto.getRandomValues(new Uint8Array(1
 function readStored(key){try{return localStorage.getItem(key)||''}catch{return ''}}
 function writeStored(key,value){try{localStorage.setItem(key,value)}catch{}}
 function removeStored(key){try{localStorage.removeItem(key)}catch{}}
-const pwaVersion='95';
+const pwaVersion='96';
 let notificationSummaryRequest=null, notificationSummarySequence=0;
 function clearNotificationSummary(message='Bildirim özeti kapalı.'){
  notificationSummarySequence++;notificationSummaryRequest?.abort();notificationSummaryRequest=null;
@@ -1121,7 +1121,7 @@ function invalidateTextClipboard(){
  if(textSendPending){textSendPending.controller.abort();textSendPending=null;}
 }
 /* TEXT_SESSION_END */
-function invalidateRemoteInput(){remoteInputGeneration++;invalidateTextClipboard()}
+function invalidateRemoteInput(){remoteInputGeneration++;invalidateTextClipboard();for(const controller of gestureRequests)controller.abort();gestureRequests.clear()}
 
 document.addEventListener('click',e=>{const btn=e.target.closest('button');if(!btn)return;const act=btn.dataset.action||'';triggerHaptic(act==='ok'?'ok':act==='back'?'back':act==='power'?'power':'tap')});
 function command(action){
@@ -1143,7 +1143,25 @@ function command(action){
  }).finally(()=>{queuedCommands--});
  commandTail=task.catch(()=>false);return task;
 }
-async function sendGesture(path,payload){if(document.hidden||disconnecting||!approved||!grantedScopes.has('remote'))throw Error('TV eşleştirmesi ve Kumanda izni gerekli');const target=base,session=token,controller=new AbortController(),timer=setTimeout(()=>controller.abort(),6500);let r;try{r=await api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:controller.signal})}finally{clearTimeout(timer)}if(target!==base||session!==token)throw Error('Bağlantı değişti');if(!r.ok){let message='Dokunmatik komut gönderilemedi';try{const d=await r.json();message=d.error||message}catch{}throw Error(message)}}
+/* HAYCAST_GESTURE_ACK_BEGIN */
+const gestureRequests=new Set();
+async function sendGesture(path,payload,captured){
+ if(!['/tap','/swipe'].includes(path))throw Error('Geçersiz dokunmatik komut');
+ const context=captured||captureTextContext();
+ if(!textContextCurrent(context)){if(captured)return false;throw Error('TV eşleştirmesi ve Kumanda izni gerekli')}
+ if(gestureRequests.size>=2)throw Error('Dokunmatik komut kuyruğu dolu; TV yanıtını bekleyin.');
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),6500);gestureRequests.add(controller);
+ const current=()=>gestureRequests.has(controller)&&textContextCurrent(context);
+ try{
+  const r=await api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:controller.signal});
+  if(!current())return false;
+  const body=await r.json().catch(()=>({}));if(!current())return false;
+  if(!r.ok||body.ok!==true)throw Error(body.error||'Dokunmatik komut TV tarafından onaylanmadı.');
+  return true;
+ }catch(error){if(!current())return false;if(error.name==='AbortError')throw Error('TV dokunmatik yanıtı alınamadı; komut yeniden gönderilmedi.');throw error}
+ finally{clearTimeout(timer);gestureRequests.delete(controller)}
+}
+/* HAYCAST_GESTURE_ACK_END */
 let pairingBusy=false,lastAppsSync=0;
 function stopConnectionStreams(){nativePending=false;stopMirror();stopPhoneScreenShare();closeSignalSocket()}
 function sessionHeader(label,latency){
@@ -1825,14 +1843,14 @@ function showPwaCapabilities(){
   const note=document.createElement('small');note.textContent=row.note;card.append(title,state,note);box.append(card)
  }
 }
-function showSettings(initialTab=0){if(!Number.isInteger(initialTab))initialTab=0;openDialog('Gelişmiş ayarlar','<div class="v8tabs" id="v8SettingsTabs"></div><div class="v8card"><div class="v8eyebrow">CANLI TUŞ ÖNİZLEMESİ</div><div class="v8preview" id="v8Preview"><button type="button" aria-label="Home tuşu görünümü">⌂ ANA</button><button type="button" aria-label="OK tuşu görünümü">OK</button><button type="button" aria-label="Oynat tuşu görünümü">▸ OYNAT</button></div></div><div class="pwaPrefs" id="pwaPrefsForm"></div><div class="dialogGrid"><button class="wide" id="savePwaPrefs">KAYDET VE UYGULA</button><button class="wide" id="resetPwaPrefs">VARSAYILAN AYARLARA DÖN</button><button class="wide" id="editShortcutSettings">UYGULAMA TUŞLARINI DÜZENLE</button><button class="wide" id="editVoiceAliases">KİŞİSEL SESLİ KOMUTLAR</button><button class="wide" id="editCustomRemote">ÖZEL KUMANDA DÜZENLE</button><button id="refreshConnection">BAĞLANTIYI YENİLE</button><button id="fullScreen">TAM EKRAN</button><button id="installPwa">PWA YÜKLE</button><button id="checkPwaUpdate">GÜNCELLEME MERKEZİ</button><button class="wide" id="checkPwaCapabilities">CİHAZ UYUMLULUĞU</button></div><p class="muted">Ayarlar bu telefonda saklanır. TV izinleri ve gerçek gamepad desteği Android cihazına bağlıdır.</p>');
+function showSettings(initialTab=0){if(!Number.isInteger(initialTab))initialTab=0;openDialog('Gelişmiş ayarlar','<div class="v8tabs" id="v8SettingsTabs"></div><div class="v8card"><div class="v8eyebrow">CANLI TUŞ ÖNİZLEMESİ</div><div class="v8preview" id="v8Preview"><button type="button" aria-label="Home tuşu görünümü">⌂ ANA</button><button type="button" aria-label="OK tuşu görünümü">OK</button><button type="button" aria-label="Oynat tuşu görünümü">▸ OYNAT</button></div></div><div class="pwaPrefs" id="pwaPrefsForm"></div><div class="dialogGrid"><button class="wide" id="savePwaPrefs">KAYDET VE UYGULA</button><button class="wide" id="resetPwaPrefs">VARSAYILAN AYARLARA DÖN</button><button class="wide" id="editShortcutSettings">UYGULAMA TUŞLARINI DÜZENLE</button><button class="wide" id="editVoiceAliases">KİŞİSEL SESLİ KOMUTLAR</button><button class="wide" id="editCustomRemote">ÖZEL KUMANDA DÜZENLE</button><button class="wide" id="editGestureMap">TOUCHPAD HAREKETLERİNİ DÜZENLE</button><button id="refreshConnection">BAĞLANTIYI YENİLE</button><button id="fullScreen">TAM EKRAN</button><button id="installPwa">PWA YÜKLE</button><button id="checkPwaUpdate">GÜNCELLEME MERKEZİ</button><button class="wide" id="checkPwaCapabilities">CİHAZ UYUMLULUĞU</button></div><p class="muted">Ayarlar bu telefonda saklanır. TV izinleri ve gerçek gamepad desteği Android cihazına bağlıdır.</p>');
 const form=$('pwaPrefsForm');const controls={};function group(title){const box=document.createElement('fieldset'),legend=document.createElement('legend');legend.textContent=title;box.append(legend);form.append(box);return box}
 function field(box,key,label,kind,options){const row=document.createElement('label');row.className='prefRow';const name=document.createElement('span');name.textContent=label;const holder=document.createElement('div');let control;if(kind==='select'){control=document.createElement('select');options.forEach(([value,text])=>control.add(new Option(text,String(value))));control.value=String(pwaPrefs[key])}else{control=document.createElement('input');control.type=kind;if(kind==='range'){const [lo,hi]=prefRanges[key];control.min=lo;control.max=hi;control.step=1;control.value=pwaPrefs[key];const out=document.createElement('output');const render=()=>out.textContent=control.value+(options||'');control.addEventListener('input',render);render();holder.append(control,out)}else control.checked=pwaPrefs[key]}if(kind!=='range')holder.append(control);control.id='pref_'+key;row.htmlFor=control.id;row.append(name,holder);box.append(row);controls[key]=control}
 const look=group('Kumanda görünümü');field(look,'hand','Tek elle kullanım','select',[['center','Standart • ortalı'],['left','Sol el • sol kenar'],['right','Sağ el • sağ kenar']]);field(look,'deviceShortcutSets','Her eşleşmiş TV için ayrı uygulama tuşları','checkbox');field(look,'size','Tuş boyutu','range','%');field(look,'radius','Köşe yuvarlaklığı','range',' px');field(look,'gap','Tuş aralığı','range',' px');field(look,'followTvStyle','TV temasını otomatik izle','checkbox');field(look,'style','Bağımsız tuş stili','select',[['3d','3 boyutlu'],['glass','Cam'],['flat','Düz'],['orbit','Aurora • Yörünge'],['mosaic','Mozaik • Kontrol merkezi'],['frost','Solar • Buzlu cam'],['nova-command','Yıldız Komuta • Altın lacivert'],['mosaic-pro','Mozaik • Zümrüt'],['ivory-lounge','Fildişi Salonu • Fildişi bordo']]);field(look,'theme','Renk teması','select',[[0,'Şampanya altın'],[1,'Platin füme'],[2,'Gece mavisi'],[3,'Bakır siyah']]);field(look,'background','Arka plan','select',[[0,'Metalik'],[1,'Altın sis'],[2,'Gece siyahı'],[3,'Koyu degrade']]);field(look,'labels','Tuş açıklamalarını göster','checkbox');field(look,'motion','Animasyonları kullan','checkbox');field(look,'haptics','Dokunma titreşimi','checkbox');
 const input=group('Klavye ve touchpad');field(input,'layout','Klavye düzeni','select',[['trq','Türkçe Q'],['trf','Türkçe F'],['en','İngilizce QWERTY']]);field(input,'padHeight','Touchpad yüksekliği','range',' px');field(input,'keyHeight','Klavye tuş yüksekliği','range',' px');field(input,'openInput','Açılışta giriş paneli açık','checkbox');field(input,'longPress','Uzun dokunma süresi','range',' ms');field(input,'doubleTap','Çift dokunma aralığı','range',' ms');field(input,'tapSlop','Dokunma toleransı','range',' ‰');field(input,'swipeScale','Kaydırma mesafesi','range',' %');field(input,'swipeBoost','Uzun hareket ivmesi','range',' %');field(input,'swipeDuration','Kaydırma süresi','range',' ms');field(input,'swipeReverse','Dikey kaydırmayı ters çevir','checkbox');field(input,'twoFingerContext','İki parmak bağlam tıklaması','checkbox');field(input,'physicalKeys','Fiziksel klavye ile kontrol','checkbox');
 const game=group('Gamepad');field(game,'deadzone','Analog ölü bölge','range','%');field(game,'repeat','Yön tekrarı','range',' ms');
 const connection=group('Bağlantı ve güncelleme');field(connection,'reconnect','Otomatik yeniden bağlan','checkbox');field(connection,'autoUpdate','Otomatik güncelleme denetimi','checkbox');const groups=[look,input,game,connection];function chooseTab(i){groups.forEach((g,j)=>g.hidden=i!==j);[...$('v8SettingsTabs').children].forEach((b,j)=>b.setAttribute('aria-selected',String(i===j)))};['Görünüm','Klavye / Fare','Gamepad','Sistem'].forEach((label,i)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>chooseTab(i);$('v8SettingsTabs').append(b)});chooseTab(Math.max(0,Math.min(3,initialTab)));function preview(){const size=Number(controls.size.value)/100,theme=Number(controls.theme.value),style=controls.style.value;const box=$('v8Preview');box.style.gap=controls.gap.value+'px';box.querySelectorAll('button').forEach((b,i)=>{b.style.minHeight=Math.round(32*size)+'px';b.style.borderRadius=controls.radius.value+'px';b.style.fontSize=Math.round(11*size)+'px';b.style.boxShadow=style==='flat'?'none':style==='glass'?'inset 0 1px 3px #fff3,0 2px 6px #0007':'0 3px 0 #080c12,inset 0 1px 0 #fff3';b.style.background=style==='glass'?'linear-gradient(145deg,#8192a966,#18212eaa)':['linear-gradient(145deg,#465363,#222d39)','linear-gradient(145deg,#697786,#26323e)','linear-gradient(145deg,#385777,#17283f)','linear-gradient(145deg,#6b5143,#362820)'][theme];b.style.color=i===1?themeGolds[theme]:'#edf2f8';const concepts={orbit:['#202949','#ad8bff','#61538a'],mosaic:['#203b47','#6aeadc','#466976'],frost:['#363b48','#ffb68a','#75665f'],'nova-command':['#1b2b3e','#e5c47d','#58718c'],'mosaic-pro':['#223f35','#7ff647','#568f75'],'ivory-lounge':['#f6e9da','#781b35','#c7ac98']};if(concepts[style]){const [surface,accent,line]=concepts[style];b.style.background=i===1?accent:surface;b.style.color=style==='ivory-lounge'?(i===1?'#fff9ef':'#3b1823'):(i===1?'#10162c':'#f4f5ff');b.style.border='1px solid '+line;b.style.borderRadius=style==='orbit'?'22px':style==='mosaic'?'9px':'17px';b.style.boxShadow=style==='orbit'?'0 0 9px '+accent+'66':'none'}else{b.style.border=''}})}for(const c of Object.values(controls))c.addEventListener('input',preview);preview();
-$('savePwaPrefs').onclick=()=>{const next={};for(const [key,c] of Object.entries(controls))next[key]=c.type==='checkbox'?c.checked:prefRanges[key]?Number(c.value):c.value;if(savePrefs(next)){if(!approved||grantedScopes.has('remote'))setInputFold(pwaPrefs.openInput);status('Ayarlar kaydedildi ve uygulandı'+(pwaPrefs.haptics&&!navigator.vibrate?' • Bu tarayıcı titreşim desteklemiyor':''))}};$('resetPwaPrefs').onclick=()=>{if(savePrefs(prefDefaults)){showSettings();if(!approved||grantedScopes.has('remote'))setInputFold(false);status('Varsayılan PWA ayarları uygulandı')}};$('editShortcutSettings').onclick=showShortcutSettings;$('editVoiceAliases').onclick=showVoiceAliasSettings;$('editCustomRemote').onclick=showCustomRemoteEditor;$('refreshConnection').onclick=async()=>{await connect(false);await refreshStatus();status(approved?'TV bağlantısı yenilendi':'TV bağlantısı kurulamadı')};$('fullScreen').onclick=togglePwaFullscreen;$('installPwa').onclick=installHayCast;$('checkPwaUpdate').onclick=showUpdateCenter;$('checkPwaCapabilities').onclick=showPwaCapabilities}
+$('savePwaPrefs').onclick=()=>{const next={};for(const [key,c] of Object.entries(controls))next[key]=c.type==='checkbox'?c.checked:prefRanges[key]?Number(c.value):c.value;if(savePrefs(next)){if(!approved||grantedScopes.has('remote'))setInputFold(pwaPrefs.openInput);status('Ayarlar kaydedildi ve uygulandı'+(pwaPrefs.haptics&&!navigator.vibrate?' • Bu tarayıcı titreşim desteklemiyor':''))}};$('resetPwaPrefs').onclick=()=>{if(savePrefs(prefDefaults)){showSettings();if(!approved||grantedScopes.has('remote'))setInputFold(false);status('Varsayılan PWA ayarları uygulandı')}};$('editShortcutSettings').onclick=showShortcutSettings;$('editVoiceAliases').onclick=showVoiceAliasSettings;$('editCustomRemote').onclick=showCustomRemoteEditor;$('editGestureMap').onclick=showGestureMapSettings;$('refreshConnection').onclick=async()=>{await connect(false);await refreshStatus();status(approved?'TV bağlantısı yenilendi':'TV bağlantısı kurulamadı')};$('fullScreen').onclick=togglePwaFullscreen;$('installPwa').onclick=installHayCast;$('checkPwaUpdate').onclick=showUpdateCenter;$('checkPwaCapabilities').onclick=showPwaCapabilities}
 
 function showTheme(){openDialog('TEMA VE GÖRÜNÜM','<p>ONAYLI HAYCAST TASARIMLARI</p><div class="dialogGrid">'+Object.entries(approvedStyles).map(([id,label])=>'<button data-remote-style="'+id+'">'+label+'</button>').join('')+'</div><p>Renk teması</p><div class="dialogGrid">'+['Şampanya Altın','Platin Füme','Gece Mavisi','Bakır Siyah'].map((t,i)=>'<button data-theme="'+i+'">'+t+'</button>').join('')+'</div><p>Arka plan</p><div class="dialogGrid">'+['Metalik','Altın sis','Gece siyahı','Koyu degrade'].map((t,i)=>'<button data-bg="'+i+'">'+t+'</button>').join('')+'</div><div class="dialogGrid"><button class="wide" id="moreAppearance">GELİŞMİŞ GÖRÜNÜM AYARLARI</button></div>');$('moreAppearance').onclick=showSettings;document.querySelectorAll('[data-remote-style]').forEach(b=>b.onclick=()=>{savePrefs({...pwaPrefs,style:b.dataset.remoteStyle,followTvStyle:false});closeDialog()})}
 function showHayCast(){openBound('HAYCAST AYARLARI',connectionPanel()+'<div class="dialogGrid"><button id="refreshDevices" class="wide">BAĞLANTI / İZİN DURUMUNU YENİLE</button><div class="wide"><b>Wi-Fi / HTTPS</b><p class="muted">Yerel ağ bağlantısı veya Cloudflare güvenli rölesi.</p></div><div><b>BLE / Bluetooth</b><p class="muted">Uyumlu Android TV BLE çevrebirim desteği gerekir.</p></div><div><b>IR öğrenme</b><p class="muted">IR vericili telefon veya harici IR donanımı gerekir; öğrenme alıcısı henüz bağlı değil.</p></div><div><b>ADB uzaktan erişim</b><p class="muted">TV üzerinde ADB etkinleştirme ve güvenli cihaz eşleştirmesi gerekir; bu tarayıcıdan doğrudan ADB açılamaz.</p></div><div><b>Çoklu oda</b><p class="muted">Salon TV / yatak odası / TV Box profilleri için her TV ayrı eşleştirilir.</p></div><p class="muted wide">Cihaz başına erişim izinleri TV üzerindeki HayCast eşleştirme merkezinden yönetilir.</p></div>');$('refreshDevices')?.addEventListener('click',async()=>{await connect();await refreshStatus();})}
@@ -1899,42 +1917,122 @@ function tunedTouchpadSwipe(start,end,prefs){
  return {x1:start[0],y1:start[1],x2:x,y2:y,duration:p.swipeDuration};
 }
 /* TOUCHPAD_TUNING_END */
-function padPoint(e){const r=pad.getBoundingClientRect();return [Math.max(0,Math.min(1,(e.clientX-r.left)/Math.max(1,r.width))),Math.max(0,Math.min(1,(e.clientY-r.top)/Math.max(1,r.height)))]}let padLongTimer=null,padLongPressed=false,padMoved=false;
-function cancelRemoteInput(){invalidateRemoteInput();cancelVoiceRecognition();stopRemoteHold();remoteHeld=false;clearTimeout(padLongTimer);clearTimeout(tapTimer);tapTimer=null;lastTapAt=0;lastPoint=null;padLongPressed=false;padMoved=false;touchPointers.clear()}
+function padPoint(e){const r=pad.getBoundingClientRect();return [Math.max(0,Math.min(1,(e.clientX-r.left)/Math.max(1,r.width))),Math.max(0,Math.min(1,(e.clientY-r.top)/Math.max(1,r.height)))]}
+/* HAYCAST_PAD_GESTURE_POLICY_BEGIN */
+const gestureMapLabels={tap:'Tek dokunma',double:'Çift dokunma',long:'Uzun basma',swipeUp:'Bir parmak yukarı',swipeDown:'Bir parmak aşağı',swipeLeft:'Bir parmak sola',swipeRight:'Bir parmak sağa',twoTap:'İki parmak dokunma',twoUp:'İki parmak yukarı kaydır',twoDown:'İki parmak aşağı kaydır'};
+const gestureMapDefaults=Object.freeze(Object.fromEntries(Object.keys(gestureMapLabels).map(k=>[k,k==='twoUp'||k==='twoDown'?'off':'native'])));
+const gestureActionLabels={native:'Normal ekran hareketi',off:'İşlem yapma',up:'Yukarı',down:'Aşağı',left:'Sol',right:'Sağ',ok:'Seç / OK',back:'Geri',home:'Ana ekran',vol_up:'Ses +',vol_down:'Ses −'};
+function normalizeGestureMap(raw){
+ const map={...gestureMapDefaults};if(!raw||typeof raw!=='object'||Array.isArray(raw))return map;
+ for(const key of Object.keys(map))if(Object.prototype.hasOwnProperty.call(raw,key)&&typeof raw[key]==='string'&&Object.prototype.hasOwnProperty.call(gestureActionLabels,raw[key]))map[key]=raw[key];
+ return map;
+}
+function parseGestureMap(raw){if(typeof raw!=='string'||raw.length>2048)return normalizeGestureMap(null);try{return normalizeGestureMap(JSON.parse(raw))}catch{return normalizeGestureMap(null)}}
+function padDistance(a,b){return Math.hypot(b[0]-a[0],b[1]-a[1])}
+function padSwipeKind(start,end){const dx=end[0]-start[0],dy=end[1]-start[1];return Math.abs(dy)>=Math.abs(dx)?dy<0?'swipeUp':'swipeDown':dx<0?'swipeLeft':'swipeRight'}
+function twoFingerIntent(entries,slop){
+ if(entries.length!==2)return null;
+ const [a,b]=entries,da=a.last[1]-a.start[1],db=b.last[1]-b.start[1],dxA=a.last[0]-a.start[0],dxB=b.last[0]-b.start[0];
+ const midStart=[(a.start[0]+b.start[0])/2,(a.start[1]+b.start[1])/2],midEnd=[midStart[0],(a.last[1]+b.last[1])/2];
+ if(!a.moved&&!b.moved&&padDistance(a.start,a.last)<slop&&padDistance(b.start,b.last)<slop)return {kind:'twoTap',start:midStart,end:midStart};
+ if(Math.abs(da)<slop/2||Math.abs(db)<slop/2||Math.sign(da)!==Math.sign(db)||Math.abs(da)<=Math.abs(dxA)||Math.abs(db)<=Math.abs(dxB)||padDistance(midStart,midEnd)<slop)return null;
+ // Reject pinch/spread and distinctly unequal drags; this is a deliberate two-finger vertical swipe.
+ const initialGap=padDistance(a.start,b.start),finalGap=padDistance(a.last,b.last);
+ if(Math.abs(finalGap-initialGap)>Math.max(slop*2,.06)||Math.min(Math.abs(da),Math.abs(db))*2<Math.max(Math.abs(da),Math.abs(db)))return null;
+ return {kind:da<0?'twoUp':'twoDown',start:midStart,end:midEnd};
+}
+function createPadGestureMachine({snapshot,current,emit,now,schedule,cancel}){
+ const pointers=new Map();let session=null,phase='idle',longTimer=null,pendingTap=null,longFired=false;
+ function clearLong(){if(longTimer!==null)cancel(longTimer);longTimer=null;}
+ function dropPending(){if(pendingTap){cancel(pendingTap.timer);pendingTap=null;}}
+ function flushTap(){const p=pendingTap;dropPending();if(p&&current(p.session))emit('tap',p.point,p.point,p.session);}
+ function reset(){clearLong();dropPending();pointers.clear();session=null;phase='idle';longFired=false;}
+ function send(kind,start,end,captured){if(captured&&current(captured))emit(kind,start,end,captured);}
+ function down(id,point){
+  if(pointers.has(id))return;
+  if(session&&!current(session)){reset();return}
+  if(!pointers.size){
+   session=snapshot();if(!current(session)){session=null;return}
+   phase='single';longFired=false;const entry={start:[...point],last:[...point],moved:false};pointers.set(id,entry);
+   const captured=session;longTimer=schedule(()=>{longTimer=null;if(session!==captured||phase!=='single'||pointers.size!==1||!pointers.has(id)||entry.moved||!current(captured))return;longFired=true;dropPending();send('long',entry.start,entry.last,captured)},captured.prefs.longPress);
+   return;
+  }
+  pointers.set(id,{start:[...point],last:[...point],moved:false});
+  clearLong();dropPending();
+  if(pointers.size!==2||phase!=='single'||longFired||[...pointers.values()].some(p=>p.moved)){phase='blocked';return}
+  phase='two';for(const p of pointers.values()){p.start=[...p.last];p.moved=false}
+ }
+ function move(id,point){
+  const p=pointers.get(id);if(!p)return;p.last=[...point];
+  if(padDistance(p.start,p.last)>=touchpadSlop(session.prefs)){p.moved=true;clearLong();}
+ }
+ function up(id,point){
+  const p=pointers.get(id);if(!p)return;move(id,point);const active=session,mode=phase,wasLong=longFired,entries=[...pointers.values()];
+  clearLong();pointers.delete(id);phase=pointers.size?'blocked':'idle';if(!pointers.size){session=null;longFired=false;}
+  if(!current(active)||mode==='blocked'||wasLong)return;
+  const slop=touchpadSlop(active.prefs);
+  if(mode==='two'){dropPending();const action=twoFingerIntent(entries,slop);if(action)send(action.kind,action.start,action.end,active);return}
+  if(mode!=='single')return;
+  const distance=padDistance(p.start,p.last);
+  if(distance>=slop){dropPending();send(padSwipeKind(p.start,p.last),p.start,p.last,active);return}
+  if(p.moved)return;
+  const t=now(),prior=pendingTap;
+  if(prior&&current(prior.session)&&t-prior.at>=0&&t-prior.at<=active.prefs.doubleTap&&padDistance(prior.point,p.last)<=Math.max(.06,slop*2)){
+   dropPending();send('double',p.last,p.last,active);return
+  }
+  if(prior)flushTap();
+  const next={at:t,point:[...p.last],session:active,timer:null};pendingTap=next;
+  next.timer=schedule(()=>{if(pendingTap===next){pendingTap=null;send('tap',next.point,next.point,next.session)}},active.prefs.doubleTap);
+ }
+ return {down,move,up,reset};
+}
+/* HAYCAST_PAD_GESTURE_POLICY_END */
+const gestureMapKey='haycast_touchpad_mapping_v1';
+function padSessionSnapshot(){const raw=readStored(gestureMapKey),prefs=normalizePrefs(pwaPrefs);return {context:captureTextContext(),prefs,mapping:parseGestureMap(raw),mappingRevision:raw,prefSignature:JSON.stringify(prefs)}}
+function padSessionCurrent(session){return !!session&&textContextCurrent(session.context)&&!$('overlay')?.classList.contains('open')&&session.mappingRevision===readStored(gestureMapKey)&&session.prefSignature===JSON.stringify(normalizePrefs(pwaPrefs))}
+async function dispatchPadGesture(kind,start,end,session){
+ if(!padSessionCurrent(session)||!Object.prototype.hasOwnProperty.call(gestureMapLabels,kind))return false;
+ const action=session.mapping[kind];if(action==='off')return false;
+ try{
+  if(action!=='native'){if(!Object.prototype.hasOwnProperty.call(gestureActionLabels,action))return false;return await command(action)}
+  if(kind==='twoTap'&&!session.prefs.twoFingerContext)return false;
+  if(kind.startsWith('swipe')||kind==='twoUp'||kind==='twoDown'){
+   const swipe=tunedTouchpadSwipe(start,end,session.prefs);
+   return swipe?await sendGesture('/swipe',swipe,session.context):false;
+  }
+  return await sendGesture('/tap',{x:end[0],y:end[1],duration:kind==='long'?650:90,...(kind==='double'?{double:true}:kind==='twoTap'?{context:true}:{})},session.context);
+ }catch(error){if(padSessionCurrent(session))commandFeedback(error.message||'Dokunmatik komut gönderilemedi',true,true,'gesture');return false}
+}
+function showGestureMapSettings(){
+ const initial=readStored(gestureMapKey),draft=parseGestureMap(initial);
+ openDialog('TOUCHPAD HAREKET STÜDYOSU','<div class="v8card"><p>Her hareketi normal ekran dokunması/kaydırması ya da güvenli bir kumanda tuşu ile eşleştir. İki parmakla kaydırma bu stüdyodan açılır; sıkıştırma ve üç parmak hareketleri komut göndermez.</p><p class="muted">Yalnız bu tarayıcıda saklanır ve profil dışa aktarımına dahil değildir. Hiçbir TV komutu ayar önizlemesinde gönderilmez.</p></div><div id="gestureMapRows" class="pwaPrefs"></div><div class="dialogGrid"><button class="wide" id="gestureMapSave">KAYDET VE UYGULA</button><button class="wide" id="gestureMapReset">VARSAYILANLARI ÖNİZLE</button><button class="wide" id="gestureMapCancel">İPTAL</button></div>');
+ const box=$('gestureMapRows'),save=$('gestureMapSave'),reset=$('gestureMapReset'),back=$('gestureMapCancel');
+ const active=()=>$('gestureMapRows')===box&&$('overlay')?.classList.contains('open')&&!document.hidden;
+ function draw(){box.replaceChildren();for(const [kind,label] of Object.entries(gestureMapLabels)){
+  const row=document.createElement('label');row.className='prefRow';const title=document.createElement('span');title.textContent=label;
+  const select=document.createElement('select');for(const [id,name] of Object.entries(gestureActionLabels))select.add(new Option(name,id));select.value=draft[kind];select.onchange=()=>{if(active())draft[kind]=select.value};row.append(title,select);box.append(row)
+ }}
+ reset.onclick=()=>{if(active()){Object.assign(draft,gestureMapDefaults);draw();status('Varsayılanlar önizleniyor; kaydedilmedi.')}};
+ back.onclick=()=>{if(active())showSettings(1)};
+ save.onclick=()=>{
+  if(!active()||readStored(gestureMapKey)!==initial){status('Ayarlar değişti, stüdyoyu yeniden açın.');return}
+  const next=normalizeGestureMap(draft),json=JSON.stringify(next);
+  try{localStorage.setItem(gestureMapKey,json);if(localStorage.getItem(gestureMapKey)!==json)throw Error('write')}catch{status('Hareket ayarları kaydedilemedi.');return}
+  cancelRemoteInput();showSettings(1);status('Touchpad hareketleri kaydedildi.');
+ };
+ draw();
+}
+const padGestureMachine=createPadGestureMachine({snapshot:padSessionSnapshot,current:padSessionCurrent,emit:dispatchPadGesture,now:()=>performance.now(),schedule:(fn,ms)=>setTimeout(fn,ms),cancel:handle=>clearTimeout(handle)});
+function cancelRemoteInput(){invalidateRemoteInput();cancelVoiceRecognition();stopRemoteHold();remoteHeld=false;padGestureMachine.reset();touchPointers.clear()}
 pad.addEventListener('pointerdown',e=>{
- if(touchPointers.has(e.pointerId))return;touchPointers.add(e.pointerId);
- if(touchPointers.size===1){
-  const start=padPoint(e);lastPoint=start;padLongPressed=false;padMoved=false;clearTimeout(padLongTimer);
-  padLongTimer=setTimeout(()=>{if(lastPoint===start&&touchPointers.size===1&&touchPointers.has(e.pointerId)&&!padMoved){
-   padLongPressed=true;clearTimeout(tapTimer);tapTimer=null;lastTapAt=0;sendGesture('/tap',{x:start[0],y:start[1],duration:650,long:true}).catch(err=>setNow(err.message))
-  }},pwaPrefs.longPress)
- }else{clearTimeout(tapTimer);tapTimer=null;clearTimeout(padLongTimer);lastTapAt=0}
+ if(touchPointers.has(e.pointerId))return;
+ touchPointers.add(e.pointerId);padGestureMachine.down(e.pointerId,padPoint(e));
  try{pad.setPointerCapture(e.pointerId)}catch{}
 });
-pad.addEventListener('pointermove',e=>{
- if(lastPoint&&touchPointers.has(e.pointerId)&&Math.hypot(padPoint(e)[0]-lastPoint[0],padPoint(e)[1]-lastPoint[1])>=touchpadSlop(pwaPrefs)){padMoved=true;clearTimeout(padLongTimer)}
-});
-pad.addEventListener('pointerup',async e=>{
- if(!touchPointers.has(e.pointerId))return;
- if(!lastPoint){touchPointers.delete(e.pointerId);return}
- const start=lastPoint,end=padPoint(e),dist=Math.hypot(end[0]-start[0],end[1]-start[1]),contextClick=touchPointers.size>1,wasLong=padLongPressed,wasMoved=padMoved;
- // Clear the completed pointer synchronously, before any asynchronous TV result can race a newer drag.
- lastPoint=null;touchPointers.delete(e.pointerId);clearTimeout(padLongTimer);padLongPressed=false;padMoved=false;
- try{
-  if(wasLong)return;
-  if(contextClick){clearTimeout(tapTimer);tapTimer=null;lastTapAt=0;if(pwaPrefs.twoFingerContext)await sendGesture('/tap',{x:end[0],y:end[1],duration:90,context:true});return}
-  if(dist<touchpadSlop(pwaPrefs)){
-   if(wasMoved)return;
-   const now=Date.now();if(now-lastTapAt<pwaPrefs.doubleTap){clearTimeout(tapTimer);tapTimer=null;await sendGesture('/tap',{x:end[0],y:end[1],duration:90,double:true});lastTapAt=0}
-   else{lastTapAt=now;tapTimer=setTimeout(()=>sendGesture('/tap',{x:end[0],y:end[1],duration:90}).catch(err=>setNow(err.message)),pwaPrefs.doubleTap)}
-  }else{
-   clearTimeout(tapTimer);tapTimer=null;lastTapAt=0;
-   const swipe=tunedTouchpadSwipe(start,end,pwaPrefs);if(swipe)await sendGesture('/swipe',swipe)
-  }
- }catch(e){setNow(e.message||'Dokunmatik komut gönderilemedi')}
-});
-pad.addEventListener('pointercancel',e=>{touchPointers.delete(e.pointerId);lastPoint=null;clearTimeout(padLongTimer);clearTimeout(tapTimer);tapTimer=null;lastTapAt=0;padLongPressed=false;padMoved=false});
-pad.addEventListener('lostpointercapture',e=>{if(touchPointers.has(e.pointerId)){touchPointers.delete(e.pointerId);if(touchPointers.size===0){lastPoint=null;clearTimeout(padLongTimer);clearTimeout(tapTimer);tapTimer=null;lastTapAt=0;padLongPressed=false;padMoved=false}}});
+pad.addEventListener('pointermove',e=>{if(touchPointers.has(e.pointerId))padGestureMachine.move(e.pointerId,padPoint(e))});
+pad.addEventListener('pointerup',e=>{if(!touchPointers.has(e.pointerId))return;touchPointers.delete(e.pointerId);padGestureMachine.up(e.pointerId,padPoint(e))});
+function cancelPadPointer(e){if(!touchPointers.has(e.pointerId))return;touchPointers.clear();padGestureMachine.reset()}
+pad.addEventListener('pointercancel',cancelPadPointer);pad.addEventListener('lostpointercapture',cancelPadPointer);
 
 async function discoverBle(){if(!window.isSecureContext||!navigator.bluetooth){status('BLE için HTTPS ve Web Bluetooth destekli tarayıcı gerekir');return}try{const device=await navigator.bluetooth.requestDevice({filters:[{services:['b1c0a501-6f8d-4d35-9a3c-484159414c4f']}]});const server=await device.gatt.connect(),service=await server.getPrimaryService('b1c0a501-6f8d-4d35-9a3c-484159414c4f'),ch=await service.getCharacteristic('b1c0a502-6f8d-4d35-9a3c-484159414c4f'),v=await ch.readValue(),address=new TextDecoder().decode(v),u=new URL(address);base=u.origin+u.pathname;pairCode=u.searchParams.get('pairCode')||'';token=u.searchParams.get('token')||'';openBound('BLE EŞLEŞTİRME',connectionPanel());connect()}catch(e){status(e.message||'BLE keşfi başarısız')}}
 $('power').onclick=()=>openBound('GÜÇ MENÜSÜ','<p class="muted">Android TV destekliyorsa sistem güç menüsünü açar. Cihaz üreticisine göre bu özellik devre dışı olabilir.</p><button class="wide" id="powerDialog">TV GÜÇ MENÜSÜNÜ AÇ</button>');
