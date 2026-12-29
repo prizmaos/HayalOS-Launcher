@@ -245,7 +245,8 @@ fun TvTextEditActions(value: String, onValueChange: (String) -> Unit) {
 @Composable
 fun rememberNow(periodMs: Long): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(periodMs) { while (true) { now = System.currentTimeMillis(); delay(periodMs) } }
+    val interval=maxOf(periodMs,LocalStudioWidgetClockInterval.current)
+    LaunchedEffect(interval) { while (true) { now = System.currentTimeMillis(); delay(interval) } }
     return now
 }
 

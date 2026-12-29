@@ -106,6 +106,35 @@ internal object DockCategoryPrefs {
     },confirmButton={TextButton(onClick=onClose){Text("Kapat")}})
 }
 
+/** Display policy for Studio widget cards. Android/app-wide permissions are not changed. */
+internal object StudioWidgetDataPrefs {
+    val clockKeys=setOf("clock","analog")
+    val privacyKeys=setOf("weather","system","media","continue","recent","favorites","appcards")
+    val intervals=listOf(0L,10_000L,30_000L,60_000L)
+    private const val FILE="hayalos_widget_data_display_v1"
+    var revision by mutableIntStateOf(0);private set
+    private fun p(c:Context)=c.getSharedPreferences(FILE,Context.MODE_PRIVATE)
+    fun interval(c:Context,theme:String,key:String):Long{
+        if(key !in clockKeys)return 0L
+        return runCatching{p(c).getLong("$theme::$key::interval",0L).takeIf{it in intervals}?:0L}.getOrDefault(0L)
+    }
+    fun masked(c:Context,theme:String,key:String):Boolean=key in privacyKeys&&runCatching{p(c).getBoolean("$theme::$key::masked",false)}.getOrDefault(false)
+    fun cycle(c:Context,theme:String,key:String):Boolean{
+        if(key !in clockKeys||!HomeShelfSourcePrefs.allowed(c,theme))return false
+        val next=intervals[(intervals.indexOf(interval(c,theme,key))+1)%intervals.size]
+        val ok=p(c).edit().putLong("$theme::$key::interval",next).commit()
+        if(ok)revision++
+        return ok
+    }
+    fun toggleMask(c:Context,theme:String,key:String):Boolean{
+        if(key !in privacyKeys||!HomeShelfSourcePrefs.allowed(c,theme))return false
+        val ok=p(c).edit().putBoolean("$theme::$key::masked",!masked(c,theme,key)).commit()
+        if(ok)revision++
+        return ok
+    }
+}
+internal val LocalStudioWidgetClockInterval=staticCompositionLocalOf{0L}
+
 internal object WidgetDataDisclosure {
     data class Fact(val source:String,val access:String,val refresh:String)
     fun fact(key:String)=when(key){
@@ -122,7 +151,8 @@ internal object WidgetDataDisclosure {
     val context=LocalContext.current
     val allowed=!ui.store.guestMode&&HomeShelfSourcePrefs.allowed(context,theme.id)
     Text("Widget verileri ve izinler",color=homeInk(theme))
-    Text("Kullanmadığın kartı gizle. Gizleme, sistem erişim iznini kaldırmaz; izinleri ayrı yönetebilirsin.",color=homeMuted(theme))
+    Text("Gizleme ve maskeleme yalnız widget kartına uygulanır. Sistem izinlerini veya ortak ağ yenilemesini değiştirmez.",color=homeMuted(theme))
+    StudioWidgetDataPrefs.revision
     HayalWidgetKeys.forEach{key->
         val f=WidgetDataDisclosure.fact(key)
         val visible=WidgetLayoutState.isVisible(key)
@@ -130,6 +160,14 @@ internal object WidgetDataDisclosure {
             WidgetLayoutState.setVisibility(context,theme.id,key,!visible)
         }
         Text("${f.source} • ${f.access} • ${f.refresh}",color=homeMuted(theme))
+        if(key in StudioWidgetDataPrefs.privacyKeys){
+            val masked=StudioWidgetDataPrefs.masked(context,theme.id,key)
+            GlassButton(if(masked)"Kart verileri maskeli"else"Kart verileri görünür",Icons.Rounded.CheckCircle,selected=masked,enabled=allowed){StudioWidgetDataPrefs.toggleMask(context,theme.id,key)}
+        }
+        if(key in StudioWidgetDataPrefs.clockKeys){
+            val ms=StudioWidgetDataPrefs.interval(context,theme.id,key)
+            GlassButton(if(ms==0L)"Saat çizimi: normal"else"Saat çizimi: en az ${ms/1000} sn",Icons.Rounded.Settings,enabled=allowed){StudioWidgetDataPrefs.cycle(context,theme.id,key)}
+        }
     }
 }
 
@@ -209,7 +247,7 @@ internal object WidgetDataDisclosure {
 
 /** Named, theme-scoped geometry scenes: strictly bounded and never includes sources or personal media. */
 internal object HomeLayoutSceneStore {
-    data class Scene(val name:String,val section:HayCastLayoutProposalPolicy.Snapshot,val widget:OwnerPortableLayoutPolicy.WidgetSnapshot?)
+    data class Scene(val name:String,val section:HayCastLayoutProposalPolicy.Snapshot,val widget:OwnerPortableLayoutPolicy.WidgetSnapshot?,val dock:DockSnapGridPolicy.Grid?=null)
     private const val FILE="hayalos_named_layout_scenes_v1"
     private fun known()=Themes.map{it.id}.toSet()
     private fun shelves()=UnifiedHomeSections.defaultShelfOrder.toSet()
@@ -227,7 +265,14 @@ internal object HomeLayoutSceneStore {
                 val section=OwnerPortableLayoutPolicy.decodeSections(android.util.Base64.decode(j.getString("section"),android.util.Base64.NO_WRAP),known(),shelves())
                     ?:return@mapNotNull null
                 val widget=j.optString("widget").takeIf{it.isNotBlank()}?.let{OwnerPortableLayoutPolicy.decodeWidgets(android.util.Base64.decode(it,android.util.Base64.NO_WRAP),known(),widgets())}
-                if(name.length !in 1..40||section.themeId!=theme||widget!=null&&widget.themeId!=theme)null else Scene(name,section,widget)
+                val dock=j.optJSONObject("dock")?.let{rawDock->
+                    require(rawDock.length()==3)
+                    val placements=rawDock.getJSONObject("placements")
+                    require(placements.length()<=32)
+                    DockSnapGridPolicy.Grid(rawDock.get("enabled") as Boolean, rawDock.get("columns") as Int,
+                        placements.keys().asSequence().associateWith{placements.get(it) as Int}).also{require(it.valid())}
+                }
+                if(name.length !in 1..40||section.themeId!=theme||widget!=null&&widget.themeId!=theme)null else Scene(name,section,widget,dock)
             }
         }.getOrDefault(emptyList())
     }
@@ -236,16 +281,21 @@ internal object HomeLayoutSceneStore {
         for(scene in rows){
             val s=OwnerPortableLayoutPolicy.encodeSections(scene.section,known(),shelves())?:return false
             val w=scene.widget?.let{OwnerPortableLayoutPolicy.encodeWidgets(it,known(),widgets())}
+            val dock=scene.dock?.let{grid->
+                if(!grid.valid())return false
+                org.json.JSONObject().put("enabled",grid.enabled).put("columns",grid.columns).put("placements",org.json.JSONObject(grid.placements))
+            }
             arr.put(org.json.JSONObject().put("name",scene.name).put("section",android.util.Base64.encodeToString(s,android.util.Base64.NO_WRAP))
-                .put("widget",w?.let{android.util.Base64.encodeToString(it,android.util.Base64.NO_WRAP)}.orEmpty()))
+                .put("widget",w?.let{android.util.Base64.encodeToString(it,android.util.Base64.NO_WRAP)}.orEmpty())
+                .apply{if(dock!=null)put("dock",dock)})
         }
         return prefs(c).edit().putString(theme,arr.toString()).commit()
     }
-    fun save(c:Context,theme:String,name:String,section:HayCastLayoutProposalPolicy.Snapshot,widget:OwnerPortableLayoutPolicy.WidgetSnapshot?):Boolean{
+    fun save(c:Context,theme:String,name:String,section:HayCastLayoutProposalPolicy.Snapshot,widget:OwnerPortableLayoutPolicy.WidgetSnapshot?,dock:DockSnapGridPolicy.Grid?=null):Boolean{
         val clean=name.trim().take(40)
         val previous=scenes(c,theme)
         if(!HomeShelfSourcePrefs.allowed(c,theme)||clean.isBlank()||previous.size>=12||previous.any{it.name.equals(clean,true)}||section.themeId!=theme)return false
-        return write(c,theme,previous+Scene(clean,section,widget))
+        return write(c,theme,previous+Scene(clean,section,widget,dock))
     }
     fun remove(c:Context,theme:String,scene:Scene):Boolean{
         val rows=scenes(c,theme)
@@ -263,26 +313,29 @@ internal object HomeLayoutSceneStore {
     var chosen by remember{mutableStateOf<HomeLayoutSceneStore.Scene?>(null)}
     var beforeSection by remember{mutableStateOf<HayCastLayoutProposalPolicy.Snapshot?>(null)}
     var beforeWidget by remember{mutableStateOf<OwnerPortableLayoutPolicy.WidgetSnapshot?>(null)}
+    var beforeDock by remember{mutableStateOf<DockSnapGridPolicy.Grid?>(null)}
     val rows=remember(rev){HomeLayoutSceneStore.scenes(context,theme.id)}
     val scene=chosen
     val bs=beforeSection
     val bw=beforeWidget
     val sw=scene?.widget
+    val bd=beforeDock
+    val sd=scene?.dock
     fun allowed()=!guest&&HomeShelfSourcePrefs.allowed(context,theme.id)
     HayalDialogFocusGuard("home_named_layout_scene")
     AlertDialog(onDismissRequest=onClose,title={Text("Kişisel yerleşim sahneleri")},text={
         Column(Modifier.heightIn(max=390.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
-            Text("Bu temanın gerçek bölüm ve widget geometrisini sakla. Her grup bağımsız uygulanır; kişisel veriler ve kaynaklar kaydedilmez.")
+            Text("Bölüm, widget ve dock ızgarasını bu cihazda sakla. Her grup bağımsız uygulanır. Dock uygulama kimlikleri yalnız yerel sahnede kalır; medya ve kaynak bilgisi kaydedilmez.")
             val (editing,gate)=rememberTvKeyboardGate()
             androidx.compose.material3.OutlinedTextField(name,{name=it.take(40)},singleLine=true,readOnly=!editing,modifier=Modifier.fillMaxWidth().then(gate),label={Text("Sahne adı")})
             GlassButton("Geçerli yerleşimi sakla",Icons.Rounded.CheckCircle,enabled=allowed()&&name.isNotBlank()){
                 val section=sections.remoteLayoutSnapshot()
-                status=if(section!=null&&HomeLayoutSceneStore.save(context,theme.id,name,section,WidgetLayoutState.portableGeometrySnapshot(context,theme.id))){
+                status=if(section!=null&&HomeLayoutSceneStore.save(context,theme.id,name,section,WidgetLayoutState.portableGeometrySnapshot(context,theme.id),DockSnapGridPrefs.read(context,theme.id))){
                     rev++;name="";"Sahne kaydedildi."
                 }else"Sahne kaydedilemedi."
             }
             rows.forEach{row->GlassButton(row.name,Icons.Rounded.CheckCircle,selected=row==scene,enabled=allowed()){
-                chosen=row;beforeSection=sections.remoteLayoutSnapshot();beforeWidget=WidgetLayoutState.portableGeometrySnapshot(context,theme.id);status=""
+                chosen=row;beforeSection=sections.remoteLayoutSnapshot();beforeWidget=WidgetLayoutState.portableGeometrySnapshot(context,theme.id);beforeDock=DockSnapGridPrefs.read(context,theme.id);status=""
             }}
             if(scene!=null&&scene in rows){
                 val sectionFields=if(bs!=null)OwnerPortableLayoutPolicy.sectionFields(scene.section,bs)else emptyList()
@@ -299,6 +352,12 @@ internal object HomeLayoutSceneStore {
                     status=if(review!=null&&WidgetLayoutState.compareAndSetPortableGeometry(context,theme.id,review){allowed()&&scene in HomeLayoutSceneStore.scenes(context,theme.id)}){
                         beforeWidget=WidgetLayoutState.portableGeometrySnapshot(context,theme.id);"Widget düzeni uygulandı."
                     }else"Yerleşim değişti; tekrar seç."
+                }
+                Text(if(sd==null)"Bu eski sahnede dock kaydı yok." else "Dock ızgarası: ${sd.columns} sütun • ${sd.placements.size} kayıtlı konum")
+                GlassButton("Dock ızgarasını uygula",Icons.Rounded.CheckCircle,enabled=allowed()&&bd!=null&&sd!=null&&bd!=sd){
+                    status=if(bd!=null&&sd!=null&&allowed()&&scene in HomeLayoutSceneStore.scenes(context,theme.id)&&DockSnapGridPrefs.save(context,theme.id,bd,sd)){
+                        beforeDock=DockSnapGridPrefs.read(context,theme.id);"Dock ızgarası uygulandı."
+                    }else"Dock düzeni değişti; tekrar seç."
                 }
                 TextButton(onClick={if(HomeLayoutSceneStore.remove(context,theme.id,scene)){chosen=null;rev++}}){Text("Sahne kaydını kaldır")}
             }
