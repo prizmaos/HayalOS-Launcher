@@ -299,6 +299,7 @@ fun WallpaperCenterPage(ui: UiCtx, onBack: () -> Unit) {
     val videoScope=rememberCoroutineScope()
     var videoStatus by remember { mutableStateOf("") }
     var videoBusy by remember { mutableStateOf(false) }
+    var showVideoEditor by remember { mutableStateOf(false) }
     val selectedVideo=remember(videoTheme,videoOwner,LocalVideoWallpaperStore.revision){
         if(videoOwner&&videoTheme!=null)LocalVideoWallpaperStore.file(ctx,videoTheme)else null
     }
@@ -426,6 +427,7 @@ fun WallpaperCenterPage(ui: UiCtx, onBack: () -> Unit) {
                         GlassButton(if(videoBusy)"Video hazırlanıyor…" else "Yerel video seç", Icons.Rounded.PhotoLibrary){
                             if(!videoBusy)videoPicker.launch(arrayOf("video/*"))
                         }
+                        if(selectedVideo!=null) GlassButton("Video aralığı ve yönü",Icons.Rounded.Image){if(!videoBusy)showVideoEditor=true}
                         if(selectedVideo!=null) GlassButton("Video kaldır", Icons.Rounded.Delete){
                             if(!videoBusy&&LocalVideoWallpaperStore.clear(ctx,videoTheme))videoStatus="Sabit arka plan geri yüklendi."
                         }
@@ -460,6 +462,7 @@ fun WallpaperCenterPage(ui: UiCtx, onBack: () -> Unit) {
     if (showSectionWallpapers) SectionWallpaperDialog { showSectionWallpapers = false }
     if (showAtmosphere) SceneAtmosphereDialog { showAtmosphere = false }
     if(showSmartBackdrop&&videoOwner&&videoTheme!=null)SmartBackdropDialog(videoTheme,ui.store.guestMode){showSmartBackdrop=false}
+    if(showVideoEditor&&videoOwner&&videoTheme!=null)LocalVideoWallpaperEditDialog(videoTheme,ui.store.guestMode,onClose={showVideoEditor=false},onResult={ok->videoStatus=if(ok)"Video oynatma düzeni kaydedildi."else"Video düzeni kaydedilemedi."})
     LaunchedEffect(uri, frameTarget) { if (frameTarget != null && frameTarget != uri) frameTarget = null }
     val framePreview = preview
     frameTarget?.takeIf { it == uri && it == WallpaperState.uri }?.let { target ->
