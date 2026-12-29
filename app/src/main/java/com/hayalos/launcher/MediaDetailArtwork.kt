@@ -26,7 +26,13 @@ internal fun DetailArtworkImage(
     val model=models.getOrNull(index)
     if(model==null)fallback()
     else key(contentId,model){
-        AsyncImage(model=model,contentDescription=title,modifier=Modifier.fillMaxSize(),contentScale=scale,
+        if(scale==ContentScale.Crop){
+            val accent=LocalTheme.current.hues.a
+            MediaPosterLayerSurface(mediaPosterLayers(),accent){modifier->
+                AsyncImage(model=model,contentDescription=title,modifier=modifier,contentScale=scale,
+                    onError={index=MediaDetailArtworkPolicy.afterFailure(models,index,model)})
+            }
+        }else AsyncImage(model=model,contentDescription=title,modifier=Modifier.fillMaxSize(),contentScale=scale,
             onError={index=MediaDetailArtworkPolicy.afterFailure(models,index,model)})
     }
 }
