@@ -62,7 +62,9 @@ fun NotificationHeadsUp(ui: UiCtx, visible: Boolean, playerPage: Boolean = false
         if(quietWindow.enabled&&visible)while(true){minute=NotificationQuietHoursPolicy.localMinute();delay(1000L)}
     }
     val quietHoursActive=NotificationQuietHoursPolicy.active(quietWindow,minute)
-    val presentationActive = visible && headsUpEnabled && !(playerPage && quietPlayer) && !quietHoursActive
+    val owner = AdvancedPrefs.get(notificationContext).profile == HayalProfile.MAIN
+    val presentation = remember(prefRevision) { NotificationCategoryStore.presentation(notificationContext) }
+    val presentationActive = owner && visible && headsUpEnabled && !(playerPage && quietPlayer) && !quietHoursActive
     val showAppIcon = notificationPrefs.getBoolean("show_app_icon", true)
     val showBodyPreview = notificationPrefs.getBoolean("show_body_preview", true)
     val bodyMaxLines = notificationPrefs.getInt("body_max_lines", 2).coerceIn(1, 4)
@@ -79,7 +81,7 @@ fun NotificationHeadsUp(ui: UiCtx, visible: Boolean, playerPage: Boolean = false
         else -> Modifier.padding(top = 20.dp)
     }
     var current by remember(presentationActive) { mutableStateOf<HayalNotificationListener.Companion.Notice?>(null) }
-    LaunchedEffect(presentationActive,quietWindow) {
+    LaunchedEffect(presentationActive,quietWindow,presentation.priority) {
         // Do not collect a backlog while the notification center or quiet player is visible.
         var cursor = HayalNotificationListener.latestEventId()
         var pending = emptyList<HayalNotificationListener.Companion.Notice>()
@@ -99,8 +101,9 @@ fun NotificationHeadsUp(ui: UiCtx, visible: Boolean, playerPage: Boolean = false
                 pending, events.map { it.notice }.filter { it != current }, { it.key }, valid
             )
             if (current == null && pending.isNotEmpty()) {
-                current = pending.first()
-                pending = pending.drop(1)
+                val ordered=NotificationPresentationPolicy.order(pending,presentation.priority){it.category}
+                current = ordered.first()
+                pending = ordered.drop(1)
             }
             delay(200L)
         }
@@ -108,6 +111,17 @@ fun NotificationHeadsUp(ui: UiCtx, visible: Boolean, playerPage: Boolean = false
     LaunchedEffect(current, presentationActive) {
         val shown = current ?: return@LaunchedEffect
         if (!presentationActive) return@LaunchedEffect
+        // Extra short local alert is disabled by default and never bypasses silent/DND.
+        val audio=notificationContext.getSystemService(android.media.AudioManager::class.java)
+        val manager=notificationContext.getSystemService(android.app.NotificationManager::class.java)
+        val normal=runCatching{audio?.ringerMode==android.media.AudioManager.RINGER_MODE_NORMAL}.getOrDefault(false)
+        val all=runCatching{manager?.currentInterruptionFilter==android.app.NotificationManager.INTERRUPTION_FILTER_ALL}.getOrDefault(false)
+        if(NotificationPresentationPolicy.feedback(presentation.chime,AdvancedPrefs.get(notificationContext).profile==HayalProfile.MAIN,normal,all)&&
+            HayalNotificationListener.isHeadsUpCurrent(notificationContext,shown)){
+            val tone=runCatching{android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION,30)}.getOrNull()
+            if(tone!=null)try{runCatching{tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP,140)};delay(160L)}
+            finally{runCatching{tone.release()}}
+        }
         delay(notificationPrefs.getInt("duration_seconds", 6).coerceIn(3, 15) * 1000L)
         if (current == shown) current = null
     }

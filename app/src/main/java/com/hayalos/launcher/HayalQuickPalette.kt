@@ -5,6 +5,8 @@ import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -119,7 +121,7 @@ internal fun HayalQuickActionPalette(ui:UiCtx,onClose:()->Unit,onBack:()->Unit){
         .map{QuickPalettePolicy.Entry("app:${it.pkg}",it.label,it.kind.label,QuickPalettePolicy.Kind.APP,it.pkg,original=it.originalLabel)}
     val results=QuickPalettePolicy.rank(modules+apps,query,owner)
     fun open(entry:QuickPalettePolicy.Entry){
-        val currentOwner=advanced.profile==HayalProfile.MAIN
+        val currentOwner=AdvancedPrefs.get(context).profile==HayalProfile.MAIN
         if(entry.ownerOnly&&!currentOwner){message="Bu işlem ana kullanıcı içindir.";return}
         when(entry.kind){
             QuickPalettePolicy.Kind.APP -> {
@@ -151,41 +153,25 @@ internal fun HayalQuickActionPalette(ui:UiCtx,onClose:()->Unit,onBack:()->Unit){
             onClose();ui.go("haytv")
         }
     }
-    val (voice,toggleVoice)=rememberHayVoice(allowed=true,paused=false){alternatives->
-        val currentOwner=advanced.profile==HayalProfile.MAIN
-        when(val route=HayalVoiceCommandPolicy.parse(alternatives,currentOwner)){
-            is HayalVoiceCommandPolicy.Route.SettingsSearch -> {
-                query=route.query
-                if(currentOwner&&QuickPaletteSettingsQuery.post(context,route.query)){
-                    onClose();ui.go("settings");true
-                }else{
-                    message="Ayar araması yalnızca ana kullanıcı içindir.";false
-                }
-            }
-            is HayalVoiceCommandPolicy.Route.Page -> {
-                val entry=modules.firstOrNull{it.kind==QuickPalettePolicy.Kind.PAGE&&it.target==route.route}
-                if(entry!=null){open(entry);true}else{message="Bu bölüm kapalı veya kullanılamıyor.";false}
-            }
-            is HayalVoiceCommandPolicy.Route.Browse -> {
-                if(route.filterQuery.isBlank()){
-                    voiceBrowseMode=null
-                    openBrowse(route.mode);true
-                }else{
-                    // Populate query so multiple matching channels/items stay selectable (SA05).
-                    query=route.filterQuery
-                    voiceBrowseMode=route.mode
-                    val label=when(route.mode){"live"->"Canlı TV";"movie"->"Filmler";"series"->"Diziler";"radio"->"Radyo";else->"HayPlayer"}
-                    message="$label içinde “${route.filterQuery}” eşleşmeleri için listeden veya aşağıdaki düğmeden seç."
-                    true
-                }
-            }
-            is HayalVoiceCommandPolicy.Route.Filter -> {
-                voiceBrowseMode=null
-                query=route.query
-                message="“${route.query}” için sonuçlardan seç."
-                true
-            }
-            null -> false
+    val profile=advanced.profile
+    val (voice,toggleVoice)=rememberNativeVoice(profile)
+    var aliasesRevision by remember{mutableIntStateOf(0)}
+    var showVoiceOptions by remember{mutableStateOf(false)}
+    val aliases=remember(aliasesRevision,profile){NativeVoiceAliasStore.read(context)}
+    val voiceReview=voice.heard.takeIf { NativeVoicePolicy.acceptConfidence(voice.confidence) }?.let{
+        NativeVoicePolicy.resolve(it,owner,aliases)
+    }
+    LaunchedEffect(profile){voice.heard="";voice.active=false}
+    fun confirmVoice(){
+        val fresh=AdvancedPrefs.get(context).profile
+        if(fresh!=profile||voice.active||voiceReview==null){voice.heard="";return}
+        val verified=NativeVoicePolicy.resolve(voice.heard,fresh==HayalProfile.MAIN,NativeVoiceAliasStore.read(context))
+        if(verified==null||verified!=voiceReview||!NativeVoicePolicy.acceptConfidence(voice.confidence)){voice.heard="";message="Komut değişti; tekrar dinle.";return}
+        voice.heard=""
+        if(verified.browse)openBrowse(verified.target)
+        else{
+            val entry=modules.firstOrNull{it.kind==QuickPalettePolicy.Kind.PAGE&&it.target==verified.target}
+            if(entry!=null)open(entry) else message="Bölüm kapalı veya kullanılamıyor."
         }
     }
     HayalDialogFocusGuard("hayal_quick_palette",firstFocusRequester=focus)
@@ -199,14 +185,48 @@ internal fun HayalQuickActionPalette(ui:UiCtx,onClose:()->Unit,onBack:()->Unit){
                 HayalGatedTextField(query,{query=it.take(100);message="";voiceBrowseMode=null},Modifier.weight(1f).focusRequester(focus).testTag("quick_palette_query"),
                     label={Text("Örneğin: radyo, ağ, kumanda, YouTube")},singleLine=true)
                 GlassButton(
-                    if(voice.enabled)"Durdur" else "Sesle",
-                    if(voice.enabled)Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                    if(voice.active)"Durdur" else "Sesli asistan",
+                    if(voice.active)Icons.Rounded.MicOff else Icons.Rounded.Mic,
                     Modifier.heightIn(min=48.dp).testTag("quick_palette_voice_button"),
-                    selected=voice.listening,
+                    selected=voice.active,
                     onClick=toggleVoice
                 )
             }
-            Text("${voice.status}${if(voice.heard.isNotBlank())" • “${voice.heard.take(40)}”" else ""} • Yalnız ön planda dinler, kayıt saklamaz",color=homeMuted(theme),fontSize=10.sp)
+            Text("${voice.status} • Tek konuşma / 15 sn • Ses saklanmaz",color=homeMuted(theme),fontSize=10.sp)
+            if(voice.heard.isNotBlank()){
+                Text("Duyulan: “${voice.heard}”",color=homeInk(theme),fontSize=12.sp)
+                Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                    if(voiceReview!=null&&!voice.active)GlassButton("Onayla: ${voiceReview.label}",Icons.Rounded.Check,Modifier.weight(1f).testTag("native_voice_confirm"),onClick={confirmVoice()})
+                    GlassButton("Arama metni",Icons.Rounded.Search,Modifier.weight(1f)){
+                        if(AdvancedPrefs.get(context).profile==profile&&!voice.active){
+                            val text=voice.heard
+                            val route=HayalVoiceCommandPolicy.parseSingle(text,AdvancedPrefs.get(context).profile==HayalProfile.MAIN)
+                            voiceBrowseMode=(route as? HayalVoiceCommandPolicy.Route.Browse)?.mode
+                            query=when(route){
+                                is HayalVoiceCommandPolicy.Route.Browse->route.filterQuery.ifBlank{text}
+                                is HayalVoiceCommandPolicy.Route.SettingsSearch->route.query
+                                else->text
+                            }
+                            voice.heard="";message="Metni düzenleyebilir ve sonuç seçebilirsiniz."
+                        }
+                    }
+                    GlassButton("İptal",Icons.Rounded.Close,Modifier.weight(.65f)){voice.heard="";voice.active=false}
+                }
+            }
+            GlassButton(if(showVoiceOptions)"Ses seçeneklerini gizle" else "Ses seçenekleri ve komut rehberi",Icons.Rounded.Settings,Modifier.fillMaxWidth().testTag("native_voice_options")){showVoiceOptions=!showVoiceOptions}
+            if(showVoiceOptions){
+                Column(Modifier.heightIn(max=185.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                val localAvailable=android.os.Build.VERSION.SDK_INT>=31&&android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    GlassButton(if(voice.localOnly)"Cihaz içi motor" else "Sistem motoru",Icons.Rounded.Mic,Modifier.weight(1f)){
+                        if(!voice.active&&localAvailable){voice.localOnly=!voice.localOnly;voice.heard=""}
+                    }
+                    Text(if(localAvailable)"Cihaz içi motor mevcut; Türkçe dil desteği motor yanıtına bağlı." else "Cihaz içi motor mevcut değil. Sistem motoru ağ kullanabilir.",color=homeMuted(theme),fontSize=10.sp,modifier=Modifier.weight(1f))
+                }
+                Text("Örnek: Canlı TV aç • Radyo aç • HayBook aç${if(owner)" • Ayarlar aç • HayCast aç" else ""}. Tanınmayan ifadeler yalnız arama metni olur.",color=homeMuted(theme),fontSize=10.sp)
+                if(owner)NativeVoiceAliasEditor(context){aliasesRevision++}
+                }
+            }
             if(owner&&query.isNotBlank())GlassButton("Ayarlar içinde “${query.take(34)}” ara",Icons.Rounded.Search,Modifier.fillMaxWidth().testTag("quick_palette_settings_search")){
                 if(QuickPaletteSettingsQuery.post(context,query)){onClose();ui.go("settings")}else message="Ayar aramasına geçilemedi."
             }
