@@ -10,7 +10,7 @@ internal object HayCastLayoutProposalPolicy {
     val sizeKeys = setOf("top","poster","continue","movies","series","channels","favorite_tv","favorite_radio","radio","dock")
     private val knownShelves = setOf("movies","series","channels","favorite_tv","favorite_radio","radio","continue","widgets")
     data class Patch(val themeId:String,val visible:Map<String,Boolean>,val size:Map<String,Int>,val order:List<String>?)
-    data class Snapshot(val themeId:String,val visible:Map<String,Boolean>,val size:Map<String,Int>,val order:List<String>)
+    data class Snapshot(val themeId:String,val visible:Map<String,Boolean>,val size:Map<String,Int>,val order:List<String>,internal val revisionStamp:String = "")
     data class Review(val before:Snapshot,val after:Snapshot)
     private fun validTheme(id:String,known:Set<String>) = id in known && id.matches(Regex("[a-zA-Z0-9_-]{1,80}"))
     private fun orderValid(order:List<String>,allowed:Set<String>) = order.size == allowed.size && order.toSet()==allowed &&

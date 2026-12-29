@@ -316,12 +316,12 @@ fun UnifiedHomeBackdrop(theme: AppTheme, modifier: Modifier = Modifier) {
 }
 
 
-internal class UnifiedHomeSections(private val context: android.content.Context, themeId: String) {
+internal class UnifiedHomeSections(private val context: android.content.Context, themeId: String, private val migrateOnInit:Boolean = true) {
     private val themeId = signatureLayoutId(themeId)
     private val prefs = context.getSharedPreferences("hayalos_unified_home", 0)
-    init {
+    init { synchronized(geometryLock) {
         val marker = "$themeId.layout_v2_migrated"
-        if (themeId in previouslySharedThemeIds && !prefs.getBoolean(marker, false)) {
+        if (migrateOnInit && themeId in previouslySharedThemeIds && !prefs.getBoolean(marker, false)) {
             val editor = prefs.edit()
             prefs.all.filterKeys { it.startsWith("midnight.") }.forEach { (key, value) ->
                 val target = "$themeId." + key.removePrefix("midnight.")
@@ -332,20 +332,21 @@ internal class UnifiedHomeSections(private val context: android.content.Context,
                 }
             }
             editor.putBoolean(marker, true).apply()
+            geometrySerial++
         }
-    }
+    } }
     private val lockPrefs = context.getSharedPreferences("hayalos_home_geometry_lock_v1", 0)
     fun layoutLocked(): Boolean {
         revision.intValue
         return lockPrefs.getBoolean(themeId,false)
     }
     fun canEditLayout(): Boolean = HomeLayoutLockPolicy.canEdit(layoutLocked())
-    fun setLayoutLocked(value:Boolean):Boolean {
+    fun setLayoutLocked(value:Boolean):Boolean { return synchronized(geometryLock) {
         if(!HomeLayoutLockPolicy.canToggle(AdvancedPrefs.get(context).profile.name))return false
         val saved=lockPrefs.edit().putBoolean(themeId,value).commit()
-        if(saved)revision.intValue++
-        return saved
-    }
+        if(saved){revision.intValue++;geometrySerial++}
+        saved
+    } }
     fun visible(key: String): Boolean {
         revision.intValue
         val layout = PremiumHomeLayout.forWindow(themeId, 960f, 540f)
@@ -361,39 +362,39 @@ internal class UnifiedHomeSections(private val context: android.content.Context,
         return prefs.getBoolean("$themeId.$key", fallback)
     }
     fun homeShelfVisible(key: String): Boolean = visible(key)
-    fun set(key: String, visible: Boolean) {
+    fun set(key: String, visible: Boolean) { synchronized(geometryLock) {
         if (!canEditLayout()) return
         prefs.edit().putBoolean("$themeId.$key", visible).apply()
-        revision.intValue++
-    }
+        revision.intValue++;geometrySerial++
+    } }
     /** Size is stored independently of visibility, and never overwrites artwork or colors. */
     fun sizePercent(key: String): Int {
         revision.intValue
         if (key !in sizeKeys) return 100
         return prefs.getInt("$themeId.size.$key", 100).coerceIn(80, 120)
     }
-    fun resize(key: String, delta: Int) {
+    fun resize(key: String, delta: Int) { synchronized(geometryLock) {
         if (!canEditLayout()) return
         if (key !in sizeKeys) return
         val next = (sizePercent(key) + delta.coerceIn(-40, 40)).coerceIn(80, 120)
         if (next == sizePercent(key)) return
         prefs.edit().putInt("$themeId.size.$key", next).apply()
-        revision.intValue++
-    }
+        revision.intValue++;geometrySerial++
+    } }
     fun sizeScale(key: String): Float = sizePercent(key) / 100f
     fun shelfOrder(): List<String> {
         revision.intValue
         val saved = prefs.getString("$themeId.shelfOrder", null).orEmpty().split(",")
         return normalizeShelfOrder(saved)
     }
-    fun setShelfOrder(order: List<String>) {
+    fun setShelfOrder(order: List<String>) { synchronized(geometryLock) {
         if (!canEditLayout()) return
         val normalized = normalizeShelfOrder(order)
         if (normalized == shelfOrder()) return
         prefs.edit().putString("$themeId.shelfOrder", normalized.joinToString(",")).apply()
-        revision.intValue++
-    }
-    fun moveShelf(key: String, delta: Int) {
+        revision.intValue++;geometrySerial++
+    } }
+    fun moveShelf(key: String, delta: Int) { synchronized(geometryLock) {
         if (!canEditLayout()) return
         val order = shelfOrder().toMutableList()
         val from = order.indexOf(key)
@@ -402,15 +403,88 @@ internal class UnifiedHomeSections(private val context: android.content.Context,
         if (from == to) return
         order.add(to, order.removeAt(from))
         setShelfOrder(order)
-    }
-    fun reset(explicitReset: Boolean = false) {
+    } }
+    fun reset(explicitReset: Boolean = false) { synchronized(geometryLock) {
         if (!HomeLayoutLockPolicy.canEdit(layoutLocked(), explicitReset)) return
         val editor = prefs.edit()
         prefs.all.keys.filter { it.startsWith("$themeId.") && !it.endsWith(".layout_v2_migrated") }.forEach { editor.remove(it) }
         editor.apply()
-        revision.intValue++
+        revision.intValue++;geometrySerial++
+    } }
+    /** A read-only, private revision token covers raw relevant preference values, including absent keys. */
+    private fun snapshotLocked():HayCastLayoutProposalPolicy.Snapshot? {
+        if(AdvancedPrefs.get(context).profile!=HayalProfile.MAIN || layoutLocked() ||
+            themeId in previouslySharedThemeIds && !prefs.getBoolean("$themeId.layout_v2_migrated",false))return null
+        val p=HayCastLayoutProposalPolicy
+        if(!sizeKeys.containsAll(p.sizeKeys))return null
+        val raw=prefs.all
+        val prefix="$themeId."
+        val keys=(p.visibleKeys.map{prefix+it}+p.sizeKeys.map{prefix+"size."+it}+
+            listOf(prefix+"shelfOrder",prefix+"layout_v2_migrated")).sorted()
+        // These keys contain only fixed booleans, integers and the section order. A corrupt value fails closed.
+        val stampInput=buildString {
+            append(geometrySerial).append('|').append(themeId).append('|')
+            for(key in keys) {
+                val value=raw[key]
+                val encoded=when(value) {
+                    null->if(raw.containsKey(key))return null else "absent"
+                    is Boolean->"b:$value"
+                    is Int->"i:$value"
+                    is String->if(key==prefix+"shelfOrder"&&value.length<=256) "s:"+value else return null
+                    else->return null
+                }
+                append(key).append('=').append(encoded.length).append(':').append(encoded).append(';')
+            }
+        }
+        val stamp=java.security.MessageDigest.getInstance("SHA-256").digest(stampInput.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(java.util.Locale.ROOT,it.toInt() and 255) }
+        val result=HayCastLayoutProposalPolicy.Snapshot(themeId,p.visibleKeys.associateWith(::visible),
+            p.sizeKeys.associateWith(::sizePercent),shelfOrder(),stamp)
+        // If another path restored raw preferences during the read, reject this snapshot.
+        return result.takeIf{prefs.all.filterKeys{it in keys}==raw.filterKeys{it in keys}&&!layoutLocked()}
+    }
+    internal fun remoteLayoutSnapshot():HayCastLayoutProposalPolicy.Snapshot? =
+        synchronized(geometryLock){runCatching{snapshotLocked()}.getOrNull()}
+
+    internal fun compareAndSetRemoteLayout(review:HayCastLayoutProposalPolicy.Review,stillAuthorized:()->Boolean):Boolean {
+        return synchronized(geometryLock) {
+            if(android.os.Looper.myLooper()!=android.os.Looper.getMainLooper() ||
+                review.before.themeId!=themeId || !stillAuthorized() || !canEditLayout())return@synchronized false
+            val current=runCatching{snapshotLocked()}.getOrNull()?:return@synchronized false
+            val raw=prefs.all
+            val writes=HayCastLayoutCommitPolicy.plan(review,current,raw,defaultShelfOrder.toSet())?:return@synchronized false
+            if(!stillAuthorized() || !canEditLayout() || snapshotLocked()!=current)return@synchronized false
+            val edit=prefs.edit()
+            for((key,value) in writes) when(value) {
+                is Boolean->edit.putBoolean(key,value)
+                is Int->edit.putInt(key,value)
+                is String->edit.putString(key,value)
+                else->return@synchronized false
+            }
+            val saved=runCatching{edit.commit()}.getOrDefault(false)
+            val observed=if(saved)runCatching{snapshotLocked()}.getOrNull() else null
+            val target=review.after
+            if(!saved || observed?.copy(revisionStamp=target.revisionStamp)!=target) {
+                // SharedPreferences can update memory even on a disk failure. Restore exact old
+                // presence/types under the same mutation lock, not defaults, and never report success.
+                val rollback=prefs.edit()
+                for(key in writes.keys) when(val old=raw[key]) {
+                    null->rollback.remove(key)
+                    is Boolean->rollback.putBoolean(key,old)
+                    is Int->rollback.putInt(key,old)
+                    is String->rollback.putString(key,old)
+                }
+                runCatching{rollback.commit()}
+                revision.intValue++;geometrySerial++
+                return@synchronized false
+            }
+            revision.intValue++;geometrySerial++
+            true
+        }
     }
     companion object {
+        private val geometryLock=Any()
+        private var geometrySerial=0L
         private val revision = androidx.compose.runtime.mutableIntStateOf(0)
         val shelfKeys = listOf("favorite_tv", "favorite_radio", "movies", "series", "channels", "radio", "widgets")
         val defaultShelfOrder = listOf("movies", "series", "channels", "radio", "favorite_tv", "favorite_radio", "widgets")
