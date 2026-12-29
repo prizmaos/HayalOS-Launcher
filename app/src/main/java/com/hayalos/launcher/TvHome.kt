@@ -3297,19 +3297,25 @@ private fun MosaicMediaPanels(
         }
 
 
+        val favoriteTvItemsScoped=HomeShelfSourcePrefs.filter(context,homeTheme.id,"favorite_tv",favoriteTvItems)
+        val favoriteRadioItemsScoped=HomeShelfSourcePrefs.filter(context,homeTheme.id,"favorite_radio",favoriteRadioItems)
+        val movieItemsScoped=HomeShelfSourcePrefs.filter(context,homeTheme.id,"movies",movieItems)
+        val seriesItemsScoped=HomeShelfSourcePrefs.filter(context,homeTheme.id,"series",seriesItems)
+        val liveItemsScoped=HomeShelfSourcePrefs.filter(context,homeTheme.id,"channels",liveItems)
+        val radioItemsScoped=HomeShelfSourcePrefs.filter(context,homeTheme.id,"radio",radioItems)
         // Gold Vista's app dock sits immediately after the primary TV shelf; the saved shelf order is not rewritten.
         sections.shelfOrder().filter { sections.homeShelfVisible(it) }.forEach { shelfKey ->
             androidx.compose.runtime.key(shelfKey) {
                 Column(Modifier.then(if (sections.visible(shelfKey)) Modifier.bringIntoViewRequester(artAnchors.getValue(shelfKey)) else Modifier)) {
                 when (shelfKey) {
                     "favorite_tv" -> { 
-        if (playerEnabled && sections.visible("favorite_tv") && favoriteTvItems.isNotEmpty()) {
-            MosaicContentShelf("FAVORİ TV", favoriteTvItems, compact, accent, categoryType = "live", availableWidth = contentWidth, shelfId = "favorite_tv",
+        if (playerEnabled && sections.visible("favorite_tv") && favoriteTvItemsScoped.isNotEmpty()) {
+            MosaicContentShelf("FAVORİ TV", favoriteTvItemsScoped, compact, accent, categoryType = "live", availableWidth = contentWidth, shelfId = "favorite_tv",
                 onEntryClick = { item ->
                     IptvHomeContentRepository.requestOpen(context, item.sourceId, item.sourceItemId)
                     ui.go("haytv")
                 }) {
-                favoriteTvItems.firstOrNull()?.let { item ->
+                favoriteTvItemsScoped.firstOrNull()?.let { item ->
                     IptvHomeContentRepository.requestOpen(context, item.sourceId, item.sourceItemId)
                     ui.go("haytv")
                 } ?: ui.go("haytv")
@@ -3319,13 +3325,13 @@ private fun MosaicMediaPanels(
 
                     }
                     "favorite_radio" -> { 
-        if (playerEnabled && sections.visible("favorite_radio") && favoriteRadioItems.isNotEmpty()) {
-            MosaicContentShelf("FAVORİ RADYO", favoriteRadioItems, compact, accent, categoryType = "live", availableWidth = contentWidth, shelfId = "favorite_radio",
+        if (playerEnabled && sections.visible("favorite_radio") && favoriteRadioItemsScoped.isNotEmpty()) {
+            MosaicContentShelf("FAVORİ RADYO", favoriteRadioItemsScoped, compact, accent, categoryType = "live", availableWidth = contentWidth, shelfId = "favorite_radio",
                 onEntryClick = { item ->
                     IptvHomeContentRepository.requestOpen(context, item.sourceId, item.sourceItemId)
                     ui.go("haytv")
                 }) {
-                favoriteRadioItems.firstOrNull()?.let { item ->
+                favoriteRadioItemsScoped.firstOrNull()?.let { item ->
                     IptvHomeContentRepository.requestOpen(context, item.sourceId, item.sourceItemId)
                     ui.go("haytv")
                 } ?: ui.go("haytv")
@@ -3335,14 +3341,14 @@ private fun MosaicMediaPanels(
 
                     }
                     "movies" -> { 
-        if (playerEnabled && sections.visible("movies")) { MosaicContentShelf("Film İzle", movieItems, compact, accent, categoryType = "movie", availableWidth = contentWidth,
-            onEntryClick = { item -> openHomeMediaEntry(item) }) { openHomeMediaEntry(movieItems.firstOrNull()) }
+        if (playerEnabled && sections.visible("movies")) { MosaicContentShelf("Film İzle", movieItemsScoped, compact, accent, categoryType = "movie", availableWidth = contentWidth,
+            onEntryClick = { item -> openHomeMediaEntry(item) }) { openHomeMediaEntry(movieItemsScoped.firstOrNull()) }
         MosaicShelfDivider() }
 
                     }
                     "series" -> { 
-        if (playerEnabled && sections.visible("series")) { MosaicContentShelf("Dizi İzle", seriesItems, compact, accent, categoryType = "series", availableWidth = contentWidth,
-            onEntryClick = { item -> openHomeMediaEntry(item) }) { openHomeMediaEntry(seriesItems.firstOrNull()) }
+        if (playerEnabled && sections.visible("series")) { MosaicContentShelf("Dizi İzle", seriesItemsScoped, compact, accent, categoryType = "series", availableWidth = contentWidth,
+            onEntryClick = { item -> openHomeMediaEntry(item) }) { openHomeMediaEntry(seriesItemsScoped.firstOrNull()) }
         MosaicShelfDivider() }
 
                     }
@@ -3350,7 +3356,7 @@ private fun MosaicMediaPanels(
         if (playerEnabled && sections.visible("channels")) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(if (artDock != null) 1.22f else 1f)) {
-            MosaicContentShelf("TV İzle", liveItems, compact, accent, categoryType = "live", availableWidth = if (artDock != null) contentWidth * .55f else contentWidth,
+            MosaicContentShelf("TV İzle", liveItemsScoped, compact, accent, categoryType = "live", availableWidth = if (artDock != null) contentWidth * .55f else contentWidth,
             onEntryClick = { item ->
                 if (item.sourceId.isNotBlank() && item.sourceItemId.isNotBlank()) {
                     IptvHomeContentRepository.requestOpen(context, item.sourceId, item.sourceItemId)
@@ -3367,12 +3373,12 @@ private fun MosaicMediaPanels(
                     "radio" -> { 
         if (playerEnabled && sections.visible("radio")) {
             MosaicShelfDivider()
-            MosaicContentShelf("Radyo Dinle", radioItems, compact, accent, categoryType = "live", availableWidth = contentWidth, shelfId = "radio",
+            MosaicContentShelf("Radyo Dinle", radioItemsScoped, compact, accent, categoryType = "live", availableWidth = contentWidth, shelfId = "radio",
                 onEntryClick = { item ->
                     IptvHomeContentRepository.requestOpen(context, item.sourceId, item.sourceItemId)
                     ui.go("haytv")
                 }) {
-                    val first = radioItems.firstOrNull()
+                    val first = radioItemsScoped.firstOrNull()
                     if(first != null) IptvHomeContentRepository.requestOpen(context,first.sourceId,first.sourceItemId)
                     else IptvHomeContentRepository.requestOpen(context,"hayalos-builtin-radio-tr","__browse_radio__")
                     ui.go("haytv")
@@ -4733,7 +4739,7 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
                 Row(Modifier.fillMaxWidth().height(48.dp*sections.sizeScale("top")).testTag("premium-home-web-aurora-header").focusGroup(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     BrandMark(if(compact)22.dp else 29.dp)
                     val webNav=listOf("home" to "Ana Sayfa","movies" to "Filmler","series" to "Diziler","apps" to "Uygulamalar","settings" to "Ayarlar")
-                    webNav.forEach{(nav,label)->
+                    TopComponentOrderPrefs.ordered(homeContext,theme.id,TopComponentOrderPolicy.Group.NAV,webNav){it.first}.forEach{(nav,label)->
                         if(nav !in setOf("movies","series") || HayalSections.enabled(homeContext,"player")){
                             FocusBox(Modifier.weight(1f).height(34.dp),RoundedCornerShape(10.dp),selected=nav=="home",bareSurface=true,
                                 focusKey="web_aurora_nav_$nav",onLongClick={editHome=true},onClick={
@@ -4798,12 +4804,25 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
                     Spacer(Modifier.width(6.dp))
                     Box(Modifier.width(1.dp).height(22.dp).background(homeInk(theme).copy(alpha = .35f)))
                 }
+                TopComponentOrderPrefs.ordered(homeContext,theme.id,TopComponentOrderPolicy.Group.NAV,listOf("home","tv","haybook","haycast","recent","search")){it}.forEach{navId->
+                    androidx.compose.runtime.key(navId){ when(navId){
+                    "home"->{
                 if (TopNavButtonPrefs.visible(homeContext, "home")) HayalTopNavItem("ANA", Icons.Rounded.Home, selected = false, compact = compact, ultraCompact = ultraTiny, shortLabels = narrow, modifier = Modifier.weight(1f),
                     onLongClick = { topNavSelectedIcon = "nav_ana"; showTopMenuActions = true }) { ui.go("home") }
+                    }
+                    "tv"->{
                 if (HayalSections.enabled(homeContext,"player")&&TopNavButtonPrefs.visible(homeContext, "tv")) HayalTopNavItem("HayPlayer", Icons.Rounded.PlayArrow, compact = compact, ultraCompact = ultraTiny, shortLabels = narrow, modifier = Modifier.weight(1f), onLongClick = { topNavSelectedIcon = "nav_hayplayer"; showTopMenuActions = true }) { ui.go("haytv") }
+                    }
+                    "haybook"->{
                 if (HayalSections.enabled(homeContext,"book")&&TopNavButtonPrefs.visible(homeContext, "haybook")) HayalTopNavItem("HayBook", Icons.Rounded.MenuBook, compact = compact, ultraCompact = ultraTiny, shortLabels = narrow, modifier = Modifier.weight(1f), onLongClick = { topNavSelectedIcon = "nav_haybook"; showTopMenuActions = true }) { ui.go("haybook") }
+                    }
+                    "haycast"->{
                 if (HayalSections.enabled(homeContext,"cast")&&TopNavButtonPrefs.visible(homeContext, "haycast")) HayalTopNavItem("HayCast", Icons.Rounded.Tv, compact = compact, ultraCompact = ultraTiny, shortLabels = narrow, modifier = Modifier.weight(1f), onLongClick = { topNavSelectedIcon = "nav_haycast"; showTopMenuActions = true }) { ui.go("haycast") }
+                    }
+                    "recent"->{
                 HayalTopNavItem("AÇIKLAR", Icons.Rounded.Apps, compact=compact, ultraCompact=ultraTiny, shortLabels=narrow, modifier=Modifier.weight(.8f), onLongClick = { topNavSelectedIcon = "nav_a_klar"; showTopMenuActions = true }) { ui.go("recent") }
+                    }
+                    "search"->{
                 if (TopNavButtonPrefs.visible(homeContext, "search")) {
                     val searchAppearance = TopIconAppearancePrefs.get(homeContext, "search")
                     val searchShape = TopIconAppearancePrefs.shape(homeContext, "search")
@@ -4839,6 +4858,10 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
                             }
                         }
                     }
+                }
+                    }
+                    else -> Unit
+                    } }
                 }
                 CompactStatusStrip(ui, compact = compact, narrow = narrow, ultraCompact = ultraTiny)
                 }

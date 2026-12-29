@@ -69,7 +69,7 @@ internal val editorComponentTargets = listOf(
     EditorComponentTarget("radio", "Radyo rafı", "radio", setOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 13)),
     EditorComponentTarget("continue", "İzlemeye devam et", "continue", setOf(0, 1, 2, 3, 4, 6, 7, 13)),
     EditorComponentTarget("poster", "Büyük poster", null, setOf(0, 1, 13)),
-    EditorComponentTarget("widgets", "Widget rafı", "widgets", setOf(0, 13))
+    EditorComponentTarget("widgets", "Widget rafı", "widgets", setOf(0, 11, 13))
 )
 
 @Composable
@@ -102,6 +102,9 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
     val undoStack = remember { SettingsUndoStack() }
     var undoCount by remember { mutableIntStateOf(0) }
     var confirmHomeReset by rememberSaveable { mutableStateOf(false) }
+    var selectiveReset by remember { mutableStateOf(false) }
+    var widgetCopy by remember { mutableStateOf(false) }
+    var localLayoutScene by remember { mutableStateOf(false) }
     var copyGeometry by remember { mutableStateOf(false) }
     var portableLayout by remember { mutableStateOf(false) }
     var accessibility by remember { mutableStateOf(false) }
@@ -433,6 +436,7 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
                                 val selectedShelf=target.shelfKey?.let(HomeShelfGeometryPolicy::canonical)
                                 if(selectedShelf!=null){
                                     HomeShelfGeometryEditor(theme,selectedShelf,ui.store.guestMode)
+                                    HomeShelfSourceEditor(theme,selectedShelf,ui.store.guestMode)
                                     ShelfCategoryStyleEditor(theme,selectedShelf,ui.store.guestMode)
                                 }
                                 else if(target.id=="all"){
@@ -443,8 +447,11 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
                                         }
                                     }
                                     HomeShelfGeometryEditor(theme,geometryShelf,ui.store.guestMode)
+                                    HomeShelfSourceEditor(theme,geometryShelf,ui.store.guestMode)
                                     ShelfCategoryStyleEditor(theme,geometryShelf,ui.store.guestMode)
                                     GlassButton("Başka temadan bölüm yerleşimi",Icons.Rounded.Settings){copyGeometry=true}
+                                    GlassButton("Başka temadan widget düzeni",Icons.Rounded.Settings){widgetCopy=true}
+                                    GlassButton("Kişisel yerleşim sahneleri",Icons.Rounded.Settings){localLayoutScene=true}
                                     GlassButton("Yerleşimi dışa aktar / içe aktar",Icons.Rounded.Settings){portableLayout=true}
                                 }
                             }
@@ -762,6 +769,7 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
                             }
                         }
                         11 -> { // İçerik ve kaynaklar
+                            if(target.id=="widgets")WidgetDataEditor(theme,ui)
                             val dockSource = dockPrefs.getString("source", "smart") ?: "smart"
                             Text("İÇERİK VE KAYNAK AYARLARI", color = theme.hues.c, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             EditorToggleRow(theme, "Dock uygulama kaynağı", dockSource, true) {
@@ -799,6 +807,11 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
                             EditorToggleRow(theme, "Icon Studio", "Aç", true) { onDismiss(); ui.go("icons") }
                             EditorToggleRow(theme, "Ayarlar Merkezi", "Aç", true) { onDismiss(); ui.go("settings") }
                             EditorToggleRow(theme, "İzinler ve Sistem Erişimleri", "Aç", true) { onDismiss(); ui.go("permissions") }
+                            if(lockOwner){
+                                GlassButton("Seçmeli yerleşim sıfırlama",Icons.Rounded.Refresh){selectiveReset=true}
+                                GlassButton("Widget düzeni kopyala",Icons.Rounded.Settings){widgetCopy=true}
+                                GlassButton("Yerleşim sahneleri",Icons.Rounded.Settings){localLayoutScene=true}
+                            }
                             EditorToggleRow(theme, "Tüm ana ekranı varsayılana döndür", "Sıfırla", false) {
                                 confirmHomeReset = true
                             }
@@ -817,6 +830,9 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
         }
     }
 
+    if(selectiveReset)HomeSelectiveResetDialog(theme,sections,ui.store.guestMode){selectiveReset=false;revision++}
+    if(widgetCopy)HomeWidgetCopyDialog(theme,ui.store.guestMode){widgetCopy=false;revision++}
+    if(localLayoutScene)HomeLayoutSceneDialog(theme,sections,ui.store.guestMode){localLayoutScene=false;revision++}
     if(showHeaderClock)ClockAppearanceDialog(ui){showHeaderClock=false}
     if(showLayoutMap)HomeLayoutMapDialog(theme,ui.store.guestMode){showLayoutMap=false}
     if(accessibility)AccessiblePaletteDialog(ui.store.guestMode){accessibility=false}

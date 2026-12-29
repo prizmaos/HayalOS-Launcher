@@ -362,6 +362,24 @@ object WidgetLayoutState {
             portableAllowed(context,themeId)&&prefs.all.filterKeys{key->key in keys}==raw}
     }
 
+    /** Read an already initialized inactive theme without changing live widget state or migrating it. */
+    internal fun copySourceGeometry(context:Context,themeId:String):OwnerPortableLayoutPolicy.WidgetSnapshot?{
+        if(AdvancedPrefs.get(context).profile!=HayalProfile.MAIN||Themes.none{it.id==themeId})return null
+        if(ThemeAppearanceScope.currentId()==themeId)return portableGeometrySnapshot(context,themeId)
+        return runCatching{
+            val p=context.getSharedPreferences("hayalos_widget_layout",Context.MODE_PRIVATE)
+            val scope=layoutScope(themeId)
+            if(scope==loadedTheme||!p.getBoolean("independent_widget_layout_v2.$scope",false))return@runCatching null
+            val saved=p.getString("order.$scope",null)?.split(",")?.filter{it in defaults}.orEmpty()
+            val shown=p.getString("visible.$scope",null)?.split(",")?.filter{it in defaults}?.toSet()?:defaultWidgetsForTheme(themeId)
+            OwnerPortableLayoutPolicy.WidgetSnapshot(themeId,(saved+defaults).distinct(),shown,
+                defaults.associateWith{p.getInt("width.$scope.$it",defaultWidgetWidth(it)).coerceIn(120,640)},
+                defaults.associateWith{p.getInt("height.$scope.$it",defaultWidgetHeight(themeId,it)).coerceIn(72,360)},
+                defaults.associateWith{p.getInt("alignment.$scope.$it",1).coerceIn(0,2)})
+                .takeIf{OwnerPortableLayoutPolicy.validWidgets(it,Themes.map{t->t.id}.toSet(),defaults.toSet())}
+        }.getOrNull()
+    }
+
     internal fun compareAndSetPortableGeometry(context:Context,themeId:String,review:OwnerPortableLayoutPolicy.WidgetReview,stillAuthorized:()->Boolean):Boolean{
         if(!stillAuthorized()||!portableAllowed(context,themeId))return false
         val current=portableGeometrySnapshot(context,themeId)?:return false
@@ -456,17 +474,20 @@ object WidgetLayoutState {
     }
 
     fun saveForAlignment(context: Context, themeId: String) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         val editor = context.getSharedPreferences("hayalos_widget_layout", Context.MODE_PRIVATE).edit()
         defaults.forEach { key -> editor.putInt("alignment.${layoutScope(themeId)}.$key", (alignments[key] ?: 1).coerceIn(0, 2)) }
         editor.apply()
     }
 
     fun move(context: Context, themeId: String, key: String, delta: Int) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         moveTo(context, themeId, key, order.indexOf(key) + delta)
     }
 
     /** Sürükleme sırasında yalnızca ekranda görünen widget'lar arasında yer değiştirir. */
     fun moveVisible(context: Context, themeId: String, key: String, delta: Int, visibleKeys: Set<String>) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         val visibleOrder = order.filter { it in visibleKeys }
         val fromVisible = visibleOrder.indexOf(key)
         if (fromVisible < 0 || visibleOrder.isEmpty()) return
@@ -482,6 +503,7 @@ object WidgetLayoutState {
     }
 
     fun moveDirectional(context: Context, themeId: String, key: String, dx: Int, dy: Int, columns: Int) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         val from = order.indexOf(key)
         if (from < 0) return
         val count = columns.coerceAtLeast(1)
@@ -494,6 +516,7 @@ object WidgetLayoutState {
 
     /** Seçilen widget grubunu, kendi sırasını koruyarak görünür yerleşimde birlikte taşır. */
     fun moveVisibleGroup(context: Context, themeId: String, keys: Set<String>, delta: Int, visibleKeys: Set<String>) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         if (keys.isEmpty() || delta == 0) return
         val visibleOrder = order.filter { it in visibleKeys }.toMutableList()
         val selected = keys intersect visibleOrder.toSet()
@@ -519,6 +542,7 @@ object WidgetLayoutState {
         context: Context, themeId: String, key: String, dx: Int, dy: Int,
         columns: Int, visibleKeys: Set<String>
     ) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         val visibleOrder = order.filter { it in visibleKeys }
         val from = visibleOrder.indexOf(key)
         if (from < 0) return
@@ -539,6 +563,7 @@ object WidgetLayoutState {
     }
 
     private fun moveTo(context: Context, themeId: String, key: String, target: Int) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         val from = order.indexOf(key)
         val to = target.coerceIn(0, order.lastIndex)
         if (from < 0 || from == to) return
@@ -548,6 +573,7 @@ object WidgetLayoutState {
     }
 
     fun toggleVisibility(context: Context, themeId: String, key: String) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         if (key !in defaults) return
         if (key !in order) order.add(key)
         visibility[key] = !(visibility[key] ?: false)
@@ -555,6 +581,7 @@ object WidgetLayoutState {
     }
 
     fun setVisibility(context: Context, themeId: String, key: String, visible: Boolean) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         if (key !in defaults) return
         if (key !in order) order.add(key)
         visibility[key] = visible
@@ -567,18 +594,21 @@ object WidgetLayoutState {
     fun height(key: String): Int = heights[key] ?: 145
     fun title(key: String): String = customTitles[key].orEmpty()
     fun setTitle(context: Context, themeId: String, key: String, value: String) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         val clean = value.take(32)
         customTitles[key] = clean
         context.getSharedPreferences("hayalos_widget_layout", Context.MODE_PRIVATE).edit().putString("title.${layoutScope(themeId)}.$key", clean).apply()
     }
     fun contentScale(key: String): Float = contentScales[key] ?: 1f
     fun setContentScale(context: Context, themeId: String, key: String, value: Float) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         val scale = value.coerceIn(0.7f, 1.5f)
         contentScales[key] = scale
         context.getSharedPreferences("hayalos_widget_layout", Context.MODE_PRIVATE).edit().putFloat("contentScale.${layoutScope(themeId)}.$key", scale).apply()
     }
 
     fun resize(context: Context, themeId: String, key: String, width: Int? = null, height: Int? = null) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         if (key !in defaults) return
         if (width != null) { widths[key] = width.coerceIn(120, 640); customWidths[key] = true }
         if (height != null) { heights[key] = height.coerceIn(72, 360); customHeights[key] = true }
@@ -590,6 +620,7 @@ object WidgetLayoutState {
 
     /** Yalnızca seçilen widget'ın görünüm ve boyut ayarlarını varsayılana döndürür. */
     fun resetWidget(context: Context, themeId: String, key: String) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         if (key !in defaults) return
         sizes[key] = 1
         widths[key] = defaultWidgetWidth(key)
@@ -629,6 +660,7 @@ object WidgetLayoutState {
     fun alpha(key: String): Float = if (surfaceEnabled[key] == false) 0f else rawAlpha(key)
     fun rawAlpha(key: String): Float = surfaceAlpha[key] ?: 0.16f
     fun setSurface(context: Context, themeId: String, key: String, enabled: Boolean, alpha: Float) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         surfaceEnabled[key] = enabled
         surfaceAlpha[key] = alpha.coerceIn(0f, 1f)
         context.getSharedPreferences("hayalos_widget_layout", Context.MODE_PRIVATE).edit()
@@ -637,6 +669,7 @@ object WidgetLayoutState {
     }
 
     fun cycleSurfaceAlpha(context: Context, themeId: String, key: String) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         if (key !in defaults) return
         val levels = listOf(0f, 0.15f, 0.30f, 0.50f, 0.75f, 1f)
         val current = if (surfaceEnabled[key] == false) 0f else rawAlpha(key)
@@ -645,12 +678,14 @@ object WidgetLayoutState {
     }
 
     fun adjustAllContentScales(context: Context, themeId: String, delta: Float) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         defaults.forEach { key ->
             setContentScale(context, themeId, key, (contentScale(key) + delta).coerceIn(0.7f, 1.5f))
         }
     }
 
     fun cycleAccent(context: Context, themeId: String, key: String) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         val current = accents[key] ?: -1
         val next = if (current >= Palettes.lastIndex) -1 else current + 1
         accents[key] = next
@@ -658,12 +693,14 @@ object WidgetLayoutState {
     }
 
     fun cycleShape(context: Context, themeId: String, key: String) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         val next = ((shapes[key] ?: 0) + 1) % 4
         shapes[key] = next
         context.getSharedPreferences("hayalos_widget_layout", Context.MODE_PRIVATE).edit().putInt("shape.${layoutScope(themeId)}.$key", next).apply()
     }
 
     fun cycleSize(context: Context, themeId: String, key: String) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         if (key !in defaults) return
         val next = if ((sizes[key] ?: 1) == 1) 2 else 1
         sizes[key] = next
@@ -677,6 +714,7 @@ object WidgetLayoutState {
     }
 
     fun reset(context: Context, themeId: String, defaultVisible: Set<String> = defaultWidgetsForTheme(themeId)) {
+        if(!UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout())return
         order.clear()
         order.addAll(defaults)
         defaults.forEach {
@@ -752,6 +790,11 @@ fun WidgetEditDialog(
                 Text("Hassas ayar", color = Ink.muted, fontSize = 9.sp, modifier = Modifier.weight(1f))
                 GlassButton("−4 dp", Icons.Rounded.Remove) { WidgetLayoutState.resize(context, themeId, key, width = WidgetLayoutState.width(key) - 4) }
                 GlassButton("+4 dp", Icons.Rounded.Add) { WidgetLayoutState.resize(context, themeId, key, width = WidgetLayoutState.width(key) + 4) }
+            }
+            GlassButton("8 dp ızgaraya hizala",Icons.Rounded.Tune) {
+                val width=WidgetLayoutState.width(key)
+                val height=WidgetLayoutState.height(key)
+                WidgetLayoutState.resize(context,themeId,key,width=((width+4)/8*8).coerceIn(120,640),height=((height+4)/8*8).coerceIn(72,360))
             }
             Text("İçerik ölçeği: %${(WidgetLayoutState.contentScale(key) * 100).toInt()}", color = Ink.muted, fontSize = 10.sp)
             Slider(value = WidgetLayoutState.contentScale(key), onValueChange = { WidgetLayoutState.setContentScale(context, themeId, key, it) }, valueRange = 0.7f..1.5f)
@@ -1154,7 +1197,7 @@ private fun StudioHomeContent(ui: UiCtx, onBack: () -> Unit) {
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text(widgetTitle(key), color = Ink.muted, fontSize = 8.sp, modifier = Modifier.weight(1f), maxLines = 1)
-                        GlassButton("Hizala", Icons.Rounded.Tune) { WidgetLayoutState.alignments[key] = ((WidgetLayoutState.alignments[key] ?: 1) + 1) % 3; WidgetLayoutState.saveForAlignment(context, layoutId) }
+                        GlassButton("Hizala", Icons.Rounded.Tune) { if(UnifiedHomeSections(context,layoutId,migrateOnInit=false).canEditLayout()){WidgetLayoutState.alignments[key] = ((WidgetLayoutState.alignments[key] ?: 1) + 1) % 3; WidgetLayoutState.saveForAlignment(context, layoutId)} }
                         // Widget'lar seçilerek grup hâlinde taşınabilir.
                         StudioAction(if (key in selectedWidgets) Icons.Rounded.Stop else Icons.Rounded.Add) {
                             selectedWidgets = if (key in selectedWidgets) selectedWidgets - key else selectedWidgets + key
