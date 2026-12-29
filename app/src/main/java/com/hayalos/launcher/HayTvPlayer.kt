@@ -1633,6 +1633,24 @@ private fun HayTvPlayerSession.PlayerContent(
     val nativeAudioAllowed = favoriteProfile==HayalProfile.MAIN&&mayPlaySelectedEntry&&entryPlaybackKey !in lockedChannelKeys&&
         !playerControlsLocked&&youtubeVideoId==null&&!multiViewDialog&&HayRadioMini.entry==null&&visiblePlaybackUrl.isNotBlank()
     val fullAudioStudio=rememberHayPlayerAudioStudio(player,entryPlaybackKey,nativeAudioAllowed,nightVolumeEnabled,isPlaying)
+    val outputRouteSource=currentChannel?.let{entry->sources.singleOrNull{it.id==entry.sourceId}}
+    val outputRouteKey=outputRouteSource?.let(::hayTvAudioRouteSourceKey).orEmpty()
+    fun freshOutputRouteTag():Any?{
+        val item=channels.getOrNull(channelIndex)?:return null
+        val source=outputRouteSource?:return null
+        val tag=player.currentMediaItem?.localConfiguration?.tag?:return null
+        val key=item.sourceId+"|"+item.id
+        val builtin=(HAYALOS_BUILTIN_IPTV_SOURCES+HAYALOS_OPEN_FILMS).any{it.id==source.id}
+        val consent=if(builtin)HayTvSourceConsent.builtInAllowed(context,source)else HayTvSourceConsent.accepted(context,source.address,source.type)
+        return tag.takeIf{nativeAudioAllowed&&sourceOwner&&!privateSaf&&canManageHayTvSources(context)&&
+            AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&key==entryPlaybackKey&&key==player.currentMediaItem?.mediaId&&
+            frameTracker.owns(tag)&&source.id==item.sourceId&&sources.singleOrNull{it.id==source.id}==source&&consent&&
+            key !in (lockedChannelKeys+prefs.getStringSet("locked_channels",emptySet()).orEmpty())&&familyAllowedFresh(item)&&
+            !playerControlsLocked&&!multiViewDialog&&HayRadioMini.entry==null&&
+            playerLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)}
+    }
+    val outputRoute=rememberHayTvAudioRoute(player,outputRouteKey,nativeAudioAllowed&&sourceOwner&&!privateSaf&&outputRouteKey.isNotBlank(),::freshOutputRouteTag)
+
     var nightBrightnessOptIn by remember{mutableStateOf(prefs.getBoolean("night_window_brightness_v1",false))}
     var nightBrightnessLevel by remember{mutableFloatStateOf(HayTvNightBrightnessPolicy.normalize(prefs.getFloat("night_window_brightness_level_v1",.35f)))}
     val nightBrightnessStatus=rememberHayTvNightBrightness(context,nightVolumeEnabled&&nightBrightnessOptIn&&nativeAudioAllowed,nightBrightnessLevel)
@@ -2891,6 +2909,7 @@ private fun HayTvPlayerSession.PlayerContent(
         val frameToken = frameTracker.begin(android.os.SystemClock.elapsedRealtime())
         val mediaItem = mediaItemBuilder.setTag(frameToken).build()
         player.playWhenReady = false
+        HayTvAudioRouteLease.resetForMedia(player)
         player.setMediaItem(mediaItem)
         initialQuality.begin(entryPlaybackKey,frameToken,source,
             eligible=historyProfile=="MAIN"&&item.kind in setOf("live","movie","episode")&&archiveSelection==null&&localTimeshiftUrl==null&&
@@ -7596,6 +7615,7 @@ private fun HayTvPlayerSession.PlayerContent(
                 if(adaptiveSettingsSection == "audio"){
                 if(nativeAudioAllowed){
                     HayPlayerAudioStudioPanel(fullAudioStudio,nightVolumeEnabled,mediaMode=="radio")
+                    HayTvAudioRoutePanel(outputRoute)
                     if(mediaMode=="radio"){
                         Text(listOf(radioNowPlaying,radioArtist,radioAlbum).filter{it.isNotBlank()}.distinct().joinToString(" • ").ifBlank{"Yayın ses eseri / albüm bilgisi bildirmiyor."},fontSize=11.sp,color=playerPanelMuted(),maxLines=3)
                         HayTvTextButton(onClick={
