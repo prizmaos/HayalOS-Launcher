@@ -123,6 +123,24 @@ internal object HayalThemeAssetStore {
     @Synchronized fun records(context:Context,theme:String):List<Record>?=
         if(owner(context)&&validTheme(theme))read(context)?.filter{it.theme==theme}else null
 
+    /** Local assets never leave private storage. Another theme may reference the same verified font blob. */
+    @Synchronized fun fontRecords(context:Context):List<Record>?=
+        if(owner(context))read(context)?.filter{it.slot=="font"}else null
+
+    @Synchronized fun copyFont(context:Context,source:Record,destination:String,expectedDestination:Record?,currentOwner:()->Boolean):Boolean=runCatching{
+        if(!owner(context)||!currentOwner()||source.slot!="font"||source.theme==destination||!validTheme(destination))return@runCatching false
+        val records=read(context)?:return@runCatching false
+        if(records.singleOrNull{it.theme==source.theme&&it.slot=="font"}!=source||
+            records.singleOrNull{it.theme==destination&&it.slot=="font"}!=expectedDestination)return@runCatching false
+        val dir=safeDir(context)
+        val verified=verifiedFile(dir,source)?:return@runCatching false
+        if(Typeface.Builder(verified).build()==null)return@runCatching false
+        val next=records.filterNot{it.theme==destination&&it.slot=="font"}+source.copy(theme=destination)
+        if(!owner(context)||!currentOwner()||!write(context,next,currentOwner))return@runCatching false
+        prune(dir,next)
+        true
+    }.getOrDefault(false)
+
     /** Only reads the SAF selection. Temporary font validation stays in the private cache. */
     fun prepare(context:Context,uri:Uri,slot:String):Prepared {
         require(owner(context)&&slot in policy.slots&&uri.scheme=="content"&&uri.query==null&&uri.fragment==null)

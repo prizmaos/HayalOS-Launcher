@@ -33,6 +33,8 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
     if (!owner) return
     var revision by remember { mutableIntStateOf(0) }
     var localAssetsOpen by remember(theme.id){mutableStateOf(false)}
+    var layerReviewOpen by remember(theme.id){mutableStateOf(false)}
+    var fontLibraryOpen by remember(theme.id){mutableStateOf(false)}
     val data = remember(theme.id, revision) { ThemeAppearancePresetStore.list(context) }
     var adding by remember(theme.id) { mutableStateOf(false) }
     var name by remember(theme.id) { mutableStateOf("") }
@@ -111,6 +113,8 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
         Text("Kişisel tema görünümlerim", color = homeInk(theme))
         Text("Hazır temanın yerleşimini değiştirmeden açıkça özelleştirilmiş bileşen renk, ölçü, yazı ve efektlerini adla sakla. Diğer ayarlar ve temalar korunur.", color = homeMuted(theme))
         GlassButton("Yerel lisanslı ikon ve yazı tipi", Icons.Rounded.Bookmark){if(freshOwner()&&activeId()==theme.id)localAssetsOpen=true}
+        GlassButton("Tema katmanları • incele / sıfırla",Icons.Rounded.Bookmark){if(freshOwner()&&activeId()==theme.id)layerReviewOpen=true}
+        GlassButton("Yerel yazı tipi kütüphanesi",Icons.Rounded.Bookmark){if(freshOwner()&&activeId()==theme.id)fontLibraryOpen=true}
         if (data == null) {
             Text("Görünüm kayıtları okunamadı; mevcut kayıtlar üzerine yazılmayacak.", color = homeMuted(theme))
         } else {
@@ -146,6 +150,8 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
             }
         }
     }
+    if(layerReviewOpen)ThemeLayerReviewDialog(theme.id,{freshOwner()&&activeId()==theme.id},{revision++},{layerReviewOpen=false})
+    if(fontLibraryOpen)HayalFontLibraryDialog(theme.id,{freshOwner()&&activeId()==theme.id},{fontLibraryOpen=false})
     if(localAssetsOpen)HayalThemeAssetPanel(theme.id,{freshOwner()&&activeId()==theme.id},{localAssetsOpen=false})
     if (adding) {
         HayalDialogFocusGuard("theme_personal_style_save")
