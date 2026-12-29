@@ -290,25 +290,50 @@ internal object HayTvPhoneRemote {
 
     private fun transferOwner(session: NanoHTTPD.IHTTPSession): String = transferOwner(browserDeviceSession(session))
 
+    /** Protected progress is restricted to a current approved non-relay owner media session. */
+    private fun protectedLocalAllowed(context:Context?,device:BrowserDeviceSession?):Boolean {
+        val c=context?.applicationContext?:return false
+        val d=device?:return false
+        val age=System.currentTimeMillis()-d.createdAt
+        return HayBookLibrary.progressTransferAllowed(c)&&HayalSections.enabled(c,"cast")&&deviceSessions[d.id]===d&&
+            d.approved&&!d.isRelay&&d.guestMinutes==0&&SCOPE_MEDIA in d.scopes&&d.guestActive()&&age in 0L..(24L*60*60*1000)
+    }
+    private fun protectedTransferAllowed(context:Context?,session:NanoHTTPD.IHTTPSession,id:String):Boolean{
+        val store=transferStore?:return false
+        return !store.isProtectedProgress(id)||protectedLocalAllowed(context,browserDeviceSession(session))
+    }
     fun shareFileWithPhone(deviceId: String, name: String, mime: String, size: Long,
-                           source: java.io.InputStream, progress: (Long, Long) -> Unit): File {
+                           source: java.io.InputStream, progress: (Long, Long) -> Unit): File =
+        shareFileWithPhoneInternal(deviceId,name,mime,size,source,progress,null,"")
+    internal fun shareProtectedProgressWithPhone(context:Context,deviceId:String,name:String,size:Long,sha256:String,
+        source:java.io.InputStream,progress:(Long,Long)->Unit):File {
+        require(HayBookProtectedProgressCodec.isProtectedName(name)){"Yalnız şifreli HayBook ilerleme paketi."}
+        return shareFileWithPhoneInternal(deviceId,name,"application/octet-stream",size,source,progress,context,sha256)
+    }
+    private fun shareFileWithPhoneInternal(deviceId:String,name:String,mime:String,size:Long,source:java.io.InputStream,
+        progress:(Long,Long)->Unit,protectedContext:Context?,protectedHash:String):File {
         val device = deviceSessions[deviceId]
         val owner = transferOwner(device)
         require(owner.isNotBlank()) { "Hedef cihazda Medya izni gerekli." }
+        val secureProgress=HayBookProtectedProgressCodec.isProtectedName(name)
+        fun permitted()=!secureProgress||protectedLocalAllowed(protectedContext,deviceSessions[deviceId])
+        require(!secureProgress||(permitted()&&mime=="application/octet-stream"&&HayBookProtectedProgressCodec.sizeValid(size)&&protectedHash.matches(Regex("[a-f0-9]{64}")))){"Şifreli ilerleme yalnız yerel onaylı ana kullanıcı medya aktarımına açıktır."}
         val store = transferStore ?: error("HayCast bağlantısı önce açılmalıdır.")
-        val item = store.begin(name, mime, size, owner = owner, outgoing = true)
+        val item = store.begin(name, mime, size,sha256=if(secureProgress)protectedHash else "", owner = owner, outgoing = true)
         try {
             var offset = 0L
             val buffer = ByteArray(256 * 1024)
             while (true) {
-                require(transferOwner(deviceSessions[deviceId]) == owner) { "Cihazın aktarım izni kaldırıldı." }
+                require(transferOwner(deviceSessions[deviceId]) == owner&&permitted()) { "Cihazın aktarım izni kaldırıldı." }
                 progress(offset, size)
                 val count = source.read(buffer)
                 if (count < 0) break
                 if (count == 0) continue
+                require(permitted()){"Şifreli ilerleme izni sona erdi."}
                 offset = store.append(item.id, offset, buffer.copyOf(count)).receivedBytes
             }
             progress(offset, size)
+            require(transferOwner(deviceSessions[deviceId])==owner&&permitted()){"Cihazın aktarım izni kaldırıldı."}
             return store.complete(item.id)
         } catch (error: Throwable) {
             store.cancel(item.id)
@@ -549,10 +574,11 @@ internal object HayTvPhoneRemote {
                             if (store == null) newFixedLengthResponse(Response.Status.SERVICE_UNAVAILABLE, "application/json", "{\"ok\":false,\"error\":\"Dosya aktarım alanı hazır değil.\"}")
                             else {
                                 val owner = transferOwner(session)
+                                val protectedVisible=protectedLocalAllowed(context,browserDeviceSession(session))
                                 val active = org.json.JSONArray()
-                                store.activeTransfers().filter { it.owner == owner && owner.isNotBlank() && !it.outgoing }.forEach { item -> active.put(JSONObject().put("id", item.id).put("name", item.fileName).put("total", item.totalBytes).put("received", item.receivedBytes)) }
+                                store.activeTransfers().filter { it.owner == owner && owner.isNotBlank() && !it.outgoing && (!HayBookProtectedProgressCodec.isProtectedName(it.fileName)||protectedVisible) }.forEach { item -> active.put(JSONObject().put("id", item.id).put("name", item.fileName).put("total", item.totalBytes).put("received", item.receivedBytes)) }
                                 val completed = org.json.JSONArray()
-                                store.completedReceipts(owner).forEach { receipt ->
+                                store.completedReceipts(owner).filter{!HayBookProtectedProgressCodec.isProtectedName(it.name)||protectedVisible}.forEach { receipt ->
                                     val row = JSONObject().put("id", receipt.id).put("name", receipt.name)
                                         .put("bytes", receipt.bytes).put("outgoing", receipt.outgoing)
                                         .put("mime", receipt.mime).put("category", receipt.category)
@@ -561,10 +587,10 @@ internal object HayTvPhoneRemote {
                                     completed.put(row)
                                 }
                                 val history=JSONArray()
-                                store.transferHistory(owner).forEach{event->history.put(JSONObject().put("id",event.id)
+                                store.transferHistory(owner).filter{!store.isProtectedProgress(it.id)||protectedVisible}.forEach{event->history.put(JSONObject().put("id",event.id)
                                     .put("state",event.state).put("category",event.category).put("bytes",event.bytes)
                                     .put("outgoing",event.outgoing).put("at",event.at))}
-                                if(!isAuthorized(session,SCOPE_MEDIA)||transferOwner(session)!=owner)
+                                if(!isAuthorized(session,SCOPE_MEDIA)||transferOwner(session)!=owner||protectedVisible&&!protectedLocalAllowed(context,browserDeviceSession(session)))
                                     newFixedLengthResponse(Response.Status.FORBIDDEN,"application/json","{\"ok\":false}").apply{addHeader("Cache-Control","no-store")}
                                 else newFixedLengthResponse(Response.Status.OK, "application/json", JSONObject().put("ok", true).put("active", active).put("completed", completed).put("history",history).toString()).apply { addHeader("Cache-Control", "no-store") }
                             }
@@ -583,6 +609,7 @@ internal object HayTvPhoneRemote {
                             val owner=transferOwner(session)
                             val store=transferStore?:error("Dosya aktarım alanı hazır değil.")
                             val id=body.getString("id");val state=body.getString("state")
+                            require(protectedTransferAllowed(context,session,id)){"Şifreli ilerleme yalnız yerel ana kullanıcı oturumuna açık."}
                             require(id.matches(Regex("[a-f0-9]{32}"))&&owner.isNotBlank())
                             if(!isAuthorized(session,SCOPE_MEDIA)||transferOwner(session)!=owner)reply(Response.Status.FORBIDDEN,JSONObject().put("ok",false))
                             else if(store.acknowledgeDownload(id,owner,body.getLong("bytes"),state))reply(Response.Status.OK,JSONObject().put("ok",true).put("state",state))
@@ -596,11 +623,11 @@ internal object HayTvPhoneRemote {
                         else{
                             val id=session.parameters["id"]?.firstOrNull().orEmpty()
                             val owner=transferOwner(session);val store=transferStore;val app=context?.applicationContext
-                            val file=store?.completedFileById(id)?.takeIf{store.ownedBy(id,owner)}
+                            val file=store?.completedFileById(id)?.takeIf{store.ownedBy(id,owner)&&protectedTransferAllowed(context,session,id)}
                             if(file==null||app==null||store==null)reply(Response.Status.NOT_FOUND,JSONObject().put("ok",false))
                             else{
                                 val report=HayCastMediaCompatibility.inspect(app,file,store.mimeOf(id))
-                                if(!isAuthorized(session,SCOPE_MEDIA)||transferOwner(session)!=owner||!store.ownedBy(id,owner))
+                                if(!isAuthorized(session,SCOPE_MEDIA)||transferOwner(session)!=owner||!store.ownedBy(id,owner)||!protectedTransferAllowed(context,session,id))
                                     reply(Response.Status.FORBIDDEN,JSONObject().put("ok",false))
                                 else reply(Response.Status.OK,report)
                             }
@@ -616,7 +643,7 @@ internal object HayTvPhoneRemote {
                             session.parseBody(fields)
                             val id = JSONObject(fields["postData"].orEmpty()).optString("id")
                             val store = transferStore ?: error("Dosya aktarım alanı hazır değil.")
-                            require(store.ownedBy(id, transferOwner(session)) && !store.isOutgoing(id)) { "Dosya bu cihazın gönderimine ait değil." }
+                            require(store.ownedBy(id, transferOwner(session)) && !store.isOutgoing(id)&&protectedTransferAllowed(context,session,id)) { "Dosya bu cihazın gönderimine ait değil." }
                             val removed = store.deleteCompletedFileById(id)
                             if (removed) newFixedLengthResponse(Response.Status.OK, "application/json", JSONObject().put("ok", true).put("deleted", true).toString())
                             else newFixedLengthResponse(Response.Status.NOT_FOUND, "application/json", JSONObject().put("ok", false).put("error", "Silinecek dosya bulunamadı.").toString())
@@ -630,7 +657,7 @@ internal object HayTvPhoneRemote {
                         } else {
                             val id = session.parameters["id"]?.firstOrNull().orEmpty()
                             val store = transferStore
-                            val file = store?.completedFileById(id)?.takeIf { store.ownedBy(id, transferOwner(session)) }
+                            val file = store?.completedFileById(id)?.takeIf { store.ownedBy(id, transferOwner(session))&&protectedTransferAllowed(context,session,id) }
                             if (file == null) {
                                 newFixedLengthResponse(Response.Status.NOT_FOUND, "application/json", JSONObject().put("ok", false).put("error", "İndirilecek dosya bulunamadı.").toString())
                             } else {
@@ -639,7 +666,7 @@ internal object HayTvPhoneRemote {
                                 val owner = transferOwner(session)
                                 val authorizedStream = object : java.io.FilterInputStream(file.inputStream()) {
                                     private fun checkAccess() {
-                                        if (!isAuthorized(session, SCOPE_MEDIA) || transferOwner(session) != owner || transferStore?.ownedBy(id, owner) != true)
+                                        if (!isAuthorized(session, SCOPE_MEDIA) || transferOwner(session) != owner || transferStore?.ownedBy(id, owner) != true||!protectedTransferAllowed(context,session,id))
                                             throw IOException("Dosya erişim izni sona erdi.")
                                     }
                                     override fun read(): Int { checkAccess(); return super.read() }
@@ -661,7 +688,9 @@ internal object HayTvPhoneRemote {
                         else try {
                             val id = session.parameters["id"]?.firstOrNull().orEmpty()
                             val offset = session.parameters["offset"]?.firstOrNull()?.toLongOrNull() ?: -1L
+                            require(protectedTransferAllowed(context,session,id)){"Şifreli ilerleme yalnız yerel ana kullanıcı oturumuna açık."}
                             val bytes = (transferStore ?: error("Dosya aktarım alanı hazır değil.")).readChunk(id, transferOwner(session), offset, 256 * 1024)
+                            if(!protectedTransferAllowed(context,session,id))throw IOException("Şifreli ilerleme izni sona erdi.")
                             newFixedLengthResponse(Response.Status.OK, "application/octet-stream", bytes.inputStream(), bytes.size.toLong()).apply {
                                 addHeader("Cache-Control", "no-store")
                                 addHeader("X-Content-Type-Options", "nosniff")
@@ -682,6 +711,10 @@ internal object HayTvPhoneRemote {
                             val resumeId = body.optString("resumeId")
                             val owner = transferOwner(session)
                             require(owner.isNotBlank()) { "Geçerli cihaz oturumu bulunamadı." }
+                            if(HayBookProtectedProgressCodec.isProtectedName(name)||resumeId.isNotBlank()&&store.isProtectedProgress(resumeId)){
+                                require(protectedLocalAllowed(context,browserDeviceSession(session))&&HayBookProtectedProgressCodec.isProtectedName(name)&&
+                                    type=="application/octet-stream"&&HayBookProtectedProgressCodec.sizeValid(size)&&sha256.matches(Regex("[a-f0-9]{64}"))){"Şifreli ilerleme için yerel ana kullanıcı, geçerli SHA-256 ve sınır gerekli."}
+                            }
                             val transfer = if (resumeId.isNotBlank()) {
                                 require(store.ownedBy(resumeId, owner) && !store.isOutgoing(resumeId)) { "Aktarım bu cihaz oturumuna ait değil." }
                                 store.resumeById(resumeId, name, type, size, sha256) ?: throw IllegalArgumentException("Aktarım artık bulunamadı.")
@@ -689,6 +722,7 @@ internal object HayTvPhoneRemote {
                                 store.findResumable(name, size, type, sha256, owner)
                                     ?: store.begin(name, type, size, sha256, owner)
                             }
+                            require(protectedTransferAllowed(context,session,transfer.id)){"Şifreli ilerleme izni sona erdi."}
                             newFixedLengthResponse(Response.Status.OK, "application/json", JSONObject().put("ok", true).put("id", transfer.id).put("offset", transfer.receivedBytes).put("integrity", transfer.sha256.isNotBlank()).toString())
                         } catch (error: Exception) { newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json", JSONObject().put("ok", false).put("error", error.message ?: "Aktarım başlatılamadı.").toString()) }
                     }
@@ -700,12 +734,13 @@ internal object HayTvPhoneRemote {
                             val body = JSONObject(fields["postData"].orEmpty())
                             val id = body.optString("id")
                             val owner = transferOwner(session)
-                            require(transferStore?.ownedBy(id, owner) == true && transferStore?.isOutgoing(id) == false) { "Aktarım bu cihaz oturumuna ait değil." }
+                            require(transferStore?.ownedBy(id, owner) == true && transferStore?.isOutgoing(id) == false&&protectedTransferAllowed(context,session,id)) { "Aktarım bu cihaz oturumuna ait değil." }
                             val encoded = body.optString("data")
                             require(encoded.length <= 700_000) { "Aktarım parçası çok büyük." }
                             val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
                             require(bytes.size in 1..MAX_TRANSFER_CHUNK_BYTES) { "Aktarım parçası boyutu geçersiz." }
                             val transfer = (transferStore ?: throw IllegalStateException("Dosya aktarım alanı hazır değil.")).append(id, body.optLong("offset", -1L), bytes)
+                            require(protectedTransferAllowed(context,session,id)){"Şifreli ilerleme izni sona erdi."}
                             newFixedLengthResponse(Response.Status.OK, "application/json", JSONObject().put("ok", true).put("received", transfer.receivedBytes).put("total", transfer.totalBytes).toString())
                         } catch (error: Exception) { newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json", JSONObject().put("ok", false).put("error", error.message ?: "Aktarım parçası reddedildi.").toString()) }
                     }
@@ -715,8 +750,9 @@ internal object HayTvPhoneRemote {
                             val fields = HashMap<String, String>(); session.parseBody(fields)
                             val id = JSONObject(fields["postData"].orEmpty()).optString("id")
                             val owner = transferOwner(session)
-                            require(transferStore?.ownedBy(id, owner) == true && transferStore?.isOutgoing(id) == false) { "Aktarım bu cihaz oturumuna ait değil." }
+                            require(transferStore?.ownedBy(id, owner) == true && transferStore?.isOutgoing(id) == false&&protectedTransferAllowed(context,session,id)) { "Aktarım bu cihaz oturumuna ait değil." }
                             val file = (transferStore ?: throw IllegalStateException("Dosya aktarım alanı hazır değil.")).complete(id)
+                            require(protectedTransferAllowed(context,session,id)){"Şifreli ilerleme izni sona erdi."}
                             newFixedLengthResponse(Response.Status.OK, "application/json", JSONObject().put("ok", true).put("name", file.name.substringAfter('-')).put("bytes", file.length()).toString())
                         } catch (error: Exception) { newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json", JSONObject().put("ok", false).put("error", error.message ?: "Dosya tamamlanamadı.").toString()) }
                     }
@@ -726,7 +762,7 @@ internal object HayTvPhoneRemote {
                             val fields = HashMap<String, String>(); session.parseBody(fields)
                             val id = JSONObject(fields["postData"].orEmpty()).optString("id")
                             val owner = transferOwner(session)
-                            require(transferStore?.ownedBy(id, owner) == true && transferStore?.isOutgoing(id) == false) { "Aktarım bu cihaz oturumuna ait değil." }
+                            require(transferStore?.ownedBy(id, owner) == true && transferStore?.isOutgoing(id) == false&&protectedTransferAllowed(context,session,id)) { "Aktarım bu cihaz oturumuna ait değil." }
                             val removed = (transferStore ?: throw IllegalStateException("Dosya aktarım alanı hazır değil.")).cancel(id)
                             newFixedLengthResponse(Response.Status.OK, "application/json", JSONObject().put("ok", true).put("cancelled", removed).toString())
                         } catch (error: Exception) { newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json", JSONObject().put("ok", false).put("error", error.message ?: "Aktarım iptal edilemedi.").toString()) }

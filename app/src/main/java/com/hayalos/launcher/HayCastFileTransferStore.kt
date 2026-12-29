@@ -131,6 +131,7 @@ internal class HayCastFileTransferStore(
         require(storedBytes + reservedBytes + totalBytes <= maxStoredBytes) { "HayCast özel depolama alanı dolu. Önce eski aktarımları temizleyin." }
         val safeName = sanitizeFileName(fileName)
         require(isSupportedMedia(safeName, mimeType)) { "Bu dosya türü HayCast aktarımında desteklenmiyor." }
+        if(HayBookProtectedProgressCodec.isProtectedName(safeName))require(owner.isNotBlank()&&digest.matches(Regex("[a-f0-9]{64}"))&&HayBookProtectedProgressCodec.sizeValid(totalBytes)){"Şifreli ilerleme için doğru SHA-256, cihaz sahibi ve boyut gerekli."}
         require(reserveInterrupted()){"Mevcut yarım aktarımlar için yerel kota dolu; önce alanı veya kota sınırını kontrol edin."}
 
         val id = UUID.randomUUID().toString().replace("-", "")
@@ -246,6 +247,7 @@ internal class HayCastFileTransferStore(
             cancel(id)
             throw IllegalArgumentException("Dosya içeriği uzantısıyla uyuşmuyor veya desteklenen kapsayıcı geçersiz. Aktarım kaldırıldı.")
         }
+        if(HayBookProtectedProgressCodec.isProtectedName(entry.transfer.fileName))require(entry.transfer.sha256.matches(Regex("[a-f0-9]{64}"))&&HayBookProtectedProgressCodec.sizeValid(actualLength)){"Şifreli ilerleme bütünlük bilgisi geçersiz."}
         if (entry.transfer.sha256.isNotBlank() && hash(entry.partFile) != entry.transfer.sha256) {
             cancel(id)
             throw IllegalArgumentException("Dosya bütünlüğü doğrulanamadı (SHA-256 uyuşmuyor). Aktarım kaldırıldı.")
@@ -413,6 +415,8 @@ internal class HayCastFileTransferStore(
     fun ownedBy(id: String, owner: String): Boolean =
         owner.isNotBlank() && (entries[id]?.transfer?.owner ?: ownership(id)?.getProperty("owner")) == owner
 
+    @Synchronized fun isProtectedProgress(id:String):Boolean = entries[id]?.transfer?.fileName?.let(HayBookProtectedProgressCodec::isProtectedName)
+        ?:completedFileById(id)?.name?.let(HayBookProtectedProgressCodec::isProtectedName)?:false
     @Synchronized
     fun isOutgoing(id: String): Boolean = entries[id]?.transfer?.outgoing
         ?: (ownership(id)?.getProperty("outgoing") == "true")
@@ -521,6 +525,7 @@ internal class HayCastFileTransferStore(
                         "Geri yüklenen aktarım depolama sınırını aşıyor."
                     }
                     val digest = normalizeHash(properties.getProperty("sha256", ""))
+                    if(HayBookProtectedProgressCodec.isProtectedName(name))require(digest.matches(Regex("[a-f0-9]{64}"))&&HayBookProtectedProgressCodec.sizeValid(total)&&properties.getProperty("owner","").isNotBlank())
                     val transfer = Transfer(id, name, mime, total, actual, created, digest, properties.getProperty("owner", ""), properties.getProperty("outgoing") == "true")
                     entries[id] = Entry(transfer, part, metadata)
                 }.onFailure {
@@ -576,7 +581,7 @@ internal class HayCastFileTransferStore(
             "doc" to "application/msword", "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             "xls" to "application/vnd.ms-excel", "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             "pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-            "apk" to "application/vnd.android.package-archive", "url" to "text/plain")
+            "apk" to "application/vnd.android.package-archive", "url" to "text/plain", "haysecure" to "application/octet-stream")
         val normalizedMime = mimeType.substringBefore(';').trim().lowercase()
         if (!HayCastContentTypePolicy.declaredImageTypeMatches(extension, normalizedMime)) return false
         documents[extension]?.let { return normalizedMime == "application/octet-stream" || normalizedMime == it }

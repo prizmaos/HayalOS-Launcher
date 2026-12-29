@@ -34,6 +34,7 @@ internal object HayCastContentTypePolicy {
 
     fun matches(file: File, displayName: String): Boolean {
         val extension = displayName.substringAfterLast('.', "").lowercase()
+        if(extension=="haysecure")return HayBookProtectedProgressCodec.headerMatches(file)
         if (extension !in declaredImages && extension != "pdf" && extension !in zipRequired && extension !in mediaContainers) return true
         return runCatching {
             if (!file.isFile) return false

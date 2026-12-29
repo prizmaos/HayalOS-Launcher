@@ -27,7 +27,7 @@ internal data class HayBookContent(val pages:List<String> = emptyList(),val pdfC
 internal data class HayBookCatalog(val id:Int,val title:String,val author:String,val category:String="Dünya klasikleri",val language:String="en",val year:Int=0,val wikiPage:String="")
 internal val hayBookCatalog=listOf(HayBookCatalog(1342,"Aşk ve Gurur","Jane Austen"),HayBookCatalog(2554,"Suç ve Ceza","Fyodor Dostoyevski"),HayBookCatalog(84,"Frankenstein","Mary Shelley"),HayBookCatalog(11,"Alice Harikalar Diyarında","Lewis Carroll"),HayBookCatalog(164,"Denizler Altında Yirmi Bin Fersah","Jules Verne"),HayBookCatalog(135,"Sefiller","Victor Hugo"),HayBookCatalog(910,"Beyaz Diş","Jack London"),HayBookCatalog(98,"İki Şehrin Hikâyesi","Charles Dickens"))
 internal object HayBookLibrary{
-    private val audioTypes=setOf("mp3","m4a","aac","ogg","opus","wav","flac")
+    private val audioTypes=setOf("mp3","m4a","m4b","aac","ogg","opus","wav","flac")
     private val bookTypes=setOf("pdf","epub","txt","fb2","cbz","html","htm","xhtml","md","markdown","docx")
     private const val LIMIT=150L*1024*1024
     private const val TEXT_LIMIT=12*1024*1024
@@ -509,7 +509,7 @@ internal object HayBookLibrary{
             record
         }
     }
-    fun importBook(c:Context,u:Uri):HayBookRecord{val n=name(c,u);if(n.endsWith(".haybook",true))return importTransfer(c,u);val ext=n.substringAfterLast('.',"").lowercase();val format=if(ext in bookTypes+audioTypes)ext else when(c.contentResolver.getType(u)){"application/pdf"->"pdf";"application/epub+zip"->"epub";"text/plain"->"txt";"application/x-fictionbook+xml"->"fb2";"application/vnd.comicbook+zip"->"cbz";"text/html"->"html";"application/xhtml+xml"->"xhtml";"text/markdown"->"md";"application/vnd.openxmlformats-officedocument.wordprocessingml.document"->"docx";"audio/mpeg"->"mp3";"audio/mp4"->"m4a";else->ext};return ingest(c,n,format,"Yerel dosya",c.contentResolver.openInputStream(u)?:error("Dosya açılamadı."))}
+    fun importBook(c:Context,u:Uri):HayBookRecord{val n=name(c,u);if(n.endsWith(".haybook",true))return importTransfer(c,u);val ext=n.substringAfterLast('.',"").lowercase();val format=if(ext in bookTypes+audioTypes)ext else when(c.contentResolver.getType(u)){"application/pdf"->"pdf";"application/epub+zip"->"epub";"text/plain"->"txt";"application/x-fictionbook+xml"->"fb2";"application/vnd.comicbook+zip"->"cbz";"text/html"->"html";"application/xhtml+xml"->"xhtml";"text/markdown"->"md";"application/vnd.openxmlformats-officedocument.wordprocessingml.document"->"docx";"audio/mpeg"->"mp3";"audio/x-m4b","audio/m4b"->"m4b";"audio/mp4"->"m4a";else->ext};return ingest(c,n,format,"Yerel dosya",c.contentResolver.openInputStream(u)?:error("Dosya açılamadı."))}
     fun downloadDrivingPdf(c:Context,source:DrivingSource):HayBookRecord{
         require(drivingOfficialUrl(source.url)&&URL(source.url).path.endsWith(".pdf",true)&&!URL(source.url).host.endsWith("kgm.gov.tr")){"Resmî PDF bağlantısı gerekli."}
         val origin="Ehliyet kaynağı • "+source.url

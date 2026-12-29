@@ -11,7 +11,7 @@ internal enum class HayCastStorageCategory(val folder:String,val label:String){
             "mp4","m4v","mkv","webm","mov","avi","ts","mpeg","mpg"->VIDEO
             "mp3","m4a","aac","ogg","opus","wav","flac"->AUDIO
             "jpg","jpeg","png","webp","gif","bmp"->IMAGE
-            "pdf","txt","csv","doc","docx","xls","xlsx","pptx"->DOCUMENT
+            "pdf","txt","csv","doc","docx","xls","xlsx","pptx","haysecure"->DOCUMENT
             "apk"->PACKAGE
             "url"->LINK
             else->OTHER
