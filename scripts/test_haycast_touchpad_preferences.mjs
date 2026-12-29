@@ -30,8 +30,8 @@ test('settings, profile export, touchpad entry and actual swipe use the new vali
  for(const k of ['swipeScale','swipeBoost','swipeDuration','swipeReverse','tapSlop','twoFingerContext']){
   assert.ok(html.includes("field(input,'"+k+"'"));assert.ok(html.includes("'"+k+"'"));
  }
- assert.match(html,/tunedTouchpadSwipe\(start,end,pwaPrefs\)/);
- assert.match(html,/if\(pwaPrefs.twoFingerContext\)await sendGesture\('\/tap'/);
- assert.match(html,/touchpadSlop\(pwaPrefs\)/);
- assert.match(html,/lastPoint=null;touchPointers.delete\(e.pointerId\)/);
+ assert.match(html,/tunedTouchpadSwipe\(start,end,session\.prefs\)/);
+ assert.match(html,/if\(kind==='twoTap'&&!session\.prefs\.twoFingerContext\)return false/);
+ assert.match(html,/touchpadSlop\(session\.prefs\)/);
+ assert.match(html,/touchPointers.delete\(e.pointerId\);padGestureMachine.up\(/);
 });

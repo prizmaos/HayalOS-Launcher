@@ -32,6 +32,6 @@ test('live graph uses real existing response timings and resets on disconnect',(
  assert.match(html,/id="connectionQualityGraph"/);
  assert.match(html,/recordQualitySample\('pair',rttMs\)/);
  assert.match(html,/recordQualitySample\('status',rtt\)/);
- assert.match(html,/function setDisconnected\(message\)[^\n]*clearQualitySamples\(/);
+ assert.match(html,/function setDisconnected\(message,diagnostic=\x27connection\x27\)[^\n]*clearQualitySamples\(/);
  assert.match(html,/const target=base,session=token,qualityEpoch=shortcutEpoch,t0=performance.now\(\)/);
 });

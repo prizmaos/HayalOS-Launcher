@@ -9,7 +9,7 @@ function harness(){
        send=html.match(/\/\* TEXT_SEND_BEGIN \*\/([\s\S]*?)\/\* TEXT_SEND_END \*\//)?.[1];
  assert.ok(state&&paste&&send,'text/clipboard session policy missing');
  const nodes={text:{value:''},inputFold:{hidden:false},pasteClipboard:{},sendtext:{}},feedback=[],sent=[],queue=[],reads=[];
- const c=vm.createContext({approved:true,disconnecting:false,base:'https://mock.tv',token:'a',remoteInputGeneration:1,grantedScopes:new Set(['remote']),document:{hidden:false},window:{isSecureContext:true},navigator:{clipboard:{readText:()=>new Promise(resolve=>reads.push(resolve))}},$:(id)=>nodes[id]||null,status:m=>feedback.push(m),commandFeedback:m=>feedback.push(m),AbortController,setTimeout,clearTimeout,api:(_p,o)=>{sent.push(JSON.parse(o.body));return new Promise(resolve=>queue.push(resolve))}});
+ const c=vm.createContext({approved:true,guestSession:null,disconnecting:false,base:'https://mock.tv',token:'a',remoteInputGeneration:1,grantedScopes:new Set(['remote']),document:{hidden:false},window:{isSecureContext:true},navigator:{clipboard:{readText:()=>new Promise(resolve=>reads.push(resolve))}},$:(id)=>nodes[id]||null,status:m=>feedback.push(m),commandFeedback:m=>feedback.push(m),AbortController,setTimeout,clearTimeout,api:(_p,o)=>{sent.push(JSON.parse(o.body));return new Promise(resolve=>queue.push(resolve))}});
  vm.runInContext(state+'\n'+paste+'\n'+send+';this.invalidate=invalidateTextClipboard;this.send=sendText;this.paste=pasteClipboardPreview;',c);
  return {c,nodes,feedback,sent,queue,reads};
 }

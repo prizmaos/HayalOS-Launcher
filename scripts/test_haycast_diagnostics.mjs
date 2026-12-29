@@ -29,7 +29,7 @@ test('does not issue a second request after session changes',async()=>{
 });
 test('real UI wiring, cancellation and synchronized files',()=>{
  assert.match(html,/id="connectionDiagnostics"/);assert.match(html,/onclick=showConnectionDiagnostics/);
- assert.match(html,/function closeDialog\(\)\{cancelConnectionDiagnostic\(\)/);
+ assert.match(html,/function closeDialog\(\)\{[^\n]*cancelConnectionDiagnostic\(\)/);
  assert.match(html,/if\(!approved\|\|!base\|\|pairCode\)/);
  assert.equal(html,readFileSync(new URL('../app/src/main/assets/haycast/index.html',import.meta.url),'utf8'));
 });

@@ -7,7 +7,8 @@ function harness(){
  const start=html.indexOf('function captureMediaSession'),end=html.indexOf('async function sendShareLink',start);
  const nodes={fileInput:{files:[],value:''},fileReview:{textContent:''},sendFileBtn:{disabled:false},deviceLabel:{textContent:'Salon TV'},overlay:{classList:{contains:()=>true}}};
  const sent=[],ctx=vm.createContext({pendingFileReview:null,approved:true,disconnecting:false,base:'https://tv.test',token:'one',connectionGeneration:0,mediaGeneration:0,transferListSequence:0,transferListAbort:null,uploadBusy:false,downloadAbort:null,transferId:'',grantedScopes:new Set(['media']),document:{hidden:false},$:(id)=>nodes[id]||null,status:()=>{},uploadFile:(f)=>sent.push(f)});
- vm.runInContext(html.slice(start,end),ctx);
+ const protectedPolicy=html.split('/* HAYCAST_PROTECTED_BOOK_FILE_BEGIN */')[1].split('/* HAYCAST_PROTECTED_BOOK_FILE_END */')[0];
+ vm.runInContext(protectedPolicy+'\n'+html.slice(start,end),ctx);
  assert.equal(typeof ctx.bindFileReview,'function','file review handler is not implemented');
  ctx.bindFileReview();
  return {ctx,nodes,sent,select(f){nodes.fileInput.files=[f];nodes.fileInput.onchange()}};

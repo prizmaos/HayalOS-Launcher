@@ -40,5 +40,5 @@ test('actual editor and shortcut launch require a fresh session snapshot',()=>{
  assert.match(html,/function showShortcutSettings\(\)[\s\S]*?const captured=currentShortcutScope\(\)/);
  assert.match(html,/shortcutContextCurrent\(captured,currentShortcutScope\(\)\)/);
  assert.match(html,/function renderShortcuts\(\)[\s\S]*?shortcutContextCurrent\(renderedScope,currentShortcutScope\(\)\)/);
- assert.match(html,/function setDisconnected\(message\)\{cancelRemoteInput\(\);shortcutEpoch\+\+/);
+ assert.match(html,/function setDisconnected\(message,diagnostic=\x27connection\x27\)\{[^\n]*cancelRemoteInput\(\);shortcutEpoch\+\+/);
 });

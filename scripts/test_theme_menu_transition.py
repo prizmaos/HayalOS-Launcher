@@ -7,8 +7,9 @@ class MenuTransition(unittest.TestCase):
   self.assertIn("themeMenuTransitionModifier",p)
   self.assertIn("pageStateHolder.SaveableStateProvider(page)",p)
   p=(R/"ThemeMenuTransition.kt").read_text()
-  for v in ("graphicsLayer","Animatable","shouldReduceSetupMotion","ThemeMenuTransitionPolicy.allowedRoute","ThemeMenuTransitionPolicy.transform"):
+  for v in ("graphicsLayer","Animatable","shouldReduceSetupMotion","ThemeMenuTransitionPolicy.canAnimate","ThemeMenuTransitionPolicy.transform"):
    self.assertIn(v,p)
+  self.assertIn("fun canAnimate(previous:String?,route:String)=allowedRoute(route)",(R/"ThemeMenuTransitionPolicy.kt").read_text())
   self.assertNotIn("AnimatedContent",p)
   self.assertIn("Menü geçişleri",(R/"Pages.kt").read_text())
 if __name__=="__main__":unittest.main()

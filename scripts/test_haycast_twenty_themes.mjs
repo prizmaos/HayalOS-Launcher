@@ -25,7 +25,7 @@ test('QR style hints do not overwrite manual handset choices and are cleared upo
  assert.doesNotMatch(html,/savedPrefs\.style=styleHint/);
  assert.doesNotMatch(html,/savePrefs\(\{\.\.\.pwaPrefs,style:next\.preferredStyle\}\)/);
  assert.match(html,/let tvStyleHint=/);
- assert.match(html,/function setDisconnected\(message\)[^\n]*tvStyleHint=''/);
- assert.match(html,/effectiveRemoteStyle\(pwaPrefs,tvThemeId,tvStyleHint\)/);
+ assert.match(html,/function setDisconnected\(message,diagnostic=\x27connection\x27\)[^\n]*tvStyleHint=''/);
+ assert.match(html,/effectiveRemoteStyle\(appearance,tvThemeId,tvStyleHint\)/);
  assert.match(html,/savePrefs\(\{\.\.\.pwaPrefs,style:b.dataset.remoteStyle,followTvStyle:false\}\)/);
 });

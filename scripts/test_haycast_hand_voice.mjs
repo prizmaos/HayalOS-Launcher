@@ -45,8 +45,8 @@ test('actual recognition result has no auto-send, explicit review and cancellati
  const result=handler.slice(handler.indexOf('rec.onresult='),handler.indexOf('rec.onerror='));
  assert.doesNotMatch(result,/\bcommand\(|\bsendText\(/);
  assert.match(handler,/voiceConfirm.*onclick/s);
- assert.match(html,/function closeDialog\(\)\{cancelConnectionDiagnostic\(\);cancelVoiceRecognition\(/);
- assert.match(html,/function cancelRemoteInput\(\)\{invalidateRemoteInput\(\);cancelVoiceRecognition\(/);
+ assert.match(html,/function closeDialog\(\)\{[^\n]*cancelConnectionDiagnostic\(\);cancelVoiceRecognition\(/);
+ assert.match(html,/function cancelRemoteInput\(\)\{[^\n]*invalidateRemoteInput\(\);cancelVoiceRecognition\(/);
 });
 function voiceHarness(){
  const source=html.slice(html.indexOf('/* HAYCAST_VOICE_POLICY_START */'),html.indexOf("$('voice').onclick=startVoiceRecognition"));

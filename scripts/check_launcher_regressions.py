@@ -811,7 +811,7 @@ class LauncherRegressionGuards(unittest.TestCase):
         self.assertEqual(1, player.count("onPause = { pauseForAudioFocus(player) }"))
         self.assertIn("val focusGranted = shouldPlay && (HayalAudioFocusCoordinator.currentOwner()", player)
         self.assertIn("player.playWhenReady = focusGranted", player)
-        self.assertIn("player.playWhenReady = false\n        player.setMediaItem(mediaItem)", player)
+        self.assertIn("player.playWhenReady = false\n        HayTvAudioRouteLease.resetForMedia(player)\n        player.setMediaItem(mediaItem)", player)
         recovery = player.split("fun recoverPlayback()", 1)[1].split("LaunchedEffect(playbackStatsDialog", 1)[0]
         self.assertIn("|| requestPlayerFocus(player)", recovery)
         self.assertGreaterEqual(player.count("requestPlayerFocus(player"), 5)
