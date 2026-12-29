@@ -505,9 +505,8 @@ internal object IptvNexusCatalog {
     private const val CACHE_MS = 6L * 60L * 60L * 1000L
     @Volatile private var cachedAt = 0L
     @Volatile private var cachedEntries: List<IptvEntry> = emptyList()
-    @Volatile private var cachedEpgAt = 0L
-    @Volatile private var cachedEpgKey = ""
-    @Volatile private var cachedPrograms: List<IptvProgram> = emptyList()
+    private data class CachedEpg(val source:IptvSource,val address:String,val catalogKey:String,val at:Long,val programs:List<IptvProgram>)
+    @Volatile private var cachedEpg:CachedEpg?=null
 
     private fun categoryLabel(raw: String): String = when (raw.lowercase(Locale.ROOT)) {
         "news" -> "Haber"
@@ -666,15 +665,16 @@ internal object IptvNexusCatalog {
     ): List<IptvProgram> = parseMappedGuide(xml, entries, sourceId, matchByName)
 
     suspend fun loadEpg(source: IptvSource, currentEntries:List<IptvEntry> = emptyList(), force:Boolean=false): List<IptvProgram> = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
+        val now = android.os.SystemClock.elapsedRealtime()
         val epgAddress = source.epgUrl.ifBlank {
             if (source.address.contains("/by-country/tr.json", true)) "https://dearbulut.github.io/iptv/epg/tr.xml"
             else "https://dearbulut.github.io/iptv/epg/guide.xml"
         }
-        // Aynı URL'yi kullanan iki farklı kaynak birbirinin sourceId'li EPG önbelleğini paylaşmamalı.
-        val cacheKey = source.id + "|" + source.address + "|" + epgAddress
-        if (!force && cachedPrograms.isNotEmpty() && cachedEpgKey == cacheKey && now - cachedEpgAt < CACHE_MS) return@withContext cachedPrograms
-        val entries = currentEntries.ifEmpty{runCatching{load(source)}.getOrDefault(emptyList())}
+        val entries = currentEntries.ifEmpty{runCatching{load(source)}.getOrElse{if(it is kotlinx.coroutines.CancellationException)throw it;emptyList()}}
+        // Atomically bind mapped programmes to the exact source and current channel mapping.
+        val catalogKey=HayTvEpgSourcePolicy.catalogKey(entries)
+        val cached=cachedEpg
+        if(!force&&cached!=null&&cached.source==source&&cached.address==epgAddress&&cached.catalogKey==catalogKey&&(now-cached.at) in 0L until CACHE_MS)return@withContext cached.programs
         val primary = runCatching {
             val xml = IptvRepository.downloadEpgXml(epgAddress, source)
             parseMappedGuide(xml, entries, source.id, matchByName = false)
@@ -685,9 +685,7 @@ internal object IptvNexusCatalog {
         }.getOrElse{if(it is kotlinx.coroutines.CancellationException)throw it;emptyList()}else emptyList()
         val merged = (primary + fallback).distinctBy { it.sourceId + "|" + it.channelId + "|" + it.startMillis + "|" + it.endMillis }
         if (merged.isNotEmpty()) {
-            cachedPrograms = merged
-            cachedEpgAt = now
-            cachedEpgKey = cacheKey
+            cachedEpg=CachedEpg(source,epgAddress,catalogKey,android.os.SystemClock.elapsedRealtime(),merged)
         }
         // Başka bir kaynağın son başarılı EPG verisini bu kaynağa sızdırma.
         merged

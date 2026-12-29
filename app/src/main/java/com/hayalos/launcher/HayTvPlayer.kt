@@ -298,7 +298,7 @@ private class HayTvPlayerSession(
 
     var activeSourceId by mutableStateOf("")
     var epgSnapshot by mutableStateOf<Pair<IptvSource, List<IptvProgram>>?>(null)
-    val epgCache = linkedMapOf<IptvSource, Pair<Long, List<IptvProgram>>>()
+    val epgCache = linkedMapOf<IptvSource, Triple<Long, String, List<IptvProgram>>>()
     var epgRefreshSignal by mutableIntStateOf(0)
     var epgLoading by mutableStateOf(false)
     var epgError by mutableStateOf("")
@@ -1459,22 +1459,24 @@ private fun HayTvPlayerSession.PlayerContent(
         epgSnapshot = null
         if (source == null) return@LaunchedEffect
         var forceGuideRefresh = epgRefreshSignal > 0
+        val guideEntries=allEntries.filter{it.sourceId==source.id&&it.kind=="live"}
+        val guideCatalogKey=withContext(Dispatchers.Default){HayTvEpgSourcePolicy.catalogKey(guideEntries)}
+        if(epgCache[source]?.second!=guideCatalogKey)epgCache.remove(source)
         while (true) {
-            val cached = epgCache[source]
+            val cached = epgCache[source]?.takeIf{it.second==guideCatalogKey}
             val age = cached?.let { android.os.SystemClock.elapsedRealtime() - it.first } ?: Long.MAX_VALUE
-            if (cached != null) epgSnapshot = source to cached.second
+            if (cached != null) epgSnapshot = source to cached.third
             if (forceGuideRefresh || age >= 15 * 60_000L) {
                 epgLoading = true
                 try {
                     val force = forceGuideRefresh
                     forceGuideRefresh = false
-                    val guideEntries = allEntries.filter { it.sourceId == source.id && it.kind == "live" }
                     val loaded = withContext(Dispatchers.IO) { loadHayTvEpg(source, guideEntries, force) }
                         .filter { it.endMillis > System.currentTimeMillis() - 7 * 24 * 60 * 60_000L && it.endMillis > it.startMillis }
                         .distinctBy { Triple(it.channelId, it.startMillis, it.endMillis) }
                     if (loaded.isNotEmpty()) {
                         epgCache.remove(source)
-                        epgCache[source] = android.os.SystemClock.elapsedRealtime() to loaded
+                        epgCache[source] = Triple(android.os.SystemClock.elapsedRealtime(),guideCatalogKey,loaded)
                         while (epgCache.size > 4) epgCache.remove(epgCache.keys.first())
                         epgSnapshot = source to loaded
                         epgError = ""

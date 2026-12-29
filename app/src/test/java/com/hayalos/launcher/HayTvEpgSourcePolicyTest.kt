@@ -13,6 +13,17 @@ class HayTvEpgSourcePolicyTest{
         assertNull(HayTvEpgSourcePolicy.playlistGuide("#EXTM3U url-tvg=\"http://example.org/guide.xml\""))
         assertNull(HayTvEpgSourcePolicy.playlistGuide("#EXTM3U url-tvg=\"https://one.org/a,https://two.org/b\""))
     }
+    @Test fun guideCacheIdentityChangesWhenChannelMappingChangesButNotStreamUrl(){
+        val a=IptvEntry(id="a",name="Kanal A",streamUrl="https://one.example/a",epgId="guide-a",sourceId="s")
+        val key=HayTvEpgSourcePolicy.catalogKey(listOf(a))
+        assertEquals(64,key.length)
+        assertEquals(key,HayTvEpgSourcePolicy.catalogKey(listOf(a.copy(streamUrl="https://two.example/a"))))
+        assertNotEquals(key,HayTvEpgSourcePolicy.catalogKey(listOf(a.copy(epgId="guide-b"))))
+        assertNotEquals(key,HayTvEpgSourcePolicy.catalogKey(listOf(a.copy(name="Kanal B"))))
+        assertNotEquals(key,HayTvEpgSourcePolicy.catalogKey(listOf(a.copy(sourceId="another"))))
+        assertNotEquals(key,HayTvEpgSourcePolicy.catalogKey(emptyList()))
+        assertNotEquals(key,HayTvEpgSourcePolicy.catalogKey(listOf(a,a.copy(id="b"))))
+    }
     @Test fun xmltvTimesUseExplicitZoneOrUtcAndRejectImpossibleDates(){
         assertEquals(HayTvEpgSourcePolicy.date("20261228180000 Z"),HayTvEpgSourcePolicy.date("20261228210000 +0300"))
         assertEquals(HayTvEpgSourcePolicy.date("20261228180000 Z"),HayTvEpgSourcePolicy.date("20261228180000"))

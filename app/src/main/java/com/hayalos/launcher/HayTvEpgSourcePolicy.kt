@@ -10,6 +10,19 @@ import java.util.Locale
 
 /** Strict XMLTV times, single explicitly advertised guide, and safe name normalization. */
 internal object HayTvEpgSourcePolicy{
+    /** In-memory identity for actual guide mappings; never includes stream URLs or credentials. */
+    fun catalogKey(entries:List<IptvEntry>):String {
+        val digest=java.security.MessageDigest.getInstance("SHA-256")
+        fun add(value:String){
+            val bytes=value.toByteArray(Charsets.UTF_8)
+            val n=bytes.size
+            digest.update((n ushr 24).toByte());digest.update((n ushr 16).toByte())
+            digest.update((n ushr 8).toByte());digest.update(n.toByte())
+            digest.update(bytes)
+        }
+        entries.forEach{entry->add(entry.sourceId);add(entry.id);add(entry.epgId);add(entry.name)}
+        return digest.digest().joinToString(""){"%02x".format(it.toInt() and 255)}
+    }
     fun name(value:String,turkishFoxAlias:Boolean=false):String{
         val plain=Normalizer.normalize(value.lowercase(Locale.ROOT).replace('ı','i'),Normalizer.Form.NFD)
             .replace(Regex("\\p{Mn}+"),"").replace(Regex("^(?:tr|turkiye)[: ._-]+"),"")
