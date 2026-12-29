@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -21,6 +22,10 @@ import kotlinx.coroutines.withContext
     }
     val latestOwner by rememberUpdatedState(ownerAllowed)
     val revision=HayalThemeAssetStore.revision.intValue
+    val typographyRevision=ThemeTypographyPrefs.revision.intValue
+    var spacingScope by remember(themeId){mutableStateOf(ThemeTypographyPolicy.Scope.INFO)}
+    val currentSpacing=remember(themeId,spacingScope,typographyRevision){ThemeTypographyPrefs.read(context,themeId,spacingScope)}
+    var spacingPreview by remember(themeId,spacingScope,typographyRevision){mutableStateOf(currentSpacing)}
     val records by produceState<List<HayalThemeAssetStore.Record>?>(null,themeId,revision){
         value=withContext(Dispatchers.IO){HayalThemeAssetStore.fontRecords(context)}
     }
@@ -47,6 +52,25 @@ import kotlinx.coroutines.withContext
     HayalDialogFocusGuard("theme_local_font_library")
     AlertDialog(onDismissRequest=onDismiss,title={Text("Yerel yazı tipi kütüphanesi")},text={
         Column(Modifier.heightIn(max=450.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(7.dp)){
+            Text("Satır aralığı • seçili temanın çok satırlı açıklamaları",style=MaterialTheme.typography.titleSmall)
+            ThemeTypographyPolicy.Scope.values().forEach{item->
+                OutlinedButton(onClick={spacingScope=item},modifier=Modifier.fillMaxWidth()){Text((if(spacingScope==item)"✓ " else "")+item.label)}
+            }
+            Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                TextButton(onClick={
+                    val choices=ThemeTypographyPolicy.Spacing.values()
+                    spacingPreview=choices[(spacingPreview.ordinal+1)%choices.size]
+                }){Text(spacingPreview.label)}
+                TextButton(enabled=spacingPreview!=currentSpacing,onClick={
+                    if(allowed()){
+                        val ok=ThemeTypographyPrefs.set(context,themeId,spacingScope,currentSpacing,spacingPreview,::allowed)
+                        status=if(ok)"Satır aralığı seçili temaya uygulandı."else "Ayar değişti; yeniden seçin."
+                    }
+                }){Text("Uygula")}
+            }
+            Text("HayalOS • Çınar\nİçerik ve bilgi açıklaması\nTürkçe satır aralığı önizlemesi",fontSize=13.sp,
+                lineHeight=ThemeTypographyPolicy.height(19f,spacingPreview).sp)
+            Text("Yalnız seçilen açıklama grubu değişir; tek satırlı menüler, altyazılar, kitap sayfaları ve referans ölçüler korunur.",style=MaterialTheme.typography.bodySmall)
             Text("Yalnız cihazda doğrulanmış ve daha önce içe aktarılan TTF/OTF dosyaları; dışarı paylaşılmaz.")
             Text("Seçili tema: "+(Themes.firstOrNull{it.id==themeId}?.title?:themeId))
             Text("Etkin özel yazı tipi: "+(current?.provenance?.name?:"Tema varsayılanı"))

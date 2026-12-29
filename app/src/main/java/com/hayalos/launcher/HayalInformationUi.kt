@@ -111,7 +111,7 @@ internal fun InformationCard(title: String, modifier: Modifier = Modifier.fillMa
 @Composable
 internal fun InfoText(value: String, muted: Boolean = false) {
     val theme = LocalTheme.current
-    Text(value, color = if (muted) homeMuted(theme) else homeInk(theme), fontSize = 13.sp, lineHeight = 19.sp,
+    Text(value, color = if (muted) homeMuted(theme) else homeInk(theme), fontSize = 13.sp, lineHeight = themeBodyLineHeight(ThemeTypographyPolicy.Scope.INFO,19f),
         modifier = Modifier.fillMaxWidth())
 }
 
@@ -396,7 +396,7 @@ internal fun HayalDiagnosticsReview() {
                 Column(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Hassas bilgi desenleri maskelendi ancak tüm özel içerikler otomatik tanınamayabilir. Raporun tamamını incele.")
                     SelectionContainer(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                        Text(report, fontSize = 12.sp, lineHeight = 17.sp)
+                        Text(report, fontSize = 12.sp, lineHeight = themeBodyLineHeight(ThemeTypographyPolicy.Scope.INFO,17f))
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = reviewed, onCheckedChange = { reviewed = it })
