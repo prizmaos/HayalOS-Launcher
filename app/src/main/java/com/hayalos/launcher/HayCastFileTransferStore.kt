@@ -37,6 +37,9 @@ internal class HayCastFileTransferStore(
 
     data class FileDetails(val file:File,val name:String,val mime:String,val bytes:Long,val completedAt:Long,
         val direction:String,val verifiedSha256:String?)
+    /** Owner-scoped persisted transfer receipts, without paths, token or content. */
+    data class CompletedReceipt(val id: String, val name: String, val bytes: Long, val outgoing: Boolean,
+        val mime: String, val category: String, val completedAt: Long?, val verifiedAtReceipt: Boolean)
     private data class Entry(
         val transfer: Transfer,
         val partFile: File,
@@ -286,6 +289,22 @@ internal class HayCastFileTransferStore(
         // Do not expose an ambiguous ID, even if a damaged directory has duplicate copies.
         return candidates.filter{it.name.matches(Regex("[a-f0-9]{32}-.+"))&&!it.name.endsWith(".part")&&!it.name.endsWith(".owner")}
             .groupBy{it.name.substringBefore('-')}.values.mapNotNull{it.singleOrNull()}.sortedByDescending{it.lastModified()}
+    }
+
+    @Synchronized
+    fun completedReceipts(owner: String): List<CompletedReceipt> {
+        if (owner.isBlank()) return emptyList()
+        return completedFiles().mapNotNull { file ->
+            val id = file.name.substringBefore('-')
+            if (entries.containsKey(id)) return@mapNotNull null
+            val meta = ownership(id)?.takeIf { it.getProperty("owner") == owner } ?: return@mapNotNull null
+            val size = file.length().takeIf { it in 1..maxFileBytes } ?: return@mapNotNull null
+            val completedAt = meta.getProperty("completedAt")?.toLongOrNull()?.takeIf { it > 0 }
+            val verifiedAtReceipt = meta.getProperty("verifiedSha256")?.matches(Regex("[a-f0-9]{64}")) == true
+            CompletedReceipt(id, file.name.substringAfter('-'), size, meta.getProperty("outgoing") == "true",
+                meta.getProperty("mime")?.take(120) ?: "application/octet-stream",
+                HayCastStorageCategory.of(file.name).folder, completedAt, verifiedAtReceipt)
+        }
     }
 
     @Synchronized

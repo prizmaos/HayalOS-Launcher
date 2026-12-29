@@ -440,8 +440,13 @@ internal object HayTvPhoneRemote {
                                 val active = org.json.JSONArray()
                                 store.activeTransfers().filter { it.owner == owner && owner.isNotBlank() && !it.outgoing }.forEach { item -> active.put(JSONObject().put("id", item.id).put("name", item.fileName).put("total", item.totalBytes).put("received", item.receivedBytes)) }
                                 val completed = org.json.JSONArray()
-                                store.completedFiles().filter { store.ownedBy(it.name.substringBefore('-'), owner) }.forEach { file ->
-                                    completed.put(JSONObject().put("id", file.name.substringBefore('-')).put("name", file.name.substringAfter('-')).put("bytes", file.length()).put("outgoing", store.isOutgoing(file.name.substringBefore('-'))).put("mime", store.mimeOf(file.name.substringBefore('-'))).put("category",HayCastStorageCategory.of(file.name).folder))
+                                store.completedReceipts(owner).forEach { receipt ->
+                                    val row = JSONObject().put("id", receipt.id).put("name", receipt.name)
+                                        .put("bytes", receipt.bytes).put("outgoing", receipt.outgoing)
+                                        .put("mime", receipt.mime).put("category", receipt.category)
+                                        .put("verifiedAtReceipt", receipt.verifiedAtReceipt)
+                                    receipt.completedAt?.let { row.put("completedAt", it) }
+                                    completed.put(row)
                                 }
                                 newFixedLengthResponse(Response.Status.OK, "application/json", JSONObject().put("ok", true).put("active", active).put("completed", completed).toString()).apply { addHeader("Cache-Control", "no-store") }
                             }

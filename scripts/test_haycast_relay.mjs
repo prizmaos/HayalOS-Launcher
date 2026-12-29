@@ -251,6 +251,103 @@ await vm.runInContext("downloadTransfer({id:'file-a',name:'sample.pdf',bytes:300
 assert.equal(aborted,true);assert.match(reports.at(-1),/Eksik/);
 console.log('HayCast PWA bounded file download bytes, progress, scope and failed-chunk abort passed.');
 
+
+/* Transfer panel reflects the actual owner-scoped TV receipt history. */
+const transferRowsFixture={
+ active:[{id:'a'.repeat(32),name:'yarım.mp4',received:200,total:1000}],
+ completed:[
+  {id:'b'.repeat(32),name:'Çığır.pdf',bytes:2048,outgoing:false,completedAt:10000,mime:'application/pdf',verifiedAtReceipt:true,sha256:'private-digest'},
+  {id:'c'.repeat(32),name:'Tatil.jpg',bytes:4096,outgoing:true,completedAt:20000,mime:'image/jpeg'},
+  {id:'d'.repeat(32),name:'eski.mp3',bytes:1024,outgoing:false},
+  {id:'e'.repeat(32),name:'malformed',bytes:-1,outgoing:false},
+  {id:'f'.repeat(32),name:'duplicate.pdf',bytes:5,outgoing:false},
+  {id:'f'.repeat(32),name:'duplicate-out.pdf',bytes:5,outgoing:true}
+ ]
+};
+const filePanelSource=pwaHtml.slice(pwaHtml.indexOf('/* HAYCAST_FILE_CATEGORY_BEGIN */'),pwaHtml.indexOf('let mirrorTimer=null'));
+const fileRateSource=pwaHtml.slice(pwaHtml.indexOf('/* HAYCAST_TRANSFER_RATE_BEGIN */'),pwaHtml.indexOf('/* HAYCAST_TRANSFER_RATE_END */'));
+const filePolicy=vm.createContext({fixture:transferRowsFixture,uploadBusy:false,downloadAbort:null});
+vm.runInContext(filePanelSource+fileRateSource,filePolicy);
+const projectFiles=filter=>JSON.parse(vm.runInContext('JSON.stringify(filterTransferRows(transferRows(fixture.active,fixture.completed),'+JSON.stringify(filter)+'))',filePolicy));
+assert.equal(projectFiles({}).length,4);
+assert.equal(projectFiles({query:'cigir'}).at(0).name,'Çığır.pdf');
+assert.equal(projectFiles({query:'tatil',category:'documents'}).length,0);
+assert.equal(projectFiles({direction:'outgoing',state:'active'}).length,0);
+assert.deepEqual(projectFiles({state:'completed',sort:'newest'}).map(x=>x.name),['Tatil.jpg','Çığır.pdf','eski.mp3']);
+assert.deepEqual(projectFiles({state:'completed',sort:'size'}).map(x=>x.bytes),[4096,2048,1024]);
+assert.equal(projectFiles({category:'audio'}).at(0).completedAt,null);
+assert.equal(projectFiles({query:'cigir'}).at(0).verifiedAtReceipt,true);
+assert.ok(!JSON.stringify(projectFiles({})).includes('private-digest'));
+assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(transferSummary(transferRows(fixture.active,fixture.completed)))',filePolicy)),{count:4,active:1,completed:3,completedBytes:7168});
+assert.equal(vm.runInContext('transferRows(Array.from({length:300},(_,i)=>({id:i.toString(16).padStart(32,"0"),name:"n.mp4",received:0,total:1})),[]).length',filePolicy),256);
+assert.equal(vm.runInContext('measuredTransferRate(transferRateSample(500,1000),750,1000,1300)',filePolicy),null);
+assert.equal(vm.runInContext('measuredTransferRate(transferRateSample(500,1000),400,1000,2000)',filePolicy),null);
+assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(measuredTransferRate(transferRateSample(500,1000),750,1000,2000))',filePolicy)),{rate:250,remainingSeconds:1});
+console.log('HayCast receipt list: Turkish search, intersections, sorting, actual receipts, duplicate rejection and elapsed-byte rate passed.');
+
+const makeFileNode=(value='')=>({value,style:{},children:[],disabled:false,textContent:'',append(...items){this.children.push(...items)},appendChild(item){this.children.push(item)},replaceChildren(){this.children=[];this.textContent=''}});
+const fileNodes={fileList:makeFileNode(),fileListSummary:makeFileNode(),fileSearch:makeFileNode(),fileCategory:makeFileNode('all'),fileState:makeFileNode('all'),fileDirection:makeFileNode('all'),fileSort:makeFileNode('category')};
+let filePanelRequests=0;
+const filePanelContext=vm.createContext({
+ approved:true,disconnecting:false,connectionGeneration:0,document:{hidden:false,createElement:()=>makeFileNode()},grantedScopes:new Set(['media']),base:'https://example.test/v1/tv/',token:'fixture',
+ AbortController,window:{confirm:()=>true},confirm:()=>true,$:id=>fileNodes[id]||null,status:()=>{},
+ api:async()=>{filePanelRequests++;return {ok:true,json:async()=>({ok:true,...transferRowsFixture})}}
+});
+vm.runInContext(transferSource,filePanelContext);
+await vm.runInContext('refreshFiles()',filePanelContext);
+assert.equal(filePanelRequests,1);assert.equal(fileNodes.fileList.children.length,4);
+fileNodes.fileSearch.value='cigir';fileNodes.fileSearch.oninput();
+assert.equal(fileNodes.fileList.children.length,1);
+assert.match(fileNodes.fileList.children[0].children[0].textContent,/Alındığında SHA-256 doğrulandı/);
+assert.match(fileNodes.fileListSummary.textContent,/1\/4 kayıt/);
+const staleFilter=fileNodes.fileSearch.oninput;
+filePanelContext.grantedScopes.clear();vm.runInContext('invalidateMediaTransfer()',filePanelContext);
+staleFilter();assert.equal(fileNodes.fileList.children.length,0);assert.equal(fileNodes.fileSearch.value,'');
+await vm.runInContext('refreshFiles()',filePanelContext);assert.equal(filePanelRequests,1);
+console.log('HayCast actual receipt panel local filtering, owner scope and revoked stale projection passed.');
+
+const pwaUpdateGateSource=pwaHtml.slice(pwaHtml.indexOf('/* HAYCAST_UPDATE_TRANSFER_GATE_BEGIN */'),pwaHtml.indexOf('/* HAYCAST_UPDATE_TRANSFER_GATE_END */'));
+const updateApply=makeFileNode(),updateMessages=[],updateStatus=[];
+const updateContext=vm.createContext({uploadBusy:true,downloadAbort:null,haycastReloadOnControllerChange:false,haycastUpdateReloadTimer:null,
+ $:id=>id==='haycastUpdateApply'?updateApply:null,status:value=>updateStatus.push(value),paintUpdateCenter(){},
+ setTimeout:()=>123,clearTimeout(){},reg:{waiting:{postMessage:message=>updateMessages.push(message.type)}}});
+vm.runInContext(fileRateSource+pwaUpdateGateSource,updateContext);
+assert.equal(vm.runInContext('applyWaitingPwaUpdate(reg)',updateContext),false);
+assert.equal(updateMessages.length,0);
+vm.runInContext('uploadBusy=false; downloadAbort={}',updateContext);
+assert.equal(vm.runInContext('applyWaitingPwaUpdate(reg)',updateContext),false);
+vm.runInContext('downloadAbort=null',updateContext);
+assert.equal(vm.runInContext('applyWaitingPwaUpdate(reg)',updateContext),true);
+assert.equal(updateContext.haycastReloadOnControllerChange,true);
+assert.deepEqual(updateMessages,['HAYCAST_SKIP_WAITING']);
+assert.equal(vm.runInContext('applyWaitingPwaUpdate(reg)',updateContext),false);
+console.log('HayCast PWA update guarded during upload/download and duplicate application passed.');
+
+const uploadReports=[],uploadProgress={value:0};let finalAckBytes=300000;const uploadId='7'.repeat(32),uploadFixture=new File([new Uint8Array(300000)],'sample.pdf',{type:'application/pdf'});
+const uploadContext=vm.createContext({
+ approved:true,disconnecting:false,connectionGeneration:0,document:{hidden:false},grantedScopes:new Set(['media']),
+ base:'https://example.test',token:'fixture',window:{},AbortController,Number,Uint8Array,btoa,setTimeout,clearTimeout,File,
+ $:id=>id==='fileProgress'?uploadProgress:null,status:message=>uploadReports.push(message),
+ transferId:'',transferCancelRequested:false,fixture:uploadFixture,
+ api:async(path,options)=>{
+  const payload=JSON.parse(options.body);
+  if(path==='/transfer/start')return {ok:true,json:async()=>({ok:true,id:uploadId,offset:0,integrity:false})};
+  if(path==='/transfer/chunk')return {ok:true,json:async()=>({ok:true,total:300000,received:payload.offset+Buffer.from(payload.data,'base64').length})};
+  if(path==='/transfer/complete')return {ok:true,json:async()=>({ok:true,bytes:finalAckBytes})};
+  throw Error('unexpected route');
+ }
+});
+vm.runInContext(transferSource,uploadContext);
+await vm.runInContext('uploadFile(fixture)',uploadContext);
+assert.equal(uploadContext.transferId,'');assert.equal(uploadProgress.value,100);
+assert.match(uploadReports.at(-1),/Dosya TV’ye gönderildi/);
+finalAckBytes=7;uploadReports.length=0;
+await vm.runInContext('uploadFile(fixture)',uploadContext);
+assert.equal(uploadContext.transferId,uploadId);
+assert.ok(uploadReports.every(text=>!/Dosya TV’ye gönderildi/.test(text)));
+assert.match(uploadReports.at(-1),/son boyut onayı geçersiz/);
+console.log('HayCast actual upload completion requires exact TV byte acknowledgement passed.');
+
 // Execute the actual notification-dialog implementation; no permission or hidden page may fetch.
 const summarySource=pwaHtml.slice(pwaHtml.indexOf('let notificationSummaryRequest='),pwaHtml.indexOf('const prefsKey='));
 let summaryCalls=0, pendingSummary, summaryVisible=true;

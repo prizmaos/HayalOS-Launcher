@@ -67,6 +67,39 @@ class HayCastFileTransferStoreTest {
     }
 
     @Test
+    fun receiptHistoryRemainsPrivateAndReportsOnlyPersistedIntegrityAfterRestart() {
+        val root = temporaryRoot()
+        try {
+            val store = HayCastFileTransferStore(root)
+            fun transfer(name: String, owner: String, outgoing: Boolean, verified: Boolean): String {
+                val item = store.begin(name, "video/mp4", 2, sha256 = if (verified) digest(1, 2) else "", owner = owner, outgoing = outgoing)
+                store.append(item.id, 0, byteArrayOf(1, 2))
+                store.complete(item.id)
+                return item.id
+            }
+            val verifiedId = transfer("verified.mp4", "phone-a", false, true)
+            val outgoingId = transfer("from-tv.mp4", "phone-a", true, false)
+            val otherId = transfer("foreign.mp4", "phone-b", false, true)
+            val incomplete = store.begin("partial.mp4", "video/mp4", 1, owner = "phone-a")
+            val reopened = HayCastFileTransferStore(root)
+            val receipts = reopened.completedReceipts("phone-a").associateBy { it.id }
+            assertEquals(setOf(verifiedId, outgoingId), receipts.keys)
+            assertTrue(receipts.getValue(verifiedId).verifiedAtReceipt)
+            assertFalse(receipts.getValue(verifiedId).outgoing)
+            assertTrue(receipts.getValue(outgoingId).outgoing)
+            assertFalse(receipts.getValue(outgoingId).verifiedAtReceipt)
+            assertTrue(receipts.values.all { it.completedAt != null && it.completedAt > 0 && it.bytes == 2L })
+            assertFalse(receipts.containsKey(incomplete.id))
+            assertTrue(reopened.completedReceipts("").isEmpty())
+            assertEquals(listOf(otherId), reopened.completedReceipts("phone-b").map { it.id })
+            assertTrue(reopened.deleteCompletedFileById(verifiedId))
+            assertEquals(listOf(outgoingId), reopened.completedReceipts("phone-a").map { it.id })
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun canResumeWhenPauseHappensAfterLastChunkBeforeCompletion() {
         val root = temporaryRoot()
         try {
