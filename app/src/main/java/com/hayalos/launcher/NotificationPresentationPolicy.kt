@@ -11,6 +11,8 @@ internal object NotificationPresentationPolicy {
                 else->3
             }
         }
+    fun vibration(enabled:Boolean,owner:Boolean,allowedRinger:Boolean,allInterruptions:Boolean)=
+        enabled&&owner&&allowedRinger&&allInterruptions
     fun feedback(enabled:Boolean,owner:Boolean,normalRinger:Boolean,allInterruptions:Boolean)=
         enabled&&owner&&normalRinger&&allInterruptions
 }

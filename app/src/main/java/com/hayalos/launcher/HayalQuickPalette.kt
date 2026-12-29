@@ -87,7 +87,7 @@ private fun paletteModules():List<QuickPalettePolicy.Entry>{
     fun browse(mode:String,title:String,desc:String)=QuickPalettePolicy.Entry("browse:$mode",title,desc,QuickPalettePolicy.Kind.BROWSE,mode)
     return listOf(
         page("home","Ana ekran","Raflar, ana menü, dock"),page("apps","Uygulamalar","Tüm izinli uygulamalar"),
-        browse("live","Canlı TV","HayPlayer, kanallar, EPG"),browse("movie","Filmler","HayPlayer film kataloğu"),
+        page("haytv","HayPlayer","Oynatıcı ve içerik merkezi"),browse("live","Canlı TV","HayPlayer, kanallar, EPG"),browse("movie","Filmler","HayPlayer film kataloğu"),
         browse("series","Diziler","HayPlayer sezon ve bölümler"),browse("radio","Radyo","HayPlayer radyo dizini"),
         page("haybook","HayBook","Kütüphane, kitaplar, sesli okuma, sınav"),
         page("haycast","HayCast","Telefon kumandası, ekran ve dosya paylaşımı",true),
@@ -157,6 +157,7 @@ internal fun HayalQuickActionPalette(ui:UiCtx,onClose:()->Unit,onBack:()->Unit){
     val (voice,toggleVoice)=rememberNativeVoice(profile)
     var aliasesRevision by remember{mutableIntStateOf(0)}
     var showVoiceOptions by remember{mutableStateOf(false)}
+    var noteDraft by remember(profile){mutableStateOf<String?>(null)}
     val aliases=remember(aliasesRevision,profile){NativeVoiceAliasStore.read(context)}
     val voiceReview=voice.heard.takeIf { NativeVoicePolicy.acceptConfidence(voice.confidence) }?.let{
         NativeVoicePolicy.resolve(it,owner,aliases)
@@ -210,6 +211,9 @@ internal fun HayalQuickActionPalette(ui:UiCtx,onClose:()->Unit,onBack:()->Unit){
                             voice.heard="";message="Metni düzenleyebilir ve sonuç seçebilirsiniz."
                         }
                     }
+                    if(owner)GlassButton("Not",Icons.Rounded.Edit,Modifier.weight(.65f)){
+                        if(!voice.active&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN){noteDraft=voice.heard;voice.heard="";showVoiceOptions=false}
+                    }
                     GlassButton("İptal",Icons.Rounded.Close,Modifier.weight(.65f)){voice.heard="";voice.active=false}
                 }
             }
@@ -224,9 +228,14 @@ internal fun HayalQuickActionPalette(ui:UiCtx,onClose:()->Unit,onBack:()->Unit){
                     Text(if(localAvailable)"Cihaz içi motor mevcut; Türkçe dil desteği motor yanıtına bağlı." else "Cihaz içi motor mevcut değil. Sistem motoru ağ kullanabilir.",color=homeMuted(theme),fontSize=10.sp,modifier=Modifier.weight(1f))
                 }
                 Text("Örnek: Canlı TV aç • Radyo aç • HayBook aç${if(owner)" • Ayarlar aç • HayCast aç" else ""}. Tanınmayan ifadeler yalnız arama metni olur.",color=homeMuted(theme),fontSize=10.sp)
-                if(owner)NativeVoiceAliasEditor(context){aliasesRevision++}
+                Text("Ek komutlar: Kitaplık aç • Oynatıcı aç • Film aç • Dizi aç. Kumanda ve ayarlar ana kullanıcıyla sınırlı; uygulama kurma/silme, izin verme veya kayıt silme sesle yapılamaz.",color=homeMuted(theme),fontSize=10.sp)
+                if(owner){
+                    NativeVoiceAliasEditor(context){aliasesRevision++}
+                    GlassButton("Sesli notlar",Icons.Rounded.Edit,Modifier.fillMaxWidth()){noteDraft="";showVoiceOptions=false;voice.active=false;voice.heard=""}
+                }
                 }
             }
+            noteDraft?.let{draft->if(owner)NativeVoiceNoteEditor(draft){noteDraft=null}}
             if(owner&&query.isNotBlank())GlassButton("Ayarlar içinde “${query.take(34)}” ara",Icons.Rounded.Search,Modifier.fillMaxWidth().testTag("quick_palette_settings_search")){
                 if(QuickPaletteSettingsQuery.post(context,query)){onClose();ui.go("settings")}else message="Ayar aramasına geçilemedi."
             }

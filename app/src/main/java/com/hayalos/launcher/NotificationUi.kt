@@ -116,6 +116,18 @@ fun NotificationHeadsUp(ui: UiCtx, visible: Boolean, playerPage: Boolean = false
         val manager=notificationContext.getSystemService(android.app.NotificationManager::class.java)
         val normal=runCatching{audio?.ringerMode==android.media.AudioManager.RINGER_MODE_NORMAL}.getOrDefault(false)
         val all=runCatching{manager?.currentInterruptionFilter==android.app.NotificationManager.INTERRUPTION_FILTER_ALL}.getOrDefault(false)
+        val allowedRinger=runCatching{val mode=audio?.ringerMode;mode==android.media.AudioManager.RINGER_MODE_NORMAL||mode==android.media.AudioManager.RINGER_MODE_VIBRATE}.getOrDefault(false)
+        if(NotificationPresentationPolicy.vibration(presentation.vibration,AdvancedPrefs.get(notificationContext).profile==HayalProfile.MAIN,allowedRinger,all)&&
+            HayalNotificationListener.isHeadsUpCurrent(notificationContext,shown)&&notificationContext.checkSelfPermission(android.Manifest.permission.VIBRATE)==android.content.pm.PackageManager.PERMISSION_GRANTED){
+            val vibrator=notificationContext.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+            if(vibrator?.hasVibrator()==true)try{
+                if(android.os.Build.VERSION.SDK_INT>=26)vibrator.vibrate(android.os.VibrationEffect.createOneShot(100,android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(100L)
+                }
+            }catch(_:Exception){}
+        }
         if(NotificationPresentationPolicy.feedback(presentation.chime,AdvancedPrefs.get(notificationContext).profile==HayalProfile.MAIN,normal,all)&&
             HayalNotificationListener.isHeadsUpCurrent(notificationContext,shown)){
             val tone=runCatching{android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION,30)}.getOrNull()

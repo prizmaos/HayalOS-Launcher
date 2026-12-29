@@ -37,6 +37,12 @@ import androidx.compose.ui.unit.sp
                 Text("HayalOS kartı için kısa ek uyarı sesi",modifier=Modifier.weight(1f),fontSize=13.sp)
                 Switch(checked=presentation.chime,enabled=allowed,onCheckedChange={presentation=presentation.copy(chime=it)})
             }
+            val vibrator=context.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+            val hasVibrator=runCatching{vibrator?.hasVibrator()==true}.getOrDefault(false)
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                Text(if(hasVibrator)"Ana profil • kısa titreşim" else "Bu cihazda titreşim motoru yok",modifier=Modifier.weight(1f),fontSize=13.sp)
+                Switch(checked=presentation.vibration,enabled=allowed&&hasVibrator,onCheckedChange={presentation=presentation.copy(vibration=it)})
+            }
             Text("İsteğe bağlı ek ses Android sessiz ve rahatsız etmeyin modlarını aşmaz. Bu, uygulamanın kendi bildirim sesinden ayrıdır.",fontSize=11.sp)
             if(!allowed)Text("Yalnız ana kullanıcı değiştirebilir.",fontSize=11.sp)
             if(feedback.isNotBlank())Text(feedback,fontSize=11.sp)
