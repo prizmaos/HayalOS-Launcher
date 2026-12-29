@@ -127,10 +127,12 @@ internal fun HayTvReminderEditDialog(
     entry: IptvEntry,
     program: IptvProgram,
     onDismiss: () -> Unit,
-    onSaved: () -> Unit
+    onSaved: () -> Unit,
+    stillFresh: () -> Boolean = { true }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val latestFresh=rememberUpdatedState(stillFresh)
     var lead by remember(entry.id, program.startMillis) { mutableIntStateOf(5) }
     var permissionRevision by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf("") }
@@ -180,14 +182,18 @@ internal fun HayTvReminderEditDialog(
         },
         confirmButton = {
             HayTvTextButton(enabled = allowed && !busy, onClick = {
+                if(!canManageHayTvSources(context)||!latestFresh.value()){result="Rehber güncelliği veya kaynak değişti. Yenileyip yeniden seçin.";return@HayTvTextButton}
                 busy = true
+                val requestedLead=lead
                 scope.launch {
-                    val error = withContext(Dispatchers.IO) {
-                        runCatching { HayTvProgramReminders.schedule(context, entry, program, lead) }
-                            .getOrElse { "Hatırlatıcı oluşturulamadı." }
-                    }
-                    busy = false
-                    if (error == null) onSaved() else result = error
+                    try{
+                        val error=withContext(Dispatchers.IO){
+                            if(!canManageHayTvSources(context)||!latestFresh.value())"Rehber güncelliği veya kaynak değişti."
+                            else runCatching{HayTvProgramReminders.schedule(context,entry,program,requestedLead){latestFresh.value()}}
+                                .getOrElse{"Hatırlatıcı oluşturulamadı."}
+                        }
+                        if(error==null)onSaved()else result=error
+                    }finally{busy=false}
                 }
             }) { Text(if (busy) "Planlanıyor…" else "Hatırlat") }
         },

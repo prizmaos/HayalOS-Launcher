@@ -297,9 +297,9 @@ private class HayTvPlayerSession(
     var sources by mutableStateOf(initialSources ?: (HAYALOS_BUILTIN_IPTV_SOURCES + HAYALOS_OPEN_FILMS + IptvVault.load(context)))
 
     var activeSourceId by mutableStateOf("")
-    var epgSnapshot by mutableStateOf<Pair<Any, List<IptvProgram>>?>(null)
+    var epgSnapshot by mutableStateOf<Pair<Any, HayTvGuideReport>?>(null)
     var epgMappingRevision by mutableIntStateOf(0)
-    val epgCache = linkedMapOf<IptvSource, Triple<Long, String, List<IptvProgram>>>()
+    val epgCache = linkedMapOf<IptvSource, Triple<Long, String, HayTvGuideReport>>()
     var epgRefreshSignal by mutableIntStateOf(0)
     var epgLoading by mutableStateOf(false)
     var epgError by mutableStateOf("")
@@ -1692,65 +1692,102 @@ private fun HayTvPlayerSession.PlayerContent(
     val isLiveContent = currentChannel?.kind == "live" && currentChannel?.let(::hayIsRadioEntry) != true
     val guideSource = if (isLiveContent) sources.firstOrNull { it.id == currentChannel?.sourceId } else null
     val manualGuide=rememberManualEpgState(guideSource,currentChannel,sourceOwner)
-    val guideEntries=manualGuide.entries
+    val guideEntries=remember(manualGuide.entries){manualGuide.entries.filterNot(::hayIsRadioEntry)}
     val guideMappings=manualGuide.applied
-    // A source/playlist/override change immediately hides the older snapshot,
-    // even before the cancelled reload coroutine gets its next frame.
-    val guideScope=remember(guideSource,guideEntries,guideMappings){Any()}
-    val guideSeedAllowed=remember(guideSource,guideEntries,guideMappings,epgMappingRevision,initialSources,initialCatalog){
-        guideSource!=null&&guideMappings.isEmpty()&&epgMappingRevision==0&&initialSources.orEmpty().contains(guideSource)&&
-            initialCatalog.orEmpty().filter{it.sourceId==guideSource.id&&it.kind=="live"}==guideEntries
+    var fallbackRevision by remember{mutableIntStateOf(0)}
+    var fallbackFeedback by remember(guideSource){mutableStateOf("")}
+    val fallbackEnabled=remember(guideSource,fallbackRevision,historyProfile,epgRefreshSignal){
+        guideSource?.let{HayTvEpgFallbackConsent.enabled(context,it)}==true
     }
-    val programs=epgSnapshot?.takeIf{it.first===guideScope}?.second?:if(guideSeedAllowed)
+    val guideConsentAllowed=guideSource?.let{source->source.id !in HAYALOS_BUILTIN_IPTV_SOURCES.map{it.id}||HayTvSourceConsent.builtInAllowed(context,source)}==true
+    // A source/playlist/override/consent/profile change hides an older snapshot immediately.
+    val guideScope=remember(guideSource,guideEntries,guideMappings,historyProfile,fallbackEnabled,guideConsentAllowed){Any()}
+    val guideSeedAllowed=remember(guideSource,guideEntries,guideMappings,epgMappingRevision,epgRefreshSignal,initialSources,initialCatalog,fallbackEnabled,guideConsentAllowed){
+        guideSource!=null&&guideConsentAllowed&&!fallbackEnabled&&guideMappings.isEmpty()&&epgMappingRevision==0&&epgRefreshSignal==0&&
+            initialSources.orEmpty().contains(guideSource)&&initialCatalog.orEmpty().filter{it.sourceId==guideSource.id&&it.kind=="live"&&!hayIsRadioEntry(it)}==guideEntries
+    }
+    val guideReport=epgSnapshot?.takeIf{it.first===guideScope}?.second
+    val programs=guideReport?.programs?:if(guideSeedAllowed)
         initialPrograms.orEmpty().filter{it.sourceId==guideSource?.id}else emptyList()
-    LaunchedEffect(guideScope, epgRefreshSignal) {
-        val source = guideSource
-        epgLoading = false
-        epgError = ""
-        epgSnapshot = null
-        if (source == null) return@LaunchedEffect
-        var forceGuideRefresh = epgRefreshSignal > 0
-        val guideCatalogKey=withContext(Dispatchers.Default){HayTvEpgSourcePolicy.catalogKey(guideEntries,guideMappings)}
+    fun freshGuideNow():Boolean{
+        val source=guideSource?:return false
+        val report=epgSnapshot?.takeIf{it.first===guideScope}?.second?:return false
+        return HayTvEpgDisplayFreshness.fresh(report,System.currentTimeMillis(),epgLoading)&&
+            AdvancedPrefs.get(context).profile.name==historyProfile&&HayalSections.enabled(context,"player")&&
+            channels.getOrNull(channelIndex)?.sourceId==source.id&&sources.singleOrNull{it.id==source.id}==source&&
+            HayTvEpgFallbackConsent.enabled(context,source)==fallbackEnabled&&
+            (source.id !in HAYALOS_BUILTIN_IPTV_SOURCES.map{it.id}||HayTvSourceConsent.builtInAllowed(context,source))
+    }
+    val guideFresh=freshGuideNow()
+    val guideReportMessage=guideReport?.let{report->
+        val message=report.message()
+        if(report.fresh&&!guideFresh)message+" • Yenileme bekleniyor; yeni plan oluşturulamaz."else message
+    }?:if(guideSeedAllowed&&programs.isNotEmpty())"Ön yüklenen rehber; güncellik henüz doğrulanmadı."
+        else if(epgLoading)"Rehber alınıyor…" else "Güncel rehber henüz doğrulanmadı."
+    fun changeEpgFallback(enabled:Boolean){
+        val source=guideSource?:return
+        if(!canManageHayTvSources(context)||channels.getOrNull(channelIndex)?.sourceId!=source.id||
+            sources.singleOrNull{it.id==source.id}!=source||!HayTvEpgFallbackConsent.eligible(source)||
+            HayTvEpgFallbackConsent.enabled(context,source)!=fallbackEnabled)return
+        val success=HayTvEpgFallbackConsent.set(context,source,enabled)
+        fallbackFeedback=if(success){if(enabled)"Ek rehber izni kaydedildi; yeniden yükleniyor."else "Ek rehber izni kaldırıldı."}else "Ek rehber izni değiştirilemedi."
+        epgSnapshot=null;epgCache.remove(source);epgReminderSelection=null
+        fallbackRevision++;epgRefreshSignal++
+    }
+    LaunchedEffect(guideScope,epgRefreshSignal){
+        val source=guideSource
+        epgLoading=false;epgError="";epgSnapshot=null
+        if(source==null)return@LaunchedEffect
+        var forceGuideRefresh=epgRefreshSignal>0
+        val requestedProfile=historyProfile
+        val catalogKey=withContext(Dispatchers.Default){HayTvEpgSourcePolicy.catalogKey(guideEntries,guideMappings)}
+        val guideCatalogKey=HayTvEpgDisplayFreshness.cacheKey(catalogKey,requestedProfile,fallbackEnabled)
         if(epgCache[source]?.second!=guideCatalogKey)epgCache.remove(source)
-        while (true) {
-            val cached = epgCache[source]?.takeIf{it.second==guideCatalogKey}
-            val age = cached?.let { android.os.SystemClock.elapsedRealtime() - it.first } ?: Long.MAX_VALUE
-            if (cached != null) epgSnapshot = guideScope to cached.third
-            if (forceGuideRefresh || age >= 15 * 60_000L) {
-                epgLoading = true
-                try {
-                    val force = forceGuideRefresh
-                    forceGuideRefresh = false
-                    val loaded = withContext(Dispatchers.IO) { loadHayTvEpg(source, guideEntries, force,guideMappings) }
-                        .filter { it.endMillis > System.currentTimeMillis() - 7 * 24 * 60 * 60_000L && it.endMillis > it.startMillis }
-                        .distinctBy { Triple(it.channelId, it.startMillis, it.endMillis) }
-                    if (loaded.isNotEmpty()) {
-                        epgCache.remove(source)
-                        epgCache[source] = Triple(android.os.SystemClock.elapsedRealtime(),guideCatalogKey,loaded)
-                        while (epgCache.size > 4) epgCache.remove(epgCache.keys.first())
-                        epgSnapshot = guideScope to loaded
-                        epgError = ""
-                        if (favoriteProfile == HayalProfile.MAIN) {
-                            val entriesSnapshot = allEntries
-                            withContext(Dispatchers.IO) {
-                                runCatching {
-                                    HayTvProgramReminders.rescheduleFromGuide(context, source.id, loaded) { sId, iId ->
-                                        entriesSnapshot.firstOrNull { it.sourceId == sId && it.id == iId }
-                                    }
-                                }
-                            }
-                        }
-                    } else epgError = "Kaynak güncel program bilgisi döndürmedi. Kaynak Merkezi’nde XMLTV adresini kontrol et."
-                } catch (cancel: kotlinx.coroutines.CancellationException) {
-                    throw cancel
-                } catch (_: Exception) {
-                    epgError = "Program rehberi yüklenemedi."
-                } finally {
-                    epgLoading = false
-                }
-            }
-            delay(if (epgError.isNotBlank()) 2 * 60_000L else 15 * 60_000L)
+        fun stillCurrent()=AdvancedPrefs.get(context).profile.name==requestedProfile&&HayalSections.enabled(context,"player")&&
+            channels.getOrNull(channelIndex)?.sourceId==source.id&&sources.singleOrNull{it.id==source.id}==source&&
+            HayTvEpgFallbackConsent.enabled(context,source)==fallbackEnabled&&
+            (source.id !in HAYALOS_BUILTIN_IPTV_SOURCES.map{it.id}||HayTvSourceConsent.builtInAllowed(context,source))
+        if(!guideConsentAllowed){
+            epgCache.remove(source)
+            val denied=HayTvEpgReportPolicy.failure(HayTvGuideCause.DENIED)
+            epgSnapshot=guideScope to denied;epgError=denied.message();return@LaunchedEffect
         }
+        while(stillCurrent()){
+            val cached=epgCache[source]?.takeIf{it.second==guideCatalogKey&&HayTvEpgDisplayFreshness.fresh(it.third,System.currentTimeMillis(),false)}
+            val age=cached?.let{android.os.SystemClock.elapsedRealtime()-it.first}?:Long.MAX_VALUE
+            if(cached!=null)epgSnapshot=guideScope to cached.third
+            if(forceGuideRefresh||age>=15L*60_000L){
+                epgLoading=true
+                try{
+                    val force=forceGuideRefresh
+                    forceGuideRefresh=false
+                    val report=loadHayTvEpgReport(context,source,guideEntries,force,guideMappings)
+                    if(!stillCurrent())break
+                    epgSnapshot=guideScope to report
+                    epgError=if(report.fresh)""else report.message()
+                    epgCache.remove(source)
+                    if(HayTvEpgDisplayFreshness.fresh(report,System.currentTimeMillis(),false)&&requestedProfile=="MAIN"){
+                        epgCache[source]=Triple(android.os.SystemClock.elapsedRealtime(),guideCatalogKey,report)
+                        while(epgCache.size>2)epgCache.remove(epgCache.keys.first())
+                        val entriesSnapshot=allEntries
+                        withContext(Dispatchers.IO){
+                            if(stillCurrent()&&canManageHayTvSources(context))try{
+                                HayTvProgramReminders.rescheduleFromGuide(context,source.id,report.programs,stillFresh={stillCurrent()&&canManageHayTvSources(context)&&HayTvEpgDisplayFreshness.fresh(report,System.currentTimeMillis(),false)}){sId,iId->
+                                    if(!canManageHayTvSources(context)||!stillCurrent())null
+                                    else entriesSnapshot.singleOrNull{it.sourceId==sId&&it.id==iId}
+                                }
+                            }catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}catch(_:Exception){/* Guide freshness is independent of reminder scheduling. */}
+                        }
+                    }
+                }catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
+                catch(_:Exception){
+                    if(stillCurrent()){epgCache.remove(source);val failure=HayTvEpgReportPolicy.failure(HayTvGuideCause.UNKNOWN)
+                        epgSnapshot=guideScope to failure;epgError=failure.message()}
+                }finally{epgLoading=false}
+            }
+            delay(if(epgError.isNotBlank())2*60_000L else 15*60_000L)
+        }
+        if(!stillCurrent()){epgCache.remove(source);epgSnapshot=null;epgLoading=false}
     }
     var epgOffsetRevision by remember { mutableIntStateOf(0) }
     val canCorrectEpg = favoriteProfile == HayalProfile.MAIN && guideSource != null && currentChannel != null
@@ -1769,21 +1806,22 @@ private fun HayTvPlayerSession.PlayerContent(
     }
     val editableGuideTarget=manualGuide.editableTarget
     val guide=rememberPlayerGuide(programs,currentChannel,guideSource,canCorrectEpg,epgOffsetRevision,guideMappings.keys)
+    LaunchedEffect(guideScope,guideFresh){if(!guideFresh)epgReminderSelection=null}
 
-    LaunchedEffect(currentChannel?.sourceId, currentChannel?.id, currentChannel?.name, currentChannel?.kind, guide.currentProgram?.title, isPlaying, volume, muted, playerControlsLocked, audioFocusGain, nightVolumeEnabled, nightVolumeLimit,mediaMode,guide.currentProgram,guide.nextProgram) {
+    LaunchedEffect(currentChannel?.sourceId, currentChannel?.id, currentChannel?.name, currentChannel?.kind, guide.currentProgram?.title, isPlaying, volume, muted, playerControlsLocked, audioFocusGain, nightVolumeEnabled, nightVolumeLimit,mediaMode,guide.currentProgram,guide.nextProgram,guideFresh) {
         if (HayRadioMini.entry != null) return@LaunchedEffect
         if(privateSaf){HayTvPhoneRemote.updatePlayerStatus("","","",false);return@LaunchedEffect}
         HayTvPhoneRemote.updatePlayerStatus(
             title = currentChannel?.name.orEmpty(),
             kind = currentChannel?.kind.orEmpty(),
-            program = guide.currentProgram?.title.orEmpty(),
+            program = if(guideFresh)guide.currentProgram?.title.orEmpty()else "",
             playing = isPlaying,
             volumePercent = (volume * 100).toInt(),
             muted = muted,
             controlsLocked = playerControlsLocked,
             effectiveVolumePercent = (HayTvNightVolumePolicy.output(volume, audioFocusGain, muted, nightVolumeEnabled, nightVolumeLimit) * 100).toInt(),
             nightVolumeLimitPercent = if (nightVolumeEnabled) nightVolumeLimit else null,
-            guide=if(mediaMode=="live"&&currentChannel!=null)HayCastGuidePolicy.Snapshot(
+            guide=if(guideFresh&&mediaMode=="live"&&currentChannel!=null)HayCastGuidePolicy.Snapshot(
                 guide.currentProgram?.let{HayCastGuidePolicy.Program(it.title,it.startMillis,it.endMillis)},
                 guide.nextProgram?.let{HayCastGuidePolicy.Program(it.title,it.startMillis,it.endMillis)}
             )else null
@@ -5631,11 +5669,12 @@ private fun HayTvPlayerSession.PlayerContent(
                         Text("Bitiş saati başlangıçtan önceyse ertesi güne geçer. Saat değişimlerinde belirsiz veya geçersiz saat kabul edilmez.",color=HayTextMuted,fontSize=11.sp)
                     }
                     "EPG"->{
-                        val available=guide.channelPrograms.filter{it.endMillis>System.currentTimeMillis()}.take(80)
+                        val available=if(guideFresh)guide.channelPrograms.filter{it.endMillis>System.currentTimeMillis()}.take(80)else emptyList()
+                        if(!guideFresh)Text("EPG güncelliği doğrulanmadı; saat veya hemen kayıt seçin.",color=HayTextMuted,fontSize=11.sp)
                         if(available.isEmpty())Text("Bu kanalda kayıt planlanabilecek EPG programı yok.",color=HayTextMuted,fontSize=12.sp)
                         available.forEach{p->
                             val fmt=SimpleDateFormat("dd MMM HH:mm",Locale.getDefault())
-                            HayPlayerKey(null,fmt.format(Date(p.startMillis))+" – "+fmt.format(Date(p.endMillis))+" • "+p.title,36.dp,Modifier.fillMaxWidth(),selected=recordPlanProgram==p){recordPlanProgram=p;recordPlanError=""}
+                            HayPlayerKey(null,fmt.format(Date(p.startMillis))+" – "+fmt.format(Date(p.endMillis))+" • "+p.title,36.dp,Modifier.fillMaxWidth(),selected=recordPlanProgram==p){if(freshGuideNow()){recordPlanProgram=p;recordPlanError=""}}
                         }
                     }
                     else->{
@@ -5705,8 +5744,9 @@ private fun HayTvPlayerSession.PlayerContent(
             }
         },confirmButton={HayTvTextButton(onClick={
             val now=System.currentTimeMillis()
+            if(recordPlanMode=="EPG"&&!freshGuideNow()){recordPlanError="EPG güncelliği doğrulanmadı. Saat veya hemen kayıt seçin.";return@HayTvTextButton}
             val requested=when(recordPlanMode){
-                "EPG"->recordPlanProgram?.takeIf{it in guide.channelPrograms&&it.endMillis>now}?.let{HayTvRecordingPlanPolicy.Window(it.startMillis.coerceAtLeast(now),it.endMillis)}
+                "EPG"->recordPlanProgram?.takeIf{freshGuideNow()&&it in guide.channelPrograms&&it.endMillis>now}?.let{HayTvRecordingPlanPolicy.Window(it.startMillis.coerceAtLeast(now),it.endMillis)}
                 "Saat"->HayTvRecordingPlanPolicy.clockWindow(recordPlanDate,recordStartText,recordEndText)
                 else->HayTvRecordingStartPolicy.quickEnd(now,recordDuration)?.let{HayTvRecordingPlanPolicy.Window(now,it)}
             }
@@ -5724,7 +5764,7 @@ private fun HayTvPlayerSession.PlayerContent(
                 val channel=currentChannel
                 if(channel==null||localTimeshiftSource==null||localTimeshiftSource.type in setOf("stalker","stremio")||channel.sourceId in setOf("external-share","haycast-received","haytv-recording")||channel.sourceId.isBlank()){recordPlanError="Bu kaynak arka plan kaydı için uygun değil. Şimdi kaydet ve arka planı kapat seçeneğini kullan."}
                 else if(HayTvScheduledRecording.schedule(context,channel.sourceId,channel.id,
-                    if(recordPlanMode=="EPG")recordPlanProgram?.title?:channel.name else if(recordPlanMode=="Hızlı"&&channel.kind=="live")guide.currentProgram?.title?:channel.name else channel.name,actualStart,end,
+                    if(recordPlanMode=="EPG")recordPlanProgram?.title?:channel.name else if(recordPlanMode=="Hızlı"&&guideFresh&&channel.kind=="live")guide.currentProgram?.title?:channel.name else channel.name,actualStart,end,
                     HayRecordingMeta(channel.kind,selectedSeries?.name.orEmpty(),recordSeason,recordEpisode,recordYear,recordDate,channel.name),channel.seriesId,recordTargetUri,recordTargetMode)){
                     scheduleStatus=HayTvScheduledRecording.status(context);recordPlans=HayTvScheduledRecording.plans(context)
                     webDavDraftTarget="";recordTargetUri="";recordPlanDialog=false;toolsDrawer=false;scheduleRights=false;recordPlanProgram=null
@@ -5735,7 +5775,7 @@ private fun HayTvPlayerSession.PlayerContent(
             else if(recordingActive||recordScheduledAt>0L){recordPlanError="Mevcut yerel kayıt devam ediyor. Ek kayıt için arka plan kaydını seç."}
             else if(canVodRecord&&actualStart>now+1000L){recordPlanError="Film/dizi zamanlı kaydı için arka plan seçeneği gerekli."}
             else{
-                localRecordTitle=if(recordPlanMode=="EPG")recordPlanProgram?.title.orEmpty() else if(recordPlanMode=="Hızlı"&&currentChannel?.kind=="live")guide.currentProgram?.title?:currentChannel?.name.orEmpty() else currentChannel?.name.orEmpty()
+                localRecordTitle=if(recordPlanMode=="EPG")recordPlanProgram?.title.orEmpty() else if(recordPlanMode=="Hızlı"&&guideFresh&&currentChannel?.kind=="live")guide.currentProgram?.title?:currentChannel?.name.orEmpty() else currentChannel?.name.orEmpty()
                 recordingMeta=HayRecordingMeta(currentChannel?.kind.orEmpty(),selectedSeries?.name.orEmpty(),recordSeason,recordEpisode,recordYear,recordDate,currentChannel?.name.orEmpty())
                 localRecordTarget=recordTargetUri
                 webDavDraftTarget="";recordTargetUri=""
@@ -5849,10 +5889,15 @@ private fun HayTvPlayerSession.PlayerContent(
         }
         if (epgReminderListDialog && favoriteProfile == HayalProfile.MAIN)
             HayTvReminderListDialog(onDismiss = { epgReminderListDialog = false })
-        epgReminderSelection?.takeIf { favoriteProfile == HayalProfile.MAIN }?.let { (entry, program) ->
-            HayTvReminderEditDialog(entry, program, onDismiss = { epgReminderSelection = null }, onSaved = {
-                epgReminderSelection = null
-                android.widget.Toast.makeText(context, "Program hatırlatıcısı planlandı.", android.widget.Toast.LENGTH_LONG).show()
+        epgReminderSelection?.takeIf { favoriteProfile == HayalProfile.MAIN&&guideFresh&&canManageHayTvSources(context) }?.let { (entry, program) ->
+            HayTvReminderEditDialog(entry,program,onDismiss={epgReminderSelection=null},onSaved={
+                epgReminderSelection=null
+                android.widget.Toast.makeText(context,"Program hatırlatıcısı planlandı.",android.widget.Toast.LENGTH_LONG).show()
+            },stillFresh={
+                freshGuideNow()&&canManageHayTvSources(context)&&!isEntryLocked(entry)&&familyAllowedFresh(entry)&&
+                    program.startMillis>System.currentTimeMillis()&&hayEpgChannelMatches(program,entry)&&
+                    allEntries.singleOrNull{it.sourceId==entry.sourceId&&it.id==entry.id}==entry&&
+                    (currentChannel==entry&&program in guide.channelPrograms||guide.fullGuideEntries.any{(channel,schedule)->channel==entry&&program in schedule})
             })
         }
         if (fullGuideDialog) HayTvAlertDialog(
@@ -5864,8 +5909,10 @@ private fun HayTvPlayerSession.PlayerContent(
                     HayTvTextButton(enabled = guideDayOffset < 7, onClick = { guideDayOffset = (guideDayOffset + 1).coerceAtMost(7) }) { Text("›") }
                 }
                 HayalGatedTextField(value = fullGuideSearch, onValueChange = { fullGuideSearch = it.take(100) }, label = { Text("Kanal / program ara") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                if(favoriteProfile == HayalProfile.MAIN)
-                    HayTvEpgCoveragePanel(guideSource?.id.orEmpty(),allEntries,programs,lockedChannelKeys,epgLoading,epgError.isNotBlank(),guideMappings.keys)
+                if(favoriteProfile==HayalProfile.MAIN){
+                    HayTvEpgCoveragePanel(guideSource?.id.orEmpty(),allEntries,programs,lockedChannelKeys,epgLoading,epgError.isNotBlank(),guideMappings.keys,reportMessage=guideReportMessage)
+                    if(guideSource?.let(HayTvEpgFallbackConsent::eligible)==true)HayTvEpgFallbackConsentRow(fallbackEnabled,fallbackFeedback,::changeEpgFallback)
+                }else Text(guideReportMessage,fontSize=11.sp,color=HayTextMuted)
                 HayTvGuideStatusBar(guideStatusFilter, "full") { guideStatusFilter = it }
                 HayTvGuideGenreBar(guideGenre, guide.fullGenres, "full") { guideGenre = it }
                 HayTvTextButton(onClick = { guideDayOffset = 0; guideSearch = ""; fullGuideSearch = ""; guideGenre = ""; guideStatusFilter = HayTvGuideStatus.ALL }) { Text("Bugün · Filtreleri temizle") }
@@ -5883,11 +5930,10 @@ private fun HayTvPlayerSession.PlayerContent(
                             schedule.forEach { program ->
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(program.startMillis)) + "  " + program.title + program.category.trim().take(40).let { if (it.isBlank()) "" else " • $it" }, color = HayTextMuted, fontSize = 11.sp, modifier = Modifier.weight(1f).padding(start = 10.dp, bottom = 3.dp))
-                                    if (favoriteProfile == HayalProfile.MAIN && !isEntryLocked(entry) &&
+                                    if (favoriteProfile == HayalProfile.MAIN && guideFresh && !isEntryLocked(entry) &&
                                         program.startMillis > guide.guideNow && hayEpgChannelMatches(program, entry)) {
                                         HayTvTextButton(onClick = {
-                                            fullGuideDialog = false
-                                            epgReminderSelection = entry to program
+                                            if(freshGuideNow()&&canManageHayTvSources(context)&&!isEntryLocked(entry)){fullGuideDialog=false;epgReminderSelection=entry to program}
                                         }) { Text("Hatırlat", fontSize = 11.sp) }
                                     }
                                 }
@@ -6053,8 +6099,10 @@ private fun HayTvPlayerSession.PlayerContent(
                         if (favoriteProfile == HayalProfile.MAIN)
                             HayPlayerKey(Icons.Rounded.Notifications, "", 25.dp, description = "Hatırlatıcılar") { epgReminderListDialog = true }
                     }
-                    if(favoriteProfile == HayalProfile.MAIN)
-                        HayTvEpgCoveragePanel(guideSource?.id.orEmpty(),allEntries,programs,lockedChannelKeys,epgLoading,epgError.isNotBlank(),guideMappings.keys)
+                    if(favoriteProfile==HayalProfile.MAIN){
+                        HayTvEpgCoveragePanel(guideSource?.id.orEmpty(),allEntries,programs,lockedChannelKeys,epgLoading,epgError.isNotBlank(),guideMappings.keys,reportMessage=guideReportMessage)
+                        if(guideSource?.let(HayTvEpgFallbackConsent::eligible)==true)HayTvEpgFallbackConsentRow(fallbackEnabled,fallbackFeedback,::changeEpgFallback)
+                    }else Text(guideReportMessage,fontSize=11.sp,color=HayTextMuted)
                     HayTvGuideStatusBar(guideStatusFilter, "single") { guideStatusFilter = it }
                     HayTvGuideGenreBar(guideGenre, guide.singleGenres, "single") { guideGenre = it }
                     HayalGatedTextField(value = guideSearch, onValueChange = { guideSearch = it.take(100) }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Program ara", fontSize = 10.sp) })
@@ -6085,7 +6133,7 @@ private fun HayTvPlayerSession.PlayerContent(
                                             RoundedCornerShape(9.dp)
                                         )
                                         .onFocusChanged { programFocused = it.isFocused }
-                                        .then(if (archiveUrl != null) Modifier.clickable { recordingActive = false; localTimeshiftEnabled = false; localTimeshiftUrl = null; archiveSelection = archiveUrl to program.title; epgDialog = false; controlsVisible = false } else if(program.endMillis>System.currentTimeMillis()&&canLocalTimeshift&&canRecord)Modifier.clickable {recordPlanProgram=program;recordPlanMode="EPG";recordPlanError="";scheduleRights=false;recordTargetMode="Cihaz";recordTargetUri="";epgDialog=false;recordPlanDialog=true}else Modifier.focusable())
+                                        .then(if (archiveUrl != null) Modifier.clickable { recordingActive = false; localTimeshiftEnabled = false; localTimeshiftUrl = null; archiveSelection = archiveUrl to program.title; epgDialog = false; controlsVisible = false } else if(guideFresh&&program.endMillis>System.currentTimeMillis()&&canLocalTimeshift&&canRecord)Modifier.clickable {if(freshGuideNow()){recordPlanProgram=program;recordPlanMode="EPG";recordPlanError="";scheduleRights=false;recordTargetMode="Cihaz";recordTargetUri="";epgDialog=false;recordPlanDialog=true}}else Modifier.focusable())
                                         .padding(horizontal = 5.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -6109,9 +6157,9 @@ private fun HayTvPlayerSession.PlayerContent(
                                         modifier = Modifier.weight(1f)
                                     )
                                     val reminderEntry = currentChannel
-                                    if (favoriteProfile == HayalProfile.MAIN && reminderEntry != null && !isEntryLocked(reminderEntry) &&
+                                    if (favoriteProfile == HayalProfile.MAIN && guideFresh && reminderEntry != null && !isEntryLocked(reminderEntry) &&
                                         program.startMillis > guide.guideNow && hayEpgChannelMatches(program, reminderEntry)) {
-                                        HayTvIconButton(onClick = { epgReminderSelection = reminderEntry to program }, modifier = Modifier.size(32.dp)) {
+                                        HayTvIconButton(onClick = { if(freshGuideNow()&&canManageHayTvSources(context)&&!isEntryLocked(reminderEntry))epgReminderSelection = reminderEntry to program }, modifier = Modifier.size(32.dp)) {
                                             Icon(Icons.Rounded.Notifications, contentDescription = "Programı hatırlat: " + program.title, tint = HayPlayerGold, modifier = Modifier.size(16.dp))
                                         }
                                     }

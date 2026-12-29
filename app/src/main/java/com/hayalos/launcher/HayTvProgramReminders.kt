@@ -82,7 +82,8 @@ internal object HayTvProgramReminders {
     }
 
     /** Called off the main thread. Return success only after the WorkManager enqueue operation succeeds. */
-    @Synchronized fun schedule(ctx: Context, entry: IptvEntry, program: IptvProgram, lead: Int): String? {
+    @Synchronized fun schedule(ctx: Context, entry: IptvEntry, program: IptvProgram, lead: Int,stillFresh:()->Boolean={true}): String? {
+        if(!runCatching(stillFresh).getOrDefault(false))return "Rehber güncelliği değişti."
         if (!isMain(ctx)) return "Hatırlatıcılar yalnızca ana kullanıcı için kullanılabilir."
         if (!notificationsAllowed(ctx)) return "Bildirim iznini ve HayPlayer bildirim kanalını aç."
         if (entry.kind != "live" || hayRadioKind(entry.kind, entry.group, entry.sourceId, url = entry.streamUrl) ||
@@ -102,7 +103,11 @@ internal object HayTvProgramReminders {
             .setInputData(workDataOf("key" to key)).build()
         val reminder = HayTvReminder(key, entry.sourceId, entry.id, entry.name.take(150),
             program.title.take(180), program.startMillis, program.endMillis, at, lead, request.id.toString(), "Planlandı")
+        if(!isMain(ctx)||!runCatching(stillFresh).getOrDefault(false))return "Rehber güncelliği değişti."
         if (!save(ctx, reminder)) return "Hatırlatıcı kaydedilemedi."
+        if(!isMain(ctx)||!runCatching(stillFresh).getOrDefault(false)){
+            save(ctx,reminder.copy(status="Rehber değişti"));return "Rehber güncelliği değişti."
+        }
         return try {
             WorkManager.getInstance(ctx).enqueueUniqueWork("haytv-reminder-$key", ExistingWorkPolicy.REPLACE, request)
                 .result.get(15, TimeUnit.SECONDS)
@@ -127,14 +132,19 @@ internal object HayTvProgramReminders {
         return true
     }
 
+    /** Compatibility entry point for callers that already own verified guide input. */
+    fun rescheduleFromGuide(ctx:Context,sourceId:String,programs:List<IptvProgram>,channelLookup:(String,String)->IptvEntry?):Int=
+        rescheduleFromGuide(ctx,sourceId,programs,{true},channelLookup)
+
     /** Automatically updates pending reminders when updated EPG data shifts a program's broadcast time. */
     @Synchronized fun rescheduleFromGuide(
         ctx: Context,
         sourceId: String,
         programs: List<IptvProgram>,
+        stillFresh:()->Boolean,
         channelLookup: (String, String) -> IptvEntry?
     ): Int {
-        if (!isMain(ctx) || sourceId.isBlank() || programs.isEmpty()) return 0
+        if (!isMain(ctx) || sourceId.isBlank() || programs.isEmpty()||!runCatching(stillFresh).getOrDefault(false)) return 0
         val now = System.currentTimeMillis()
         val active = list(ctx).filter { it.pending && it.sourceId == sourceId }
         if (active.isEmpty()) return 0
@@ -149,6 +159,7 @@ internal object HayTvProgramReminders {
         )
         var changed = 0
         for (update in updates) {
+            if(!isMain(ctx)||!runCatching(stillFresh).getOrDefault(false))break
             val old = update.old
             if (locked(ctx, old.sourceId, old.itemId) || !sourceAllowed(ctx, old.sourceId)) continue
             val request = OneTimeWorkRequestBuilder<HayTvProgramReminderWorker>()
@@ -162,7 +173,9 @@ internal object HayTvProgramReminders {
                 status = "Planlandı",
                 rescheduledAt = now
             )
+            if(!isMain(ctx)||!runCatching(stillFresh).getOrDefault(false))break
             if (!save(ctx, next)) continue
+            if(!isMain(ctx)||!runCatching(stillFresh).getOrDefault(false)){save(ctx,old);break}
             val enqueued = runCatching {
                 WorkManager.getInstance(ctx).enqueueUniqueWork("haytv-reminder-${old.key}", ExistingWorkPolicy.REPLACE, request)
                     .result.get(15, TimeUnit.SECONDS)
