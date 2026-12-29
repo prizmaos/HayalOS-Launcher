@@ -2,7 +2,7 @@
 
 ## 20 tema • Görsel koleksiyon
 
-[![APK sürümleri](https://img.shields.io/badge/APK-S%C3%BCr%C3%BCmler-168264?style=for-the-badge)](https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/releases) [![HayCast](https://img.shields.io/badge/HayCast-PWA-31568D?style=for-the-badge)](https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/tree/main/haycast-pwa) [![Kılavuz](https://img.shields.io/badge/Kullan%C4%B1m-K%C4%B1lavuzu-A87A30?style=for-the-badge)](../HAYALOS-TAM-UYGULAMA-REHBERI.md) [![Destek](https://img.shields.io/badge/Destek-GitLab-485B72?style=for-the-badge)](https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/issues)
+[![APK sürümleri](https://img.shields.io/badge/APK-S%C3%BCr%C3%BCmler-168264?style=for-the-badge)](https://github.com/prizmaos/HayalOS-Updates/releases) [![HayCast](https://img.shields.io/badge/HayCast-PWA-31568D?style=for-the-badge)](index.html#haycast) [![Kılavuz](https://img.shields.io/badge/Kullan%C4%B1m-K%C4%B1lavuzu-A87A30?style=for-the-badge)](../HAYALOS-TAM-UYGULAMA-REHBERI.md) [![Destek](https://img.shields.io/badge/Destek-485B72?style=for-the-badge)](index.html#destek-studyo)
 
 **Önizleme:** Yeni kaynak kodu ile yayımlanmış APK aynı sürüm olmayabilir. Görseller açıkça önceki emülatör veya onaylı tasarım konsepti olarak etiketlidir. Gerçek güncel çekimler yalnız doğrulanmış imzalı APK galerisinde yayımlanır.
 
@@ -27,7 +27,7 @@
 | :---: | :---: | :---: |
 | ![Nova](assets/verified-pr37/kumanda-nova-command.webp) | ![Mosaic](assets/verified-pr37/kumanda-mosaic-pro.webp) | ![Ivory](assets/verified-pr37/kumanda-ivory-lounge.webp) |
 
-[APK sürümleri](https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/releases) · [Kılavuz](../HAYALOS-TAM-UYGULAMA-REHBERI.md) · [Destek](https://gitlab.com/paketlemesistemleri/hayalos-launcher/-/issues) · [E-posta](mailto:info@hayalos.tech)
+[APK sürümleri](https://github.com/prizmaos/HayalOS-Updates/releases) · [Kılavuz](../HAYALOS-TAM-UYGULAMA-REHBERI.md) · [Destek](index.html#destek-studyo) · [E-posta](mailto:info@hayalos.tech)
 
 ## HayPlayer tasarımları
 
@@ -44,7 +44,7 @@
 
 ![Kapak](assets/banners/kapak.png)
 
-HayalOS Launcher, Android TV’de uygulamaları, film ve dizi raflarını, TV ve radyoyu bir araya getiren açık kaynaklı bir ana ekran uygulamasıdır. Kumandayla rafları düzenleyebilir, HayCast ile telefonunuzu kullanabilir ve HayBook’ta kendi kitaplarınızı okuyabilirsiniz.
+HayalOS Launcher, Android TV’de uygulamaları, film ve dizi raflarını, TV ve radyoyu bir araya getiren bir ana ekran uygulamasıdır. Kumandayla rafları düzenleyebilir, HayCast ile telefonunuzu kullanabilir ve HayBook’ta kendi kitaplarınızı okuyabilirsiniz.
 
 - [Tanıtım sitesi](index.html) ve [site içeriği](WEBSITE_CONTENT_TR.md)
 - Forum için [Markdown](FORUM_TR.md), [BBCode](FORUM_BBCODE.txt) ve [düz metin](FORUM_TR.txt)
@@ -56,7 +56,7 @@ https://hayalos.tech · info@hayalos.tech
 
 ## Yeni tasarımlar ve gerçek görüntüler
 
-**GitLab geçişi — 27 Aralık 2026:** Kaynak ve tasarımlar aktarıldı; yeni imzalı APK henüz yayımlanmadı. Önceki yayın / test kayıtları arşivsel kanıtlardır.
+**Genel dağıtım:** HayalOS-Updates, özel kaynak deposundan ayrı yalnız imzalı APK dağıtım kanalıdır. Genel kayıt canlı olarak doğrulanmadıkça indirme bağlantısı verilmez. Önceki yayın/test kayıtları arşivsel kanıtlardır.
 
 ### 20 tema ve kişiselleştirme
 
@@ -115,3 +115,6 @@ Görseller daha önceki gerçek emülatör ve yerel Chromium çekimleridir; son 
 - [Büyük Perde](approved-html/HayalOS-Grand-Theater-AndroidTV.html)
 
 Bu bağlantılar onaylı etkileşimli tasarım dosyalarını açar, APK ekran görüntüsü değildir. Gerçek APK galerisi doğrulama sonrası ayrı yayımlanır.
+
+
+[Genel indirme ve doğrulama merkezi](index.html#dogrulanmis-yayin) · [20 tema karşılaştırma stüdyosu](index.html#gercek-galeri) · [Kullanım, yerel geri bildirim ve görünüm paketi](index.html#destek-studyo). Brüt kaynak özellikleri, konseptler, önceki ekran görüntüleri ve cihazla doğrulanan yeni yayının durumları ayrı değerlendirilir.

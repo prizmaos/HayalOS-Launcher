@@ -1,9 +1,50 @@
 const REPO = 'https://github.com/prizmaos/HayalOS-Launcher';
 const CERT = '89ad589c3971e726de2d11501e6e68655df16c265fdde70c7f9b92d662db8a3f';
 const ABIS = ['universal','arm64-v8a','armeabi-v7a','x86','x86_64'];
-const THEMES = Object.freeze({
-  midnight:'HayalOS', 'skin-nature':'Doğa','skin-islamic':'İslami','skin-space':'Uzay'
+// Static allowlist: paths and provenance are never taken from an imported card.
+const HISTORY='Önceki emülatör · güncel APK değildir';
+const DEBUG='Önceki Android TV debug · #212 · görsel kabul tamamlanmadı';
+const CONCEPT='Onaylı tasarım konsepti · APK çekimi değildir';
+const PROTOTYPE='Onaylı HTML tasarım referansı · APK çekimi değildir';
+const historical=(id,name,concept=null,first=false)=>({
+  name, entries:{
+    home:{type:'image',path:(first?'assets/themes/':'assets/verified-pr37/')+id+'.webp',label:first?HISTORY:DEBUG},
+    settings:{type:'image',path:(first?'assets/themes/':'assets/verified-pr37/')+id+'-settings.webp',label:first?HISTORY:DEBUG},
+    ...(concept?{concept:{type:'image',path:'assets/designs/'+concept+'.webp',label:CONCEPT}}:{})
+  }
 });
+const design=(name,concept)=>({name,entries:{concept:{type:'image',path:'assets/designs/'+concept+'.webp',label:CONCEPT}}});
+const prototype=(name,filename)=>({name,entries:{prototype:{type:'prototype',path:'approved-html/'+filename,label:PROTOTYPE}}});
+const GALLERY=Object.freeze({
+  midnight:historical('midnight','HayalOS',null,true),
+  'skin-nature':historical('skin-nature','Doğa',null,true),
+  'skin-islamic':historical('skin-islamic','İslami',null,true),
+  'skin-space':historical('skin-space','Uzay',null,true),
+  'skin-aurora-glass':historical('skin-aurora-glass','Kuzey Işığı Camı','aurora-glass'),
+  'skin-obsidian-cinema':historical('skin-obsidian-cinema','Obsidyen Sinema','obsidian-cinema'),
+  'skin-solar-luxe':historical('skin-solar-luxe','Güneş Işıltısı','solar-luxe'),
+  'skin-nova-command':historical('skin-nova-command','Yıldız Komuta','nova-command'),
+  'skin-mosaic-pro':historical('skin-mosaic-pro','Mozaik','mosaic-pro'),
+  'skin-ivory-lounge':historical('skin-ivory-lounge','Fildişi Salonu','ivory-lounge'),
+  'skin-aurora-tv':historical('skin-aurora-tv','Kuzey Işığı TV','aurora-tv'),
+  'skin-gold-vista':historical('skin-gold-vista','Altın Manzara','gold-vista'),
+  'web-aurora-experience':design('Kuzey Işığı Deneyimi','web-aurora-experience'),
+  'web-signature-studio':design('İmza Stüdyosu','web-signature-studio'),
+  'eclipse-orbit':prototype('Tutulma Yörüngesi','HayalOS-Eclipse-Orbit-3D.html'),
+  'terra-atelier':prototype('Toprak Atölyesi','HayalOS-Terra-Atelier-3D.html'),
+  'gold-aurora':prototype('Altın Şafak','HayalOS-Gold-Aurora-Reference.html'),
+  'sky-cloud':prototype('Bulut Gökyüzü','HayalOS-Sky-Cloud-AndroidTV.html'),
+  'neon-circuit':prototype('Neon Devre','HayalOS-Neon-Circuit-AndroidTV.html'),
+  'grand-theater':prototype('Büyük Perde','HayalOS-Grand-Theater-AndroidTV.html')
+});
+const THEMES=Object.freeze(Object.fromEntries(Object.entries(GALLERY).map(([id,v])=>[id,v.name])));
+export function galleryViews(theme) {
+  return typeof theme==='string'&&Object.hasOwn(GALLERY,theme)?Object.keys(GALLERY[theme].entries):[];
+}
+export function galleryEntry(theme,view) {
+  if(!galleryViews(theme).includes(view))return null;
+  return {...GALLERY[theme].entries[view],name:GALLERY[theme].name};
+}
 const CATEGORY = ['Player','HayCast','HayBook','Ana ekran / tema','Ayarlar','Kurulum / güncelleme','Diğer'];
 const hex = (value,size) => typeof value==='string'&&new RegExp('^[a-f0-9]{'+size+'}$').test(value);
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -40,8 +81,8 @@ export function feedbackDraft(data){
 }
 export function validateThemeCard(card){
   return plain(card)&&Object.keys(card).sort().join(',')==='format,note,theme,view'&&card.format==='hayalos-design-card-v1'&&
-  Object.hasOwn(THEMES,card.theme)&&['home','settings'].includes(card.view)&&typeof card.note==='string'&&card.note.length<=240&&
-  !/[\x00-\x1f\x7f]/.test(card.note)&&!/(https?:\/\/|vless:\/\/|bearer\s|\b(?:password|token|secret|parola)\s*[:=])/i.test(card.note);
+  !!galleryEntry(card.theme,card.view)&&typeof card.note==='string'&&card.note.length<=240&&
+  !/[\x00-\x1f\x7f]/.test(card.note)&&!/(?:[a-z][a-z0-9+.-]*:\/\/|bearer\s|\b(?:password|token|secret|parola|api[_ -]?key|access[_ -]?token)\s*[:=])/i.test(card.note);
 }
 export const themeNames=THEMES;
 export const categories=Object.freeze(CATEGORY);
@@ -64,4 +105,109 @@ export function parseNativePack(text){
     seen.add(key);values.push({key,value});
   }
   return {theme:lines[1].slice(6),values};
+}
+
+/** Public channel only. A metadata match is NOT independent APK signer verification. */
+export const PUBLIC_PAGE='https://github.com/prizmaos/HayalOS-Updates/releases';
+const PUBLIC_API='https://api.github.com/repos/prizmaos/HayalOS-Updates/releases';
+const PUBLIC_LIMIT=1024*1024;
+const PUBLISH_RE=/^4\.4\.0-ci\.([1-9]\d{0,9})$/;
+function publishedVersion(version) {
+  const match=typeof version==='string'?PUBLISH_RE.exec(version):null;
+  if(!match)return null;
+  const run=Number(match[1]);
+  return Number.isSafeInteger(run)&&run>=100000&&run+9<=2147483647?version:null;
+}
+export function publicAliasVersion(item){
+  if(!plain(item)||item.tag_name!=='latest'||item.draft!==false||item.html_url!==PUBLIC_PAGE+'/tag/latest'
+    ||typeof item.name!=='string'||!item.name.startsWith('HayalOS '))return null;
+  return publishedVersion(item.name.slice(8));
+}
+export function parsePublicRelease(item,version) {
+  if(!publishedVersion(version)||!plain(item)||item.tag_name!=='v'+version||item.name!=='HayalOS '+version
+    ||item.draft!==false||item.html_url!==PUBLIC_PAGE+'/tag/v'+version||!Array.isArray(item.assets)||item.assets.length!==ABIS.length)return null;
+  const assets=[];
+  for(const abi of ABIS) {
+    const name='HayalOS-'+version+(abi==='universal'?'':'-'+abi)+'.apk';
+    const matches=item.assets.filter(a=>plain(a)&&a.name===name);
+    if(matches.length!==1)return null;
+    const a=matches[0],digest=typeof a.digest==='string'&&a.digest.startsWith('sha256:')?a.digest.slice(7):null;
+    if(a.state!=='uploaded'||!Number.isSafeInteger(a.size)||a.size<=0||a.size>350*1024*1024||!hex(digest,64)
+      ||a.browser_download_url!==PUBLIC_PAGE+'/download/v'+version+'/'+name
+      ||typeof a.url!=='string'||!a.url.startsWith(PUBLIC_API+'/assets/')
+      ||!/^\d+$/.test(a.url.slice((PUBLIC_API+'/assets/').length)))return null;
+    assets.push({abi,name,bytes:a.size,url:a.browser_download_url,sha256:digest});
+  }
+  const published=typeof item.published_at==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(item.published_at)&&Number.isFinite(Date.parse(item.published_at))?item.published_at:null;
+  const notes=typeof item.body==='string'?item.body.slice(0,2000):'';
+  return {version,versionCode:Number(version.split('.').at(-1))+9,published,notes,url:item.html_url,assets};
+}
+export class PublicReleaseError extends Error {
+  constructor(code){super(code);this.code=code;}
+}
+async function readPublicJson(url,fetcher){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+  try{
+    const response=await fetcher(url,{method:'GET',credentials:'omit',redirect:'error',cache:'no-store',
+      referrerPolicy:'no-referrer',signal:controller.signal,headers:{Accept:'application/vnd.github+json'}});
+    if(response.status===404)throw new PublicReleaseError('unavailable');
+    if(response.status===403||response.status===429)throw new PublicReleaseError('rate-limited');
+    if(response.status!==200)throw new PublicReleaseError('network');
+    if(response.url&&response.url!==url)throw new PublicReleaseError('invalid');
+    const header=response.headers?.get('content-length');
+    if(header&&(!/^\d+$/.test(header)||Number(header)>PUBLIC_LIMIT))throw new PublicReleaseError('invalid');
+    if(!response.body?.getReader)throw new PublicReleaseError('invalid');
+    const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let size=0,body='';
+    try{
+      while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;
+        if(size>PUBLIC_LIMIT)throw new PublicReleaseError('invalid');
+        body+=decoder.decode(part.value,{stream:true});
+      }
+      body+=decoder.decode();
+    }finally{try{await reader.cancel();}catch{}reader.releaseLock();}
+    try{return JSON.parse(body);}catch{throw new PublicReleaseError('invalid');}
+  }catch(error){if(error instanceof PublicReleaseError)throw error;
+    throw new PublicReleaseError(controller.signal.aborted?'timeout':'network');
+  }finally{clearTimeout(timer);}
+}
+// Called on explicit user action. No private fallback and no persisted stale "latest".
+export async function currentPublicRelease(fetcher=globalThis.fetch){
+  const alias=await readPublicJson(PUBLIC_API+'/tags/latest',fetcher);
+  const version=publicAliasVersion(alias);if(!version)throw new PublicReleaseError('invalid');
+  const exact=await readPublicJson(PUBLIC_API+'/tags/v'+version,fetcher);
+  const release=parsePublicRelease(exact,version);if(!release)throw new PublicReleaseError('invalid');
+  return release;
+}
+export async function publicReleaseHistory(fetcher=globalThis.fetch){
+  const raw=await readPublicJson(PUBLIC_API+'?per_page=10',fetcher);
+  if(!Array.isArray(raw)||raw.length>10)throw new PublicReleaseError('invalid');
+  const parsed=[],seen=new Set();
+  for(const item of raw){
+    const version=typeof item?.tag_name==='string'?item.tag_name.slice(1):'';
+    const record=parsePublicRelease(item,version);
+    if(record&&!seen.has(version)){seen.add(version);parsed.push(record);}
+  }
+  return parsed.sort((a,b)=>b.versionCode-a.versionCode);
+}
+// Return a canonical data-only file, never execute or apply it.
+export function nativePackCopy(text) {
+  const pack=parseNativePack(text);if(!pack)return null;
+  return ['HAYALOS_THEME_APPEARANCE_V1','THEME='+pack.theme,...pack.values.map(v=>v.key+'='+v.value)].join('\n');
+}
+const TRACK_STATUS=Object.freeze(['draft','sent-by-user','waiting','resolved']);
+export function supportRecord(data){
+  if(!plain(data)||!CATEGORY.includes(data.category)||!TRACK_STATUS.includes(data.status))return null;
+  try{
+    const version=clean(data.version,60,true),ref=clean(data.reference,48);
+    if(!/^[0-9][A-Za-z0-9.+_-]{0,59}$/.test(version))return null;
+    if(ref&&!/^[A-Za-z0-9#_.-]{1,48}$/.test(ref))return null;
+    if(typeof data.date!=='string'||!/^\d{4}-\d\d-\d\d$/.test(data.date))return null;
+    const dt=new Date(data.date+'T00:00:00Z');if(!Number.isFinite(dt.valueOf())||dt.toISOString().slice(0,10)!==data.date)return null;
+    return {format:'hayalos-support-record-v1',category:data.category,version,status:data.status,reference:ref,date:data.date};
+  }catch{return null;}
+}
+export function parseSupportRecord(data){
+  if(!plain(data)||Object.keys(data).sort().join(',')!=='category,date,format,reference,status,version'
+    ||data.format!=='hayalos-support-record-v1')return null;
+  return supportRecord(data);
 }

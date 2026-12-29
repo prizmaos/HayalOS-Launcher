@@ -2,7 +2,11 @@
 
 [hayalos.tech](https://hayalos.tech) · [info@hayalos.tech](mailto:info@hayalos.tech) · [İmzalı ön sürüm kurulum rehberi](promotion/INSTALLATION_GUIDE.md)
 
-## Doğrulanmış sürüm
+## Genel APK kontrolü
+
+[Genel HayalOS-Updates yayını](https://github.com/prizmaos/HayalOS-Updates/releases) ve [İndirme Merkezi](promotion/index.html#dogrulanmis-yayin) üzerinden yalnız tam APK ve SHA-256 kaydı doğrulanan paketi seçin. Eski özel depo adresinden yeni genel kanala bir defalık aynı imzalı yerinde güncelleme gerekebilir. Uygulamayı kaldırmayın. Genel yayın erişilebilir değilse bekleyin; eski özel kayıtla karıştırmayın.
+
+## Doğrulanmış tarihsel özel arşiv
 
 28 Aralık 2026: [4.4.0-ci.100012 imzalı APK ve tüm mimariler](https://github.com/prizmaos/HayalOS-Launcher/releases/tag/v4.4.0-ci.100012). 111 emülatör testi ve Android 13 çalışma testi başarılı; gerçek TV/telefon kabulü ayrıdır. Özel depo erişimi gerekir. [Güncel kurulum, gerçek ekran görüntüleri, destek ve güncelleme rehberi](HAYALOS-TAM-UYGULAMA-REHBERI.md#doğrulanmış-28-aralık-2026-sürümü).
 

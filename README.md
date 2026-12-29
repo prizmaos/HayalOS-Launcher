@@ -4,19 +4,21 @@
 
 # HayalOS Launcher
 
-HayalOS Launcher, Android TV’de uygulamaları, film ve dizi raflarını, TV ve radyoyu bir araya getiren açık kaynaklı bir ana ekran uygulamasıdır. Kumandayla rafları düzenleyebilir, HayCast ile telefonunuzu kullanabilir ve HayBook’ta kendi kitaplarınızı okuyabilirsiniz.
+HayalOS Launcher, Android TV’de uygulamaları, film ve dizi raflarını, TV ve radyoyu bir araya getiren bir ana ekran uygulamasıdır. Kumandayla rafları düzenleyebilir, HayCast ile telefonunuzu kullanabilir ve HayBook’ta kendi kitaplarınızı okuyabilirsiniz.
 
 
 <p align="center">
-  <a href="https://github.com/prizmaos/HayalOS-Launcher/releases"><img alt="APK indir" src="https://img.shields.io/badge/APK-%C4%B0ndir-187a50?style=for-the-badge"></a>
+  <a href="https://github.com/prizmaos/HayalOS-Updates/releases"><img alt="APK indir" src="https://img.shields.io/badge/APK-%C4%B0ndir-187a50?style=for-the-badge"></a>
   <a href="https://github.com/prizmaos/HayalOS-Launcher/tree/main/haycast-pwa"><img alt="PWA kumanda" src="https://img.shields.io/badge/HayCast-PWA-274b77?style=for-the-badge"></a>
   <a href="docs/HAYALOS-TAM-UYGULAMA-REHBERI.md"><img alt="Kullanım kılavuzu" src="https://img.shields.io/badge/Kullan%C4%B1m-K%C4%B1lavuzu-a77a31?style=for-the-badge"></a>
   <a href="https://github.com/prizmaos/HayalOS-Launcher/issues"><img alt="Destek ve hata bildir" src="https://img.shields.io/badge/Destek-Hata%20bildir-3b4252?style=for-the-badge"></a>
 </p>
 
-**[hayalos.tech](https://hayalos.tech)** · [Tanıtım](docs/promotion/README_TR.md) · [İletişim: info@hayalos.tech](mailto:info@hayalos.tech) · [Kaynak kod ve sürümler](https://github.com/prizmaos/HayalOS-Launcher/releases)
+**[hayalos.tech](https://hayalos.tech)** · [Tanıtım](docs/promotion/README_TR.md) · [İletişim: info@hayalos.tech](mailto:info@hayalos.tech) · [Herkese açık APK ve yayın notları](https://github.com/prizmaos/HayalOS-Updates/releases)
 
-> **28 Aralık 2026 — doğrulanmış sürüm:** [4.4.0-ci.100012](https://github.com/prizmaos/HayalOS-Launcher/releases/tag/v4.4.0-ci.100012), orijinal imza, 111/111 Android TV emülatör testi ve Android 13 çalışma testi başarılı. [Universal APK](https://github.com/prizmaos/HayalOS-Launcher/releases/download/latest/HayalOS-latest.apk) · [SHA-256](docs/promotion/APK_SHA256.txt). Özel GitHub deposunda yetkili hesap gerekir. Fiziksel cihaz kabulü ve isteğe bağlı eski HayBook arşivi henüz tamamlanmadı.
+> **Genel APK kanalı:** [HayalOS-Updates](https://github.com/prizmaos/HayalOS-Updates/releases) yalnız imzalı APK ve sürüm notları içindir; özel kaynak deposu ayrıdır. Yayımlanmamış veya eksik paket güncel olarak gösterilmez. [İndirme merkezi](docs/promotion/index.html#dogrulanmis-yayin), cihaz mimarisini seçme, canlı genel yayın doğrulaması ve yerel SHA-256 denetimi sunar. Eski özel adresi kullanan cihazda ilk kez aynı imzalı genel APK'yı mevcut uygulama üzerine kurmak gerekebilir. Uygulamayı silmeyin.
+
+> **28 Aralık 2026 — tarihli özel arşiv:** 4.4.0-ci.100012, orijinal imza, 111/111 Android TV emülatör testi ve Android 13 çalışma testi başarılı. [Tarihsel SHA-256 kaydı](docs/promotion/APK_SHA256.txt). Bu kayıt yeni genel yayını veya fiziksel cihaz kabulünü kanıtlamaz.
 
 [Android TV doğrulama sonuçları](https://github.com/prizmaos/HayalOS-Launcher/actions/runs/52362266426) · [İmzalı APK yayın kontrolü](https://github.com/prizmaos/HayalOS-Launcher/actions/runs/52362266420)
 
@@ -40,9 +42,9 @@ HayalOS Launcher, Android TV’de uygulamaları, film ve dizi raflarını, TV ve
 
 [Güncel kalan işler](docs/roadmap/REMAINING_WORK_2026-12-28.md) · [Görev takibi](docs/MASTER_TASK_CHECKLIST.md) · [Kumanda ekranları (v71 çekimleri)](docs/screenshots/pwa-v71/) · [Tasarım referansları](docs/design-references/)
 
-Kaynak kodundaki yenilikler ile yayımlanan APK sürümü farklı olabilir. [Resmî GitHub yayın geçmişi](https://github.com/prizmaos/HayalOS-Launcher/releases) esas alınır. [Görsel doğrulama ve destek merkezi](docs/promotion/index.html) gerçek emülatör arşivlerini, yerel karşılaştırmayı ve tarihli APK SHA-256 kayıtlarını içerir.
+Kaynak kodundaki yenilikler ile yayımlanan APK sürümü farklı olabilir. [Resmî genel yayın geçmişi](https://github.com/prizmaos/HayalOS-Updates/releases) esas alınır. [Görsel doğrulama ve destek merkezi](docs/promotion/index.html) gerçek emülatör arşivlerini, yerel karşılaştırmayı ve tarihli APK SHA-256 kayıtlarını içerir.
 
-| 20 tema | 9 kumanda görünümü | 7 ortak + temaya özel Player görünümü | 610 denetlenen ayar satırı |
+| 20 tema | 9 kumanda görünümü | 7 ortak + temaya özel Player görünümü | Ayar kayıtları |
 | --- | --- | --- | --- |
 | Yıldız Komuta, Mozaik, Fildişi Salonu | Klasik ve premium PWA seçenekleri | Atlas / Prism / Signature / İçeriğe Özel ve önceki düzenler | Denetim kapsamı |
 
@@ -60,13 +62,13 @@ HayRadio Mini üst/alt şerit ve sol/sağ panel olarak çalışır. Gece modu, u
 
 Kişisel kitaplar, indirilenler, çocuk kitaplığı, sınav merkezi, okuma konumu, sesli okuma, kitap vitrini ve seçili kitap detayları. PDF/OCR ve çeviri için uygun bileşen gerekebilir.
 
-### HayCast ve PWA v78 (kaynak)
+### HayCast ve PWA (kaynak)
 
 QR ile eşleştirme, cihaz izinleri, ekran yansıtma, medya paylaşımı, klavye, dokunmatik alan ve fiziksel kumanda komutları. Dokuz seçilebilir kumanda görünümü: önceki altı seçenek ve Yıldız Komuta, Mozaik, Fildişi Salonu. Yeni temalarda eşleştirme QR kodu uygun görünümü önerir. Otomatik JPEG ekran karelerinde %35–85 kalite ve 1–8 sn yenileme; WebRTC ayrı çalışır.
 
 ### Ayarlar ve kumanda
 
-419 katalog satırı hedeflenen otomatik denetim kapsamındadır; bu sayı doğrulanmış bağımsız özellik sayısı değildir. Kategoriler bileşene göre ayrılır; arama, kapsamlı uzun basma düzenleyicileri, geri alma, sıfırlama onayı, ayar kalıcılığı ve kumanda odak geçişleri desteklenir.
+Ayar kayıtları sürüme göre değişir; kayıt sayısı bağımsız özellik veya fiziksel cihazda doğrulanmış işlev sayısı değildir. Kategoriler bileşene göre ayrılır; arama, kapsamlı uzun basma düzenleyicileri, geri alma, sıfırlama onayı, ayar kalıcılığı ve kumanda odak geçişleri desteklenir.
 
 ### Kurulum, sistem araçları ve Galeri
 
@@ -91,7 +93,7 @@ Yeni imzalı sürümün tüm ekran çekimleri doğrulanıyor. Tamamlanan set, s�
 
 ## Android 8 ve üzeri için APK
 
-[Güncel APK ve sürüm kayıtları](https://github.com/prizmaos/HayalOS-Launcher/releases) — Universal, ARM64, ARMv7, x86 ve x86_64 seçeneklerini yayımlanan sürümün kendi dosya listesinden seçin. APK imzası, boyutu ve SHA-256 bilgisi varsa seçilen paketin kaydından kontrol edin.
+[Genel APK ve sürüm kayıtları](https://github.com/prizmaos/HayalOS-Updates/releases) — Universal, ARM64, ARMv7, x86 ve x86_64 seçeneklerini yayımlanan sürümün kendi dosya listesinden seçin. İndirme merkezi yalnız tam dosya listesi, tam adres, boyut ve SHA-256 metaverisi eşleştiğinde bağlantıyı açar. Android paket ve imza doğrulamasını ayrıca yapar.
 
 Android TV, Google TV, Mi Box, Mi Stick, Fire TV Stick, telefon ve tablet hedeflenir. Fiziksel cihaz ve üretici desteği değişir.
 
@@ -122,7 +124,7 @@ Geniş ekranlarda kategori menüsünü, dikey telefonda kategori sayfasını kul
 ## Kurulum ve kullanım
 
 1. Ayarlarınızın ve kişisel dosyalarınızın yedeğini alın. Android 8 veya üstünü kullandığınızı doğrulayın.
-2. [GitHub sürümlerinden](https://github.com/prizmaos/HayalOS-Launcher/releases) cihazınızın Android mimarisine uyan imzalı paketi indirin. Emin değilseniz Universal seçin. Ön sürüm etiketine dikkat edin.
+2. [Genel GitHub sürümlerinden](https://github.com/prizmaos/HayalOS-Updates/releases) cihazınızın Android mimarisine uyan imzalı paketi indirin. Emin değilseniz Universal seçin. Ön sürüm etiketine dikkat edin.
 3. APK dosya özetini ilgili kayıttaki SHA-256 ile karşılaştırın. Mevcut kurulumla imza uyuşmuyorsa işlemi durdurun. Uygulamayı silmek verilerinizi kaybettirebilir.
 4. Sistem kurulum ekranından onay verin. Sadece kullandığınız dosya yöneticisine geçici yükleme izni tanıyın. İşlem bitince izni kapatın.
 5. İlk açılışta temayı ve gerekli izinleri seçin. Varsayılan ana ekran seçimi üreticiye bağlıdır. Seçim yoksa uygulamayı normal yoldan başlatın.
