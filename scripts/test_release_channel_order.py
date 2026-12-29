@@ -17,12 +17,21 @@ class ReleaseChannelOrder(unittest.TestCase):
             "Aynı commit için Android TV testlerinin geçtiğini doğrula",
             "Publish signed build for optional in-app update",
             "Update permanent latest signed APK link",
+            "Publish verified signed APKs to public update channel",
             "Publish signed debug build for in-app debug updates",
             "Update permanent latest debug APK link",
         ]
         positions = [PUBLISH.index("- name: " + name) for name in names]
         self.assertEqual(sorted(positions), positions)
         self.assertNotIn("continue-on-error:", PUBLISH)
+
+    def test_public_binary_channel_uses_exact_verified_digest_and_own_token(self):
+        public = PUBLISH.split("- name: Publish verified signed APKs to public update channel", 1)[1].split("- name: Publish signed debug build", 1)[0]
+        self.assertIn("secrets.HAYALOS_PUBLIC_RELEASE_TOKEN", public)
+        self.assertNotIn("github.token", public)
+        self.assertIn("needs.release-runtime-test.outputs.tested_sha256", public)
+        self.assertIn("scripts/publish_public_updates.py", public)
+        self.assertIn("--tested-digest", public)
 
     def test_missing_optional_archives_cannot_block_the_signed_update_channel(self):
         self.assertNotIn("Publish verified on-demand HayBook editions", PUBLISH)

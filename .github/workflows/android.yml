@@ -81,6 +81,8 @@ jobs:
         run: |
           python3 scripts/check_launcher_regressions.py
           python3 scripts/test_release_channel_order.py
+          python3 scripts/test_publish_public_updates.py
+          python3 scripts/test_public_update_client.py
           python3 scripts/test_release_sequence.py
           python3 -m unittest discover -s scripts -p test_release_runtime_boot.py
           python3 -m unittest discover -s scripts -p test_storage_warning_contract.py
@@ -535,6 +537,17 @@ jobs:
             exit 1
           fi
           exit 0
+
+      # Only verified stable APK files cross to the dedicated public binary channel.
+      # No source tree, private release notes, debug build, or signing credentials.
+      - name: Publish verified signed APKs to public update channel
+        env:
+          GH_TOKEN: ${{ secrets.HAYALOS_PUBLIC_RELEASE_TOKEN }}
+          DIGEST: ${{ needs.release-runtime-test.outputs.tested_sha256 }}
+        run: |
+          set -euo pipefail
+          python3 scripts/publish_public_updates.py --run "$HAYALOS_RELEASE_RUN" \
+            --directory app/build/outputs/apk/release --tested-digest "$DIGEST"
 
       - name: Publish signed debug build for in-app debug updates
         env:

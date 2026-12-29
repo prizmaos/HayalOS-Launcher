@@ -287,6 +287,7 @@ fun UpdateCenterPage(ui: UiCtx, onBack: () -> Unit) {
                         when {
                             checking -> "KONTROL EDİLİYOR"
                             check?.failed == true -> "BAĞLANTI HATASI"
+                            check?.fromCache == true -> "SON DOĞRULANAN YAYIN"
                             isNewer -> "YENİ SÜRÜM HAZIR"
                             else -> "SÜRÜM DURUMU"
                         },
@@ -299,6 +300,7 @@ fun UpdateCenterPage(ui: UiCtx, onBack: () -> Unit) {
                             checking -> "Yayın bilgileri alınıyor…"
                             check?.failed == true -> "Kontrol başarısız"
                             isNewer -> release?.tag.orEmpty()
+                            check?.fromCache == true -> "Yeni kontrol gerekli"
                             else -> "Yeni uygun sürüm yok"
                         },
                         color = homeInk(LocalTheme.current),
@@ -310,7 +312,7 @@ fun UpdateCenterPage(ui: UiCtx, onBack: () -> Unit) {
                     Text("Son kontrol denemesi: $checkedText", color = homeMuted(LocalTheme.current), fontSize = 8.sp)
                 }
             }
-            if (check?.failed == true) Text(check?.message.orEmpty(), color = updateErrorColor(), fontSize = 9.sp)
+            if (check?.failed == true || check?.fromCache == true) Text(check?.message.orEmpty(), color = if (check?.failed == true) updateErrorColor() else homeMuted(LocalTheme.current), fontSize = 9.sp)
         }
 
         UpdateGlassCard(Modifier.fillMaxWidth()) {
@@ -318,7 +320,7 @@ fun UpdateCenterPage(ui: UiCtx, onBack: () -> Unit) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(if (isNewer) "YAYIN BİLGİSİ" else "SÜRÜM NOTU", color = hues.a, fontSize = 8.sp, fontWeight = FontWeight.Black)
                     Text(release?.title ?: if (checking) "Sürüm bilgisi bekleniyor" else "Yeni yayın bulunamadı", color = homeInk(LocalTheme.current), fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(release?.let { "${it.tag} • ${updateDateLabel(it.publishedAt)}" } ?: (check?.message ?: "Yayın kataloğu kontrol edilmedi."), color = homeMuted(LocalTheme.current), fontSize = 8.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(release?.let { "${it.tag} • ${updateDateLabel(it.publishedAt)} • " + if (it.source == HayalUpdateSource.PUBLIC) "Genel yayın" else "Özel yayın" } ?: (check?.message ?: "Yayın kataloğu kontrol edilmedi."), color = homeMuted(LocalTheme.current), fontSize = 8.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 CircularUpdateAction(
                     title = if (externalState == "completed") "İndirildi" else "APK indir",
@@ -717,7 +719,8 @@ private fun GeminiAccessSetting(context: Context, onChanged: () -> Unit) {
         configured = status.first
         hasStored = status.second
     }
-    GlassButton(if (configured) "GitHub erişimini yönet" else "GitHub erişimi (depo sahibi)",
+    Text(if (configured) "Yetkili özel dağıtım seçili." else "Resmî genel imzalı dağıtım; normal cihazlarda anahtar gerekmez.", color = homeMuted(LocalTheme.current), fontSize = 11.sp)
+    GlassButton(if (configured) "Özel GitHub erişimini yönet" else "Özel GitHub erişimi (depo sahibi)",
         Icons.Rounded.Settings, Modifier.fillMaxWidth()) { editing = true }
     if (!editing) return
 
@@ -747,7 +750,7 @@ private fun GeminiAccessSetting(context: Context, onChanged: () -> Unit) {
         title = { Text("GitHub erişimi (depo sahibi)") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Destek • info@hayalos.tech\nGenel imzalı dağıtım kanalı henüz yapılandırılmadı. Bu özel depo erişimi yalnızca yetkili depo sahipleri içindir; prizmaos/HayalOS-Launcher için Contents → Read-only izinli kısa süreli fine-grained anahtar kullanılabilir. Anahtar cihazda şifreli saklanır; kimseyle paylaşma.")
+                Text("Destek • info@hayalos.tech\nNormal sürümler için resmî genel imzalı dağıtım kullanılır. Özel depo erişimi isteğe bağlıdır ve yalnızca yetkili depo sahipleri içindir; prizmaos/HayalOS-Launcher için Contents → Read-only izinli kısa süreli fine-grained anahtar kullanılabilir. Anahtar cihazda şifreli saklanır; kimseyle paylaşma.")
                 androidx.compose.material3.OutlinedTextField(
                     value = input, onValueChange = { input = it }, enabled = !busy, singleLine = true,
                     label = { Text("GitHub okuma anahtarı") },
