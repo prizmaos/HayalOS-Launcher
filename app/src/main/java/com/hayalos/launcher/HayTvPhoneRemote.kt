@@ -35,8 +35,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * The server is started only after the user explicitly opens the pairing dialog.
  */
 internal data class HayCastRemoteItem(val sourceId: String, val id: String, val title: String, val kind: String, val group: String)
-internal data class HayCastPairingRequest(val id: String, val deviceName: String)
-internal data class HayCastPairedDevice(val id: String, val deviceName: String, val scopes: Set<String>, val connectedAt: Long, val isRelay: Boolean)
+internal data class HayCastPairingRequest(val id: String, val deviceName: String, val isRelay: Boolean = false)
+internal data class HayCastPairedDevice(val id: String, val deviceName: String, val scopes: Set<String>, val connectedAt: Long, val isRelay: Boolean, val guestMinutes: Int = 0, val expiresAt: Long? = null)
 
 internal object HayTvPhoneRemote {
     private val mutableCommands = MutableSharedFlow<String>(extraBufferCapacity = 32)
@@ -115,7 +115,17 @@ internal object HayTvPhoneRemote {
         activeConnectionUrl="http://$serverHostAddress:$port/pair#token=$fresh"
         return activeConnectionUrl
     }
-    private data class BrowserDeviceSession(val id: String, val deviceName: String, val cookie: String, val createdAt: Long, val isRelay: Boolean = false, val localBootstrapHash:String?=null, @field:Volatile var approved: Boolean = false, @field:Volatile var scopes: Set<String> = emptySet(), @field:Volatile var relayTokenHash: String? = null, @field:Volatile var processing: Boolean = false, var lastRemoteCommandAt: Long = -1000L) {
+    private data class BrowserDeviceSession(val id: String, val deviceName: String, val cookie: String, val createdAt: Long, val isRelay: Boolean = false, val localBootstrapHash:String?=null, @field:Volatile var approved: Boolean = false, @field:Volatile var scopes: Set<String> = emptySet(), @field:Volatile var relayTokenHash: String? = null, @field:Volatile var processing: Boolean = false, var lastRemoteCommandAt: Long = -1000L, @field:Volatile var guestMinutes: Int = 0, @field:Volatile var guestWindow: HayCastGuestPolicy.Window? = null, @field:Volatile var relayExpiresAt: Long? = null) {
+        fun guestActive(wall: Long = System.currentTimeMillis()): Boolean =
+            guestMinutes == 0 || (guestMinutes in HayCastGuestPolicy.allowedMinutes && scopes == setOf(SCOPE_REMOTE) &&
+                if (isRelay) relayExpiresAt?.let { it > wall } == true
+                else HayCastGuestPolicy.remainingMillis(guestWindow, wall, android.os.SystemClock.elapsedRealtime()) > 0L)
+
+        fun sessionExpiry(wall: Long = System.currentTimeMillis()): Long? =
+            if (isRelay) relayExpiresAt
+            else if (guestMinutes == 0) createdAt + 24L * 60 * 60 * 1000
+            else wall + HayCastGuestPolicy.remainingMillis(guestWindow, wall, android.os.SystemClock.elapsedRealtime())
+
         // Independent from the authentication cookie. Never forward local SDP to the relay.
         val liveId by lazy { "10ca1000" + java.util.UUID.randomUUID().toString().replace("-", "") +
             java.util.UUID.randomUUID().toString().replace("-", "").take(24) }
@@ -796,6 +806,9 @@ internal object HayTvPhoneRemote {
                                 .put("deviceName", device.deviceName)
                                 .put("tvName", android.os.Build.MODEL.take(80))
                                 .put("connected", true)
+                                .put("guestMinutes", if (device.approved) device.guestMinutes else 0)
+                                .put("expiresAt", if (device.approved) device.sessionExpiry() ?: JSONObject.NULL else JSONObject.NULL)
+                                .put("serverTimeMs", System.currentTimeMillis())
                                 .put("scopes", org.json.JSONArray().apply { device.scopes.sorted().forEach { put(it) } })
                                 .toString()).apply { addHeader("Cache-Control", "no-store") }
                         }
@@ -903,6 +916,8 @@ internal object HayTvPhoneRemote {
                                 val requiredScope = requiredScopeForAction(action)
                                 if (!isAllowedRemoteAction(action)) {
                                     newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json", "{\"ok\":false}")
+                                } else if (browserDeviceSession(session)?.guestMinutes?.let { it > 0 } == true && !HayCastGuestPolicy.allowsAction(action)) {
+                                    newFixedLengthResponse(Response.Status.FORBIDDEN, "application/json", JSONObject().put("ok", false).put("error", "Misafir kumandasında bu tuş kapalı.").toString())
                                 } else if (context != null && !HayalSections.enabled(context, "player") &&
                                     action in setOf("open_haytv", "epg", "pip", "sources", "channel_prev", "channel_next", "favorite_toggle", "lock_controls")) {
                                     newFixedLengthResponse(Response.Status.FORBIDDEN, "application/json", "{\"ok\":false,\"error\":\"HayPlayer TV ayarlarında kapalı.\"}")
@@ -1141,6 +1156,7 @@ internal object HayTvPhoneRemote {
         deviceSessions.values
             .filter { device ->
                 when {
+                    device.approved && !device.guestActive(now) -> true
                     device.approved && device.isRelay -> false
                     device.approved -> now - device.createdAt >= 24L * 60 * 60 * 1000
                     else -> isPendingSessionExpired(device.createdAt, now)
@@ -1201,7 +1217,7 @@ internal object HayTvPhoneRemote {
         val supplied = session.parameters["token"]?.firstOrNull().orEmpty()
         val now = System.currentTimeMillis()
         val device = browserDeviceSession(session)
-        if (expected.isBlank()) return false
+        if (expected.isBlank() || device?.guestActive(now) == false) return false
         if (device != null && !device.isRelay) {
             return isLocalCookieValid(device.approved, device.createdAt, sessionExpiresAt, now) &&
                 (device.approved||invitationActive()) &&
@@ -1251,7 +1267,7 @@ internal object HayTvPhoneRemote {
 
     private fun isAuthorized(session: NanoHTTPD.IHTTPSession, requiredScope: String? = null): Boolean {
         val device = browserDeviceSession(session) ?: return false
-        return device.approved && isTokenValid(session) && (requiredScope == null || requiredScope in device.scopes)
+        return device.approved && isTokenValid(session) && (device.guestMinutes == 0 || HayCastGuestPolicy.allowsPath(session.uri)) && (requiredScope == null || requiredScope in device.scopes)
     }
 
     internal fun isNativeGamepadAction(action: String): Boolean {
@@ -1278,7 +1294,7 @@ internal object HayTvPhoneRemote {
     @Synchronized
     fun approvePairing(requestId: String, scopes: Set<String> = setOf(SCOPE_REMOTE)) {
         val device = deviceSessions[requestId] ?: return
-        if (!device.approved && (device.isRelay || (invitationActive()&&isLocalCookieValid(false, device.createdAt, sessionExpiresAt, System.currentTimeMillis())))) {
+        if (!device.approved && !device.processing && device.guestMinutes == 0 && (device.isRelay || (invitationActive()&&isLocalCookieValid(false, device.createdAt, sessionExpiresAt, System.currentTimeMillis())))) {
             device.scopes = sanitizeApprovedScopes(scopes)
             if (device.isRelay && device.scopes.isNotEmpty()) {
                 device.processing = true
@@ -1298,32 +1314,83 @@ internal object HayTvPhoneRemote {
         }
     }
 
+    /** Explicit owner action. Network work only from Dispatchers.IO; never approve a guest as a normal fallback. */
+    fun approveGuestPairing(context: Context, requestId: String, minutes: Int): Boolean {
+        fun owner() = AdvancedPrefs.get(context).profile == HayalProfile.MAIN && HayalSections.enabled(context, "cast")
+        if (!owner() || minutes !in HayCastGuestPolicy.allowedMinutes) return false
+        val device = synchronized(this) {
+            val pending = deviceSessions[requestId] ?: return false
+            if (pending.approved || pending.processing || !owner()) return false
+            val now = System.currentTimeMillis()
+            if (isPendingSessionExpired(pending.createdAt, now)) return false
+            if (!pending.isRelay) {
+                if (!invitationActive() || !isLocalCookieValid(false, pending.createdAt, sessionExpiresAt, now)) return false
+                val window = HayCastGuestPolicy.create(minutes, now, android.os.SystemClock.elapsedRealtime()) ?: return false
+                pending.guestMinutes = minutes
+                pending.guestWindow = window
+                pending.scopes = setOf(SCOPE_REMOTE)
+                pending.approved = true
+                return true
+            }
+            pending.guestMinutes = minutes
+            pending.processing = true
+            pending
+        }
+        val approval = HayCastRelayClient.approveGuestPairing(requestId, minutes)
+        val accepted = synchronized(this) {
+            device.processing = false
+            if (approval == null || deviceSessions[requestId] !== device || !owner()) {
+                device.guestMinutes = 0
+                false
+            } else {
+                device.guestMinutes = minutes
+                device.scopes = setOf(SCOPE_REMOTE)
+                device.relayExpiresAt = approval.expiresAt
+                device.relayTokenHash = approval.deviceId
+                device.approved = true
+                true
+            }
+        }
+        if (!accepted && approval != null) {
+            // This exact newly created guest grant must not survive the cancelled/stale owner action.
+            HayCastRelayClient.revokeDevice(approval.deviceId)
+            deviceSessions.remove(requestId,device)
+        }
+        return accepted
+    }
+
     fun rejectPairing(requestId: String) {
         val device = deviceSessions.remove(requestId)
         if (device?.isRelay == true) Thread({ HayCastRelayClient.rejectPairing(requestId) }, "HayCast-Relay-Reject").start()
     }
 
+    @Synchronized
     fun registerRelayPairing(requestId: String, deviceName: String) {
         if (requestId.isBlank() || deviceSessions.containsKey(requestId)) return
+        pruneBrowserSessions()
+        if (deviceSessions.size >= MAX_BROWSER_SESSIONS) {
+            Thread({ HayCastRelayClient.rejectPairing(requestId) }, "HayCast-Relay-Reject-Capacity").start()
+            return
+        }
         val bytes = ByteArray(24).also { SecureRandom().nextBytes(it) }
         val cookie = bytes.joinToString("") { "%02x".format(it) }
         val safeName = deviceName.trim().take(100).ifBlank { "Telefon / tablet" }
         deviceSessions[requestId] = BrowserDeviceSession(requestId, safeName, cookie, System.currentTimeMillis(), isRelay = true)
-        mutablePairingRequests.tryEmit(HayCastPairingRequest(requestId, safeName))
+        mutablePairingRequests.tryEmit(HayCastPairingRequest(requestId, safeName, isRelay = true))
     }
 
     fun pendingPairings(): List<HayCastPairingRequest> {
         val now = System.currentTimeMillis()
         pruneBrowserSessions(now)
-        return deviceSessions.values.filter { !it.approved && !it.processing && (it.isRelay||invitationActive()) && now - it.createdAt <= SESSION_TTL_MS }
+        return deviceSessions.values.filter { !it.approved && (!it.processing || it.guestMinutes > 0) && (it.isRelay||invitationActive()) && now - it.createdAt <= SESSION_TTL_MS }
             .sortedBy { it.createdAt }
-            .map { HayCastPairingRequest(it.id, it.deviceName) }
+            .map { HayCastPairingRequest(it.id, it.deviceName, it.isRelay) }
     }
 
     fun pairedDevices(): List<HayCastPairedDevice> = deviceSessions.values
-        .filter { it.approved && (it.isRelay || System.currentTimeMillis() - it.createdAt < 24L * 60 * 60 * 1000) }
+        .filter { it.approved && it.guestActive() && (it.isRelay || System.currentTimeMillis() - it.createdAt < 24L * 60 * 60 * 1000) }
         .sortedByDescending { it.createdAt }
-        .map { HayCastPairedDevice(it.id, it.deviceName, it.scopes, it.createdAt, it.isRelay) }
+        .map { HayCastPairedDevice(it.id, it.deviceName, it.scopes, it.createdAt, it.isRelay, it.guestMinutes, it.sessionExpiry()) }
 
     fun restoreRelayDevices() {
         val priorApproved = deviceSessions.values.filter { it.isRelay && it.approved }
@@ -1340,12 +1407,16 @@ internal object HayTvPhoneRemote {
                     scopesJson.optString(scopeIndex).takeIf { it in ALL_SCOPES }?.let { add(it) }
                 }
             }
-            if (scopes.isEmpty()) continue
-            activeHashes.add(id)
+            val guestMinutes = item.optInt("guestMinutes", 0)
+            val expiresAt = item.optLong("expires", 0L)
+            if (scopes.isEmpty() || guestMinutes != 0 && (guestMinutes !in HayCastGuestPolicy.allowedMinutes || scopes != setOf(SCOPE_REMOTE))) continue
             val existing = deviceSessions.values.firstOrNull { it.isRelay && it.relayTokenHash == id }
+            if (existing != null && existing.guestMinutes != guestMinutes) continue
+            activeHashes.add(id)
             if (existing != null) {
                 val hadScreen = SCOPE_SCREEN in existing.scopes
                 existing.scopes = scopes
+                existing.relayExpiresAt = expiresAt
                 if (hadScreen && SCOPE_SCREEN !in scopes) {
                     publishRelaySignal(JSONObject().put("phoneHash", id).put("kind", "ice")
                         .put("signal", JSONObject().put("type", "viewer_disconnected")))
@@ -1362,7 +1433,9 @@ internal object HayTvPhoneRemote {
                     isRelay = true,
                     approved = true,
                     scopes = scopes,
-                    relayTokenHash = id
+                    relayTokenHash = id,
+                    guestMinutes = guestMinutes,
+                    relayExpiresAt = expiresAt
                 )
             )
         }
@@ -1395,7 +1468,7 @@ internal object HayTvPhoneRemote {
     fun updatePairedDeviceScopes(deviceId: String, scopes: Set<String>): Boolean {
         val device = deviceSessions[deviceId] ?: return false
         val cleanScopes = sanitizeApprovedScopes(scopes)
-        if (cleanScopes.isEmpty()) return false
+        if (cleanScopes.isEmpty() || !device.guestActive() || device.guestMinutes > 0 && cleanScopes != setOf(SCOPE_REMOTE)) return false
         if (device.isRelay) {
             val hash = device.relayTokenHash ?: device.id
             if (!HayCastRelayClient.updateDeviceScopes(hash, cleanScopes)) return false
@@ -1413,7 +1486,7 @@ internal object HayTvPhoneRemote {
     }
 
     fun handleRelayRpc(id: String, deviceHash: String, method: String, path: String, headers: JSONObject, body: String) {
-        val device = deviceSessions.values.firstOrNull { it.isRelay && it.approved && it.relayTokenHash == deviceHash }
+        val device = deviceSessions.values.firstOrNull { it.isRelay && it.approved && it.guestActive() && it.relayTokenHash == deviceHash }
         val port = server?.listeningPort
         if (device == null || port == null || accessToken.isBlank()) {
             HayCastRelayClient.sendRpcResponse(JSONObject().put("type", "rpc_response").put("id", id).put("status", 403).put("body", "TV cihaz izni bulunamadı."))

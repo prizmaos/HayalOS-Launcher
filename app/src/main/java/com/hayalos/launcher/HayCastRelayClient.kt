@@ -140,6 +140,33 @@ internal object HayCastRelayClient {
         response.optString("deviceId").takeIf { it.matches(Regex("[a-f0-9]{64}")) }
     }.getOrNull()
 
+    data class GuestApproval(val deviceId: String, val expiresAt: Long)
+
+    /** Check the deployed protocol BEFORE sending approval. Older relays silently ignore unknown fields. */
+    fun approveGuestPairing(requestId: String, minutes: Int): GuestApproval? = runCatching {
+        require(minutes in HayCastGuestPolicy.allowedMinutes)
+        val client = http ?: throw IOException("Cloudflare istemcisi hazır değil.")
+        val health = Request.Builder().url("$WORKER_ORIGIN/v1/$deviceId/health").get().build()
+        val capable = client.newCall(health).also { it.timeout().timeout(5, TimeUnit.SECONDS) }.execute().use { response ->
+            response.isSuccessful && JSONObject(response.body?.string().orEmpty()).optBoolean("guestSessions", false)
+        }
+        if (!capable) return null
+        val response = postJson("/pair/approve", JSONObject().put("requestId", requestId)
+            .put("scopes", org.json.JSONArray().put("remote")).put("guestMinutes", minutes))
+        val hash = response.optString("deviceId").takeIf { it.matches(Regex("[a-f0-9]{64}")) } ?: return null
+        val expiry = response.optLong("expiresAt", 0L)
+        val serverTime = response.optLong("serverTimeMs", 0L)
+        val valid = response.optBoolean("ok") && response.optInt("guestMinutes", 0) == minutes &&
+            serverTime > 0L && expiry > serverTime && expiry - serverTime <= minutes * 60_000L &&
+            expiry > System.currentTimeMillis()
+        if (!valid) {
+            // No silent fallback to a standard session if the response fails the guest contract.
+            revokeDevice(hash)
+            return null
+        }
+        GuestApproval(hash, expiry)
+    }.getOrNull()
+
     fun rejectPairing(requestId: String) {
         runCatching { postJson("/pair/reject", JSONObject().put("requestId", requestId)) }
     }

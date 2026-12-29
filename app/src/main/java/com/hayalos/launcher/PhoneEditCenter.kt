@@ -112,6 +112,8 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
     var pendingPairings by remember { mutableStateOf<List<HayCastPairingRequest>>(emptyList()) }
     var pairedDevices by remember { mutableStateOf(HayTvPhoneRemote.pairedDevices()) }
     var editingDevice by remember { mutableStateOf<HayCastPairedDevice?>(null) }
+    var confirmGuestStop by remember { mutableStateOf(false) }
+    var guestStopBusy by remember { mutableStateOf(false) }
     var relayUrl by remember { mutableStateOf(HayCastRelayClient.currentPairingUrl()) }
     var relayStatus by remember { mutableStateOf(HayCastRelayClient.status()) }
     var relayRunning by remember { mutableStateOf(HayCastRelayClient.isConnected()) }
@@ -582,6 +584,9 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text("EŞLEŞTİRİLMİŞ CİHAZLAR", color = homeCardOutline(theme), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            if (pairedDevices.any { it.guestMinutes > 0 } && AdvancedPrefs.get(context).profile == HayalProfile.MAIN) {
+                TextButton(enabled = !guestStopBusy, onClick = { confirmGuestStop = true }) { Text(if (guestStopBusy) "Misafirler kapatılıyor…" else "Tüm misafirleri sonlandır") }
+            }
             if (pairedDevices.isEmpty()) {
                 Text("Henüz izin verilmiş telefon veya tablet yok.", color = homeMuted(theme), fontSize = 12.sp)
             } else {
@@ -594,10 +599,12 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(device.deviceName + if (device.isRelay) " • HTTPS" else " • Yerel ağ", color = homeInk(theme), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text("İzinler: " + device.scopes.sorted().joinToString(", "), color = homeMuted(theme), fontSize = 10.sp)
+                            if (device.guestMinutes > 0) Text("Misafir • ${device.guestMinutes} dk • yalnız temel kumanda", color = homeMuted(theme), fontSize = 10.sp)
+                            device.expiresAt?.let { expiry -> Text("Geçerlilik: " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(expiry)), color = homeMuted(theme), fontSize = 10.sp) }
                             Text("Eşleşme: " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(device.connectedAt)), color = homeMuted(theme), fontSize = 10.sp)
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            TextButton(modifier=if(index==0)Modifier.focusRequester(pairedFocus)else Modifier,onClick = { editingDevice = device }) { Text("İzinleri düzenle") }
+                            TextButton(enabled = device.guestMinutes == 0, modifier=if(index==0&&device.guestMinutes==0)Modifier.focusRequester(pairedFocus)else Modifier,onClick = { editingDevice = device }) { Text(if (device.guestMinutes>0) "Süreli misafir" else "İzinleri düzenle") }
                             var revoking by remember(device.id) { mutableStateOf(false) }
                             TextButton(enabled = !revoking, onClick = {
                                 revoking = true
@@ -617,6 +624,33 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
         }
         Column(Modifier.fillMaxWidth().bringIntoViewRequester(transferAnchor)){HayCastTransferPanel(context,pairedDevices,onOpenMedia)}
         Spacer(Modifier.height(4.dp))
+    }
+
+    if (confirmGuestStop) {
+        HayalDialogFocusGuard("haycast_guest_stop")
+        AlertDialog(
+            onDismissRequest = { confirmGuestStop = false },
+            title = { Text("Tüm misafirleri sonlandır") },
+            text = { Text("Yalnızca süreli misafir kumandaları iptal edilir. Normal eşleşmiş cihazların izinleri korunur.") },
+            confirmButton = { TextButton(onClick = {
+                confirmGuestStop = false
+                guestStopBusy = true
+                uiScope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        val targets = HayTvPhoneRemote.pairedDevices().filter { it.guestMinutes > 0 }
+                        val succeeded = targets.count { target ->
+                            AdvancedPrefs.get(context).profile == HayalProfile.MAIN && HayTvPhoneRemote.revokePairedDevice(target.id)
+                        }
+                        succeeded to targets.size
+                    }
+                    guestStopBusy = false
+                    pairedDevices = HayTvPhoneRemote.pairedDevices()
+                    restoreDeviceFocus = true
+                    Toast.makeText(context, "${result.first}/${result.second} misafir izni kaldırıldı.", Toast.LENGTH_LONG).show()
+                }
+            }) { Text("Misafirleri kapat") } },
+            dismissButton = { TextButton(onClick = { confirmGuestStop = false }) { Text("Vazgeç") } }
+        )
     }
 
     editingDevice?.let { device ->
@@ -713,6 +747,8 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
 
     pendingPairings.firstOrNull()?.let { pairing ->
         val deviceName = pairing.deviceName
+        var guestMinutes by remember(pairing.id) { mutableStateOf(0) }
+        var guestApproving by remember(pairing.id) { mutableStateOf(false) }
         var allowRemote by remember(pairing.id) { mutableStateOf(true) }
         var allowScreen by remember(pairing.id) { mutableStateOf(false) }
         var allowApps by remember(pairing.id) { mutableStateOf(false) }
@@ -733,7 +769,18 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text("$deviceName cihazı bağlanmak istiyor. Yalnızca gerekli izinleri aç.", fontSize = 13.sp)
-                    listOf(
+                    Text("Bağlantı türü", fontSize=12.sp,fontWeight=FontWeight.SemiBold)
+                    TextButton(enabled=!guestApproving,onClick={guestMinutes=0}){Text(if(guestMinutes==0) "✓ Normal izin seçimi" else "Normal izin seçimi")}
+                    HayCastGuestPolicy.allowedMinutes.toList().chunked(2).forEach{ durations ->
+                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                            durations.forEach{ minutes -> TextButton(enabled=!guestApproving,onClick={guestMinutes=minutes}){Text((if(guestMinutes==minutes) "✓ " else "")+"Misafir $minutes dk")} }
+                        }
+                    }
+                    if(guestMinutes>0){
+                        Text("Misafir: yön, OK, geri, ana ekran, sayı ve ses tuşları. Ekran paylaşımı, fare/dokunma, metin, dosyalar ve bildirimler kapalı. Normal TV yön tuşlarıyla görünen menülerde dolaşabilir.",fontSize=11.sp)
+                        if(pairing.isRelay)Text("HTTPS misafir izni güncel röle desteği gerektirir; doğrulanmazsa normal oturum açılmaz.",fontSize=10.sp)
+                    }
+                    if(guestMinutes==0) listOf(
                         Triple("Temel kumanda ve metin girişi", allowRemote) { v: Boolean -> allowRemote = v },
                         Triple("TV ekran görüntüsünü paylaşma", allowScreen) { v: Boolean -> allowScreen = v },
                         Triple("Uygulamalar ve son uygulamalar", allowApps) { v: Boolean -> allowApps = v },
@@ -762,7 +809,21 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = !guestApproving, onClick = {
+                    if (guestMinutes > 0) {
+                        val minutes = guestMinutes
+                        guestApproving = true
+                        uiScope.launch {
+                            val accepted = withContext(Dispatchers.IO) { HayTvPhoneRemote.approveGuestPairing(context, pairing.id, minutes) }
+                            guestApproving = false
+                            if (accepted) {
+                                pendingPairings = pendingPairings.filterNot { it.id == pairing.id }
+                                pairedDevices = HayTvPhoneRemote.pairedDevices()
+                                Toast.makeText(context, "Misafir kumandası süreli olarak onaylandı.", Toast.LENGTH_SHORT).show()
+                            } else Toast.makeText(context, "Misafir oturumu onaylanamadı. QR süresini, ana profili veya HTTPS röle desteğini kontrol edin.", Toast.LENGTH_LONG).show()
+                        }
+                        return@TextButton
+                    }
                     val scopes = buildSet {
                         if (allowRemote) add("remote")
                         if (allowScreen) add("screen")
@@ -778,7 +839,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                         HayTvPhoneRemote.approvePairing(pairing.id, scopes)
                     }
                     pendingPairings = pendingPairings.filterNot { it.id == pairing.id }
-                }) { Text("Seçilen izinlerle bağlan") }
+                }) { Text(if (guestApproving) "Onaylanıyor…" else if (guestMinutes>0) "Misafir olarak $guestMinutes dk bağlan" else "Seçilen izinlerle bağlan") }
             },
             dismissButton = {
                 TextButton(onClick = {

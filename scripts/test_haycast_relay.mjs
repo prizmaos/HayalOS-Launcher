@@ -499,3 +499,56 @@ vm.runInContext("remoteErrorLog.length=0; paintDiagErrors()",diagCtx);
 assert.equal(readDiag().length,0);assert.match(summary(),/Uyarı sayısı: 0/);
 console.log('HayCast diagnostics fixed categories, privacy, bounded history, and haptics passed.');
 
+
+
+/* Guest invitation uses the same authenticated TV owner and the real relay method, never owner-token fallback. */
+const guestDb=new Map(),guestMessages=[];
+const guestRoom=new HayCastRoom({
+ storage:{get:async key=>guestDb.get(key),put:async(k,v)=>guestDb.set(k,structuredClone(v)),delete:async k=>guestDb.delete(k),list:async({prefix})=>new Map([...guestDb].filter(([k])=>k.startsWith(prefix)))},
+ getWebSockets:tag=>tag==='tv'?[{send:m=>guestMessages.push(JSON.parse(m))}]:[]
+},{});
+const guestTvSecret='x'.repeat(64);guestDb.set('tvHash',await guestRoom.hash(guestTvSecret));
+const tvRequest=(path,body)=>guestRoom.fetch(new Request('https://example.org'+path,{method:'POST',headers:{Authorization:'Bearer '+guestTvSecret,'Content-Type':'application/json'},body:JSON.stringify(body)}));
+const tvGet=path=>guestRoom.fetch(new Request('https://example.org'+path,{headers:{Authorization:'Bearer '+guestTvSecret}}));
+const guestCode='A'.repeat(32),guestCode2='B'.repeat(32),guestClient='a'.repeat(32),otherGuestClient='b'.repeat(32);
+const pairStatus=(code,client)=>guestRoom.fetch(new Request('https://example.org/pairing-status?pairCode='+code+'&clientId='+client));
+const health=await (await guestRoom.fetch(new Request('https://example.org/health'))).json();
+assert.equal(health.guestSessions,true);
+assert.equal((await tvRequest('/pair/open',{code:guestCode})).status,200);
+assert.equal((await (await pairStatus(guestCode,guestClient)).json()).pending,true);
+const requestId=guestMessages.find(x=>x.type==='pair_request').requestId;
+assert.equal((await tvRequest('/pair/approve',{requestId,scopes:['remote','media'],guestMinutes:15})).status,400);
+assert.equal((await tvRequest('/pair/approve',{requestId,scopes:['remote'],guestMinutes:999})).status,400);
+const concurrent=await Promise.all([tvRequest('/pair/approve',{requestId,scopes:['remote'],guestMinutes:15}),tvRequest('/pair/approve',{requestId,scopes:['remote'],guestMinutes:15})]);
+assert.equal(concurrent.filter(x=>x.status===200).length,1);
+const guestApproval=await concurrent.find(x=>x.status===200).json();
+assert.equal(guestApproval.guestMinutes,15);assert.ok(guestApproval.expiresAt-guestApproval.serverTimeMs<=15*60000);
+const guestPair=await (await pairStatus(guestCode,guestClient)).json();
+assert.deepEqual(guestPair.scopes,['remote']);assert.equal(guestPair.guestMinutes,15);
+assert.equal((await tvRequest('/phone/scopes',{tokenHash:guestApproval.deviceId,scopes:['remote','media']})).status,403);
+const guestReq=(path,method='GET',body)=>guestRoom.fetch(new Request('https://example.org'+path+'?token='+guestPair.token,{method,...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})}));
+for(const [path,method,body] of [['/text','POST',{text:'hello'}],['/tap','POST',{x:.5,y:.5}],['/swipe','POST',{x1:.5,y1:.5,x2:.6,y2:.6}],['/command','POST',{action:'power'}],['/transfer/status','GET'],['/notification-summary','GET']]){
+ const denied=await guestReq(path,method,body);assert.equal(denied.status,403,path)
+}
+guestRoom.state.getWebSockets=()=>[];
+assert.equal((await guestReq('/command','POST',{action:'up'})).status,503,'allowed guest command reaches offline TV gate');
+const savedGuest=guestDb.get('phone:'+guestApproval.deviceId);guestDb.set('phone:'+guestApproval.deviceId,{...savedGuest,expires:Date.now()-1});
+assert.equal((await guestReq('/pairing-status')).status,403);assert.equal((await guestReq('/status')).status,403);
+guestRoom.state.getWebSockets=tag=>tag==='tv'?[{send:m=>guestMessages.push(JSON.parse(m))}]:[];
+guestMessages.length=0;assert.equal((await pairStatus(guestCode,otherGuestClient)).status,200);
+const staleId=guestMessages[0].requestId;
+assert.equal((await tvRequest('/pair/open',{code:guestCode2})).status,200);
+assert.equal((await tvRequest('/pair/approve',{requestId:staleId,scopes:['remote'],guestMinutes:30})).status,404,'renewed invitation rejects old pending approval');
+const devices=(await(await tvGet('/devices')).json()).devices;
+assert.equal(devices.filter(d=>d.guestMinutes===15).length,1,'duplicate approval never created another token');
+console.log('HayCast actual guest relay: exact scoped approval, bounded expiry, concurrent dedup, forbidden commands, stale QR renewal and expired-token rejection passed.');
+const pwaGuestSource=pwaHtml.slice(pwaHtml.indexOf('/* HAYCAST_GUEST_CLIENT_BEGIN */'),pwaHtml.indexOf('/* HAYCAST_GUEST_CLIENT_END */'));
+const pwaGuestCtx=vm.createContext({});vm.runInContext(pwaGuestSource,pwaGuestCtx);
+assert.equal(vm.runInContext('parseGuestSession({},10).valid',pwaGuestCtx),true);
+assert.equal(vm.runInContext('parseGuestSession({guestMinutes:15,expiresAt:10000,serverTimeMs:100,scopes:["remote","media"]},10).valid',pwaGuestCtx),false);
+assert.equal(vm.runInContext('parseGuestSession({guestMinutes:15,expiresAt:10000,serverTimeMs:100,scopes:["remote"]},10).session.deadline',pwaGuestCtx),9910);
+assert.equal(vm.runInContext('guestActionAllowed("power")',pwaGuestCtx),false);
+assert.equal(vm.runInContext('guestActionAllowed("digit_8")',pwaGuestCtx),true);
+vm.runInContext('guestSession={minutes:15,deadline:1000}',pwaGuestCtx);
+assert.equal(vm.runInContext('guestSessionActive(999)',pwaGuestCtx),true);assert.equal(vm.runInContext('guestSessionActive(1000)',pwaGuestCtx),false);
+console.log('HayCast guest PWA strict metadata/commands and monotonic countdown passed.');
