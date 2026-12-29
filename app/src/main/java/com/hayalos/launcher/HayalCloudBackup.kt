@@ -29,6 +29,7 @@ internal object HayalCloudBackup {
     private const val ALIAS = "hayalos_cloud_backup_secret_v1"
     private const val PERIODIC = "hayalos_cloud_backup_periodic"
     private const val MANUAL = "hayalos_cloud_backup_manual"
+    private const val DEBOUNCED_SYNC = "hayalos_haybook_sync"
     private const val FORMAT = "HayalOS-encrypted-backup-v1"
     private const val MAX = 5 * 1024 * 1024
     const val MAX_FILE = 8 * 1024 * 1024
@@ -122,6 +123,7 @@ internal object HayalCloudBackup {
         schedule(ctx);now(ctx)
     }
     fun setInterval(ctx:Context) {
+        if(AdvancedPrefs.get(ctx).profile!=HayalProfile.MAIN)return
         prefs(ctx).edit().putLong("days",if(interval(ctx)==1L)7L else 1L).apply()
         if(enabled(ctx))schedule(ctx)
     }
@@ -131,7 +133,7 @@ internal object HayalCloudBackup {
         WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(PERIODIC,ExistingPeriodicWorkPolicy.UPDATE,request)
     }
     fun now(ctx:Context) {
-        if(!enabled(ctx))return
+        if(AdvancedPrefs.get(ctx).profile!=HayalProfile.MAIN||!enabled(ctx))return
         WorkManager.getInstance(ctx).enqueueUniqueWork(MANUAL,ExistingWorkPolicy.KEEP,OneTimeWorkRequestBuilder<HayalCloudBackupWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
     }
@@ -142,7 +144,7 @@ internal object HayalCloudBackup {
                 .setInitialDelay(2L,TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            WorkManager.getInstance(ctx).enqueueUniqueWork("hayalos_haybook_sync",ExistingWorkPolicy.REPLACE,request)
+            WorkManager.getInstance(ctx).enqueueUniqueWork(DEBOUNCED_SYNC,ExistingWorkPolicy.REPLACE,request)
         }
     }
     @Synchronized fun disable(ctx:Context) {
@@ -150,6 +152,7 @@ internal object HayalCloudBackup {
         val p=prefs(ctx)
         p.edit().putBoolean("enabled",false).remove("tree").remove("secret").putString("status","Kapalı").apply()
         WorkManager.getInstance(ctx).cancelUniqueWork(PERIODIC);WorkManager.getInstance(ctx).cancelUniqueWork(MANUAL)
+        WorkManager.getInstance(ctx).cancelUniqueWork(DEBOUNCED_SYNC)
         // SAF grants can be shared with Player recording targets. Disabling clears this target
         // and cancels jobs; never revoke another feature's grant. The user may revoke in Android.
     }
@@ -158,6 +161,15 @@ internal object HayalCloudBackup {
         if(pullSucceeded && writeSucceeded) BackupWorkerAction.SUCCESS
         else if(runAttemptCount<3) BackupWorkerAction.RETRY
         else BackupWorkerAction.FAILURE
+    internal fun executeBackupCycle(runAttemptCount:Int,pull:()->Boolean,write:()->Boolean):BackupWorkerAction {
+        val pulled=pull()
+        val written=if(pulled)write() else false
+        return nextBackupWorkerAction(pulled,written,runAttemptCount)
+    }
+    // All three WorkManager entry points share the same monitor as configure/disable.
+    // Pull and write cannot straddle a change of folder/password or another backup run.
+    @Synchronized fun runBackupCycle(ctx:Context,runAttemptCount:Int):BackupWorkerAction =
+        executeBackupCycle(runAttemptCount,{pullAndMergeLatest(ctx)},{write(ctx)})
     @Synchronized fun pullAndMergeLatest(ctx:Context):Boolean {
         val p=prefs(ctx);if(!enabled(ctx))return true
         return try {
@@ -239,9 +251,7 @@ internal object HayalCloudBackup {
 }
 class HayalCloudBackupWorker(ctx:Context,params:WorkerParameters):CoroutineWorker(ctx,params) {
     override suspend fun doWork():Result=withContext(Dispatchers.IO){
-        val pulled=HayalCloudBackup.pullAndMergeLatest(applicationContext)
-        val written=if(pulled) HayalCloudBackup.write(applicationContext) else false
-        when(HayalCloudBackup.nextBackupWorkerAction(pulled,written,runAttemptCount)){
+        when(HayalCloudBackup.runBackupCycle(applicationContext,runAttemptCount)){
             HayalCloudBackup.BackupWorkerAction.SUCCESS -> Result.success()
             HayalCloudBackup.BackupWorkerAction.RETRY -> Result.retry()
             HayalCloudBackup.BackupWorkerAction.FAILURE -> Result.failure()

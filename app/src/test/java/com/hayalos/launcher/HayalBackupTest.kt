@@ -220,6 +220,30 @@ class HayalBackupTest {
     }
 
     @Test
+    fun backupCycleDoesNotWriteAfterFailedPullAndReportsRetry() {
+        var writes = 0
+        val result = HayalCloudBackup.executeBackupCycle(
+            runAttemptCount = 1,
+            pull = { false },
+            write = { writes += 1; true }
+        )
+        assertTrue(writes == 0)
+        assertTrue(result == HayalCloudBackup.BackupWorkerAction.RETRY)
+    }
+
+    @Test
+    fun backupCycleCompletesPullBeforeAttemptingWrite() {
+        val steps = mutableListOf<String>()
+        val result = HayalCloudBackup.executeBackupCycle(
+            runAttemptCount = 3,
+            pull = { steps.add("pull"); true },
+            write = { steps.add("write"); false }
+        )
+        assertTrue(steps == listOf("pull", "write"))
+        assertTrue(result == HayalCloudBackup.BackupWorkerAction.FAILURE)
+    }
+
+    @Test
     fun turkishVoicePacksPinSignerAndPerAbiSha256() {
         val hex64 = Regex("^[0-9a-f]{64}$")
         val expectedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86")
