@@ -30,3 +30,26 @@ internal object HaySessionAudioPolicy {
         }
     }
 }
+
+/** Unboosted broadband compression presets for a locally authorized playback session.
+ * Android may reject or ignore effects on a given route (e.g. encoded passthrough).
+ */
+internal enum class HayNightDynamicsPreset(
+    val title: String,
+    val compressionThreshold: Float?,
+    val compressionRatio: Float
+) {
+    PEAK_ONLY("Yalnız tepe sınırı", null, 1f),
+    BALANCED("Dengeli gece", -24f, 2.5f),
+    QUIET("Sessiz gece", -32f, 3.5f);
+
+    val gain: Float get() = 0f
+    val expanderRatio: Float get() = 1f
+
+    fun matchesCompression(threshold: Float, ratio: Float, preGain: Float, postGain: Float, expander: Float): Boolean {
+        val expected = compressionThreshold ?: return false
+        fun near(a: Float, b: Float) = a.isFinite() && kotlin.math.abs(a - b) < .05f
+        return near(threshold, expected) && near(ratio, compressionRatio) &&
+            near(preGain, gain) && near(postGain, gain) && near(expander, expanderRatio)
+    }
+}

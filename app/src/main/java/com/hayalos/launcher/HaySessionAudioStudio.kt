@@ -84,40 +84,92 @@ internal data class HaySpectrumState(val frame:HaySessionSpectrum?=null,val stat
     return if(owner&&foreground&&visible&&playing&&optIn)state else state.copy(frame=null)
 }
 
-/** Opt-in session limiter. Not codec DRC, dialogue isolation, or an absolute SPL guarantee. */
-@Composable internal fun rememberHaySessionLimiter(session:Int,channels:Int,optIn:Boolean,playing:Boolean):String{
+/** A non-global Android effect; never claim a codec's DRC or guaranteed acoustic output. */
+@androidx.annotation.RequiresApi(28)
+private fun createHayNightEffect(session:Int,channels:Int,preset:HayNightDynamicsPreset):DynamicsProcessing? {
+    val threshold=preset.compressionThreshold
+    val compression=threshold!=null
+    var effect:DynamicsProcessing?=null
+    var retained=false
+    try {
+        val config=DynamicsProcessing.Config.Builder(
+            DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION,channels,false,0,
+            compression,if(compression)1 else 0,false,0,true
+        ).build()
+        val created=DynamicsProcessing(0,session,config)
+        effect=created
+        check(created.hasControl()&&created.channelCount==channels)
+        for(i in 0 until channels){
+            if(threshold!=null){
+                val band=DynamicsProcessing.MbcBand(true,20000f,15f,220f,preset.compressionRatio,
+                    threshold,6f,-90f,preset.expanderRatio,preset.gain,preset.gain)
+                val stage=DynamicsProcessing.Mbc(true,true,1)
+                stage.setBand(0,band)
+                created.setMbcByChannelIndex(i,stage)
+                val actual=created.getMbcBandByChannelIndex(i,0)
+                check(preset.matchesCompression(actual.threshold,actual.ratio,actual.preGain,actual.postGain,actual.expanderRatio))
+            }
+            created.setLimiterByChannelIndex(i,DynamicsProcessing.Limiter(true,true,0,5f,120f,4f,-18f,0f))
+            val limiter=created.getLimiterByChannelIndex(i)
+            check(kotlin.math.abs(limiter.threshold+18f)<.05f&&kotlin.math.abs(limiter.ratio-4f)<.05f&&kotlin.math.abs(limiter.postGain)<.05f)
+        }
+        check(created.setEnabled(true)==AudioEffect.SUCCESS&&created.enabled&&created.hasControl())
+        retained=true
+        return created
+    }catch(_:Exception){return null}
+    finally{if(!retained)effect?.let{releaseHayNightEffect(it)}}
+}
+
+@androidx.annotation.RequiresApi(28)
+private fun releaseHayNightEffect(effect:DynamicsProcessing){
+    runCatching{if(effect.hasControl())effect.setEnabled(false)}
+    runCatching{effect.release()}
+}
+
+/** Explicit session-only effect; normal volume cap remains independent of effect support. */
+@Composable internal fun rememberHaySessionLimiter(
+    session:Int,channels:Int,optIn:Boolean,playing:Boolean,
+    preset:HayNightDynamicsPreset=HayNightDynamicsPreset.PEAK_ONLY
+):String{
     val context=LocalContext.current
     val foreground=rememberAudioForeground()
     val owner=AdvancedPrefs.get(context).profile==HayalProfile.MAIN
-    var status by remember(session,optIn){mutableStateOf("Gece tepe sınırlayıcı kapalı")}
-    LaunchedEffect(session,channels,optIn,playing,foreground,owner){
+    var status by remember(session,optIn,preset){mutableStateOf("Gece ses işleme kapalı")}
+    LaunchedEffect(session,channels,optIn,playing,foreground,owner,preset){
         status=when{
-            !optIn->"Gece tepe sınırlayıcı kapalı"
-            Build.VERSION.SDK_INT<28->"Tepe sınırlayıcı Android 9+ gerektirir"
-            !playing||!foreground->"Tepe sınırlayıcı beklemede"
+            !optIn->"Gece ses işleme kapalı"
+            Build.VERSION.SDK_INT<28->"Gece ses efekti Android 9+ gerektirir"
+            !playing||!foreground->"Gece ses işleme beklemede"
             session<=0||channels !in 1..8->"Gerçek ses oturumu / kanal bilgisi bekleniyor"
-            else->"Tepe sınırlayıcı hazırlanıyor"
+            else->"Gece ses işleme hazırlanıyor"
         }
         if(Build.VERSION.SDK_INT<28||!playing||!HaySessionAudioPolicy.limiterAllowed(optIn,owner,foreground,session,channels))return@LaunchedEffect
         if(context.checkSelfPermission(Manifest.permission.MODIFY_AUDIO_SETTINGS)!=PackageManager.PERMISSION_GRANTED){status="Android ses efekti izni yok";return@LaunchedEffect}
-        val effect=runCatching{
-            val cfg=DynamicsProcessing.Config.Builder(DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION,channels,false,0,false,0,false,0,true).build()
-            DynamicsProcessing(0,session,cfg)
-        }.getOrElse{status="Bu cihaz / ses yolu tepe sınırlayıcıyı desteklemiyor";return@LaunchedEffect}
+        if(AdvancedPrefs.get(context).profile!=HayalProfile.MAIN)return@LaunchedEffect
+        val requested=createHayNightEffect(session,channels,preset)
+        val fallback=requested==null&&preset!=HayNightDynamicsPreset.PEAK_ONLY
+        val effect=requested?:if(fallback)createHayNightEffect(session,channels,HayNightDynamicsPreset.PEAK_ONLY)else null
+        if(effect==null){
+            status="Bu cihaz / ses yolu gece ses efektini desteklemiyor; normal ses sınırı korunuyor"
+            return@LaunchedEffect
+        }
         try{
-            check(effect.hasControl()&&effect.channelCount==channels)
-            for(i in 0 until channels){
-                effect.setLimiterByChannelIndex(i,DynamicsProcessing.Limiter(true,true,0,5f,120f,4f,-18f,0f))
+            status=when {
+                fallback->"Sıkıştırma desteklenmedi; yalnız tepe sınırlayıcı isteği etkin"
+                preset.compressionThreshold!=null->"${preset.title}: Android oturum sıkıştırması + tepe sınırı isteği etkin"
+                else->"Oturum tepe sınırlayıcısı isteği etkin • −18 dBFS / 4:1"
             }
-            check(effect.setEnabled(true)==AudioEffect.SUCCESS&&effect.enabled&&effect.hasControl())
-            status="Oturum tepe sınırlayıcısı etkin • −18 dBFS / 4:1"
             while(AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&effect.hasControl()&&effect.enabled)delay(500)
-            status="Tepe sınırlayıcı denetimi kaybedildi"
+            status="Gece ses efekti denetimi kaybedildi"
         }catch(c:kotlinx.coroutines.CancellationException){throw c}
-        catch(_:Exception){status="Tepe sınırlayıcı etkinleştirilemedi; normal ses sınırı korunuyor"}
-        finally{runCatching{effect.setEnabled(false)};runCatching{effect.release()}}
+        catch(_:Exception){status="Gece ses efekti etkin tutulamadı; normal ses sınırı korunuyor"}
+        finally{releaseHayNightEffect(effect)}
     }
-    return status
+    return when{
+        !owner||!optIn->"Gece ses işleme kapalı"
+        !foreground||!playing->"Gece ses işleme beklemede"
+        else->status
+    }
 }
 
 private fun hayAudioDeviceLabel(device:AudioDeviceInfo):String{
@@ -176,6 +228,7 @@ private fun hayAudioDeviceLabel(device:AudioDeviceInfo):String{
 /** Attach above the full Player settings dialog so the optional limiter survives closing it. */
 internal class HayPlayerAudioStudioState {
     var limiterOptIn by mutableStateOf(false)
+    var dynamicsPreset by mutableStateOf(HayNightDynamicsPreset.PEAK_ONLY)
     var session by mutableIntStateOf(0);internal set
     var channels by mutableIntStateOf(0);internal set
     var status by mutableStateOf("");internal set
@@ -193,11 +246,11 @@ internal class HayPlayerAudioStudioState {
             override fun onTracksChanged(tracks:androidx.media3.common.Tracks){state.channels=trackCount(tracks)}
         }
         if(allowed){state.session=player.audioSessionId;state.channels=trackCount(player.currentTracks);player.addListener(listener)}
-        else {state.session=0;state.channels=0;state.limiterOptIn=false}
+        else {state.session=0;state.channels=0;state.limiterOptIn=false;state.dynamicsPreset=HayNightDynamicsPreset.PEAK_ONLY}
         onDispose{if(allowed)player.removeListener(listener)}
     }
     val result=rememberHaySessionLimiter(state.session,state.channels,state.limiterOptIn&&allowed&&night,
-        playing&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN)
+        playing&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN,state.dynamicsPreset)
     SideEffect{state.status=result}
     return state
 }
@@ -208,8 +261,17 @@ internal class HayPlayerAudioStudioState {
         Text(state.status,fontSize=11.sp)
         HayTvTextButton(enabled=night,onClick={
             if(AdvancedPrefs.get(context).profile==HayalProfile.MAIN)state.limiterOptIn=!state.limiterOptIn
-        }){Text(if(state.limiterOptIn)"Tepe sınırlayıcıyı kapat" else "Bu oturumda gece tepe sınırlayıcıyı aç")}
-        Text("Cihaz desteklerse yalnız bu ses oturumu; codec DRC veya mutlak ses güvenliği değildir.",fontSize=10.sp)
+        }){Text(if(state.limiterOptIn)"Gece ses işlemeyi kapat" else "Bu oturumda gece ses işlemeyi aç")}
+        if(night&&state.limiterOptIn){
+            Text("Gece ses profili",fontSize=12.sp)
+            HayNightDynamicsPreset.entries.forEach{preset->
+                HayTvTextButton(onClick={
+                    if(AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&state.limiterOptIn)state.dynamicsPreset=preset
+                }){Text((if(state.dynamicsPreset==preset)"✓ "else "")+preset.title)}
+            }
+            Text("Dengeli ve sessiz profiller yüksek sesleri sıkıştırır; sessiz sesi yükseltmez.",fontSize=10.sp)
+        }
+        Text("Cihaz desteklerse yalnız bu ses oturumu; gerçek ses yolu, codec DRC ve donanım etkisi garanti değildir.",fontSize=10.sp)
         HaySessionOutputPanel(music=music)
     }
 }
