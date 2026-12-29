@@ -46,6 +46,28 @@ internal object HayBookChildCustomStore{
         }
         text?.takeIf{owner(c)&&HayBookChildCustomPolicy.valid("Metin","","7–9",it)}
     }.getOrNull()
+    private fun insideLocal(c:Context,b:HayBookRecord):Boolean=runCatching{
+        val root=java.io.File(c.filesDir,"haybook").canonicalFile
+        val file=java.io.File(b.file)
+        b.origin=="Yerel dosya"&&b.format=="txt"&&file.isFile&&file.canonicalFile.parentFile==root&&
+            file.absoluteFile==file.canonicalFile&&file.length() in 1L..HayBookChildCustomPolicy.MAX_BYTES.toLong()
+    }.getOrDefault(false)
+    fun localBooks(c:Context):List<HayBookRecord>{
+        if(!owner(c))return emptyList()
+        return HayBookLibrary.books(c).filter{insideLocal(c,it)}.takeIf{owner(c)}.orEmpty()
+    }
+    fun localText(c:Context,b:HayBookRecord):String?=runCatching{
+        if(!owner(c)||!insideLocal(c,b)||HayBookLibrary.books(c).singleOrNull{it.id==b.id}!=b)return@runCatching null
+        val file=java.io.File(b.file);val expectedSize=file.length();val expectedMtime=file.lastModified()
+        val bytes=file.inputStream().use{input->
+            val out=ByteArrayOutputStream();val buffer=ByteArray(8192)
+            while(true){val n=input.read(buffer);if(n<0)break;require(out.size()+n<=HayBookChildCustomPolicy.MAX_BYTES);out.write(buffer,0,n)}
+            out.toByteArray()
+        }
+        val text=Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF").trim()
+        text.takeIf{owner(c)&&insideLocal(c,b)&&file.length()==expectedSize&&file.lastModified()==expectedMtime&&
+            HayBookLibrary.books(c).singleOrNull{it.id==b.id}==b&&HayBookChildCustomPolicy.valid("Metin","","7–9",it)}
+    }.getOrNull()
     private fun write(c:Context,entries:List<ChildStory>):Boolean {
         if(!owner(c)||entries.size>HayBookChildCustomPolicy.MAX_STORIES||!entries.all(::valid))return false
         val raw=JSONArray().apply{entries.forEach{put(JSONObject().put("id",it.id).put("title",it.title).put("author",it.author).put("age",it.age).put("text",it.text))}}.toString()

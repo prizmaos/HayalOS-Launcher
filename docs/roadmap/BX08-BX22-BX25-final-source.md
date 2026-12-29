@@ -1,0 +1,6 @@
+# BX08 / BX22 / BX25
+
+- İndirme başlangıcında Gutendex baskı kimliği, metin formatı, dil ve açık ABD kamu malı kaydı yeniden kontrol edilir. Vikikaynak sayfasının tanımlı Türkiye veya kamu malı kategorisi aranır; eksik/belirsiz kayıt indirilmez. Mevcut yerel kopyalar silinmez. Bunlar kaynak beyanıdır, tüm ülkeler için lisans garantisi değildir. Bu kontrol sabit özetli baskı seçimine de uygulanır. Resmî API: https://gutendex.com/ ; örnek açık kategoriler: https://tr.wikisource.org/wiki/Şablon:KM-Türkiye ve https://tr.wikisource.org/wiki/Kategori:KM-serbest .
+- Ebeveyn doğrudan HayBook içindeki kendi TXT kitaplarını seçebilir. Dosya sınırı, UTF-8 ve kayıt/path eşleşmesi kontrol edilir, metni inceleyip yerel kopyayı ayrı kaydeder; mevcut yaş / tam metin parmak iziyle ayrıca onay verir. Çocukta kaynak dosya veya bağlantı yok.
+- Anne Shirley koleksiyonundaki mevcut üç baskı için yalnız doğru Gutenberg ID, başlık, yazar ve dil eşleştiğinde açık sıra etiketi gösterilir. Kaynak: https://www.gutenberg.org/cache/epub/59324/pg59324-images.html . Diğer yazar eşleşmeleri seri diye gösterilmez. Sahip tarafından etiketlenen yerel seri koleksiyonları korunur.
+- Kaynak değişikliği; derleme, test ve canlı sağlayıcı kabulü sonraya bırakıldı. Sağlayıcı beyanının yokluğunda yasal içerik dahi otomatik indirilmez; sahibi kendi izinli dosyasını içe aktarabilir.

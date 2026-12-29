@@ -603,6 +603,8 @@ internal object HayBookLibrary{
     }
     fun downloadWiki(c:Context,b:HayBookCatalog):HayBookRecord{
         installed(c,b)?.let{return it}
+        HayBookCatalogRights.requireWiki(b)
+        downloadEdition(c,b)?.let{return it}
         val encoded=java.net.URLEncoder.encode(b.wikiPage,"UTF-8")
         val conn=openBookConnection("https://ws-export.wmcloud.org/?lang=tr&format=epub-3&page="+encoded)
         try{
@@ -697,8 +699,9 @@ internal object HayBookLibrary{
     }
     fun download(c:Context,b:HayBookCatalog):HayBookRecord{
         installed(c,b)?.let { return it }
-        downloadEdition(c,b)?.let { return it }
         if(b.wikiPage.isNotBlank())return downloadWiki(c,b)
+        HayBookCatalogRights.requireGutenberg(b)
+        downloadEdition(c,b)?.let { return it }
         val origin=catalogOrigin(b)
         val conn=openGutenbergTextConnection(b.id);try{val record=ingest(c,b.title+(if(b.language=="tr")" (Türkçe).txt" else if(b.language=="en")" (İngilizce).txt" else " ("+b.language+").txt"),"txt",origin,read(conn.inputStream).let{bytes->val raw=String(bytes,Charsets.UTF_8);require(raw.contains(Regex("\\*\\*\\* END OF (THE |THIS )?PROJECT GUTENBERG",RegexOption.IGNORE_CASE))&&raw.length>3000){"Eksik veya geçersiz Gutenberg metni"};bytes.inputStream()},b.author);tags(c,record.id,HayBookTags("Belirtilmemiş",if(b.language=="tr")"Türkçe" else if(b.language=="en")"İngilizce" else "Diğer",b.category));return runCatching{val cover=File(root(c),record.id+".jpg");val imageConn=openBookConnection("https://www.gutenberg.org/cache/epub/"+b.id+"/pg"+b.id+".cover.medium.jpg");try{val bmp=decode(read(imageConn.inputStream,2_000_000),800)?:error("Kapak okunamadı");try{cover.outputStream().use{bmp.compress(Bitmap.CompressFormat.JPEG,85,it)}}finally{bmp.recycle()};record.copy(cover=cover.absolutePath).also{add(c,it)}}finally{imageConn.disconnect()}}.getOrDefault(record)}finally{conn.disconnect()}}
     @Synchronized fun ensureStarterStories(c:Context){

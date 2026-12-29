@@ -82,6 +82,6 @@ import kotlinx.coroutines.*
         Box(Modifier.fillMaxWidth().height(if(layout==HayBookLayout.LEGACY||layout==HayBookLayout.NOVA)6.dp else 3.dp).background(Brush.verticalGradient(if(layout==HayBookLayout.LEGACY||layout==HayBookLayout.NOVA)listOf(Color(0xFFC1884B),Color(0xFF704420),Color(0xFF2D160C)) else listOf(palette.edge,palette.surface))))
     }}
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){BookKey("Önceki",Icons.Rounded.SkipPrevious,Modifier.weight(1f)){page=(currentPage-1).coerceAtLeast(1)};BookKey("Sonraki",Icons.Rounded.SkipNext,Modifier.weight(1f)){page=(currentPage+1).coerceAtMost(maxPages)}}
-    Text("Kitaplar seçildiğinde indirilir. Gutenberg kamu malı durumu ABD'ye göredir; yerel telif koşullarını kontrol edin. Hazır katalog kategorileri başlık ve yazara göre eşleştirilmiştir.",color=muted,fontSize=10.sp)
-    Text("Türkçe Vikikaynak sonuçları uygulama içinden EPUB olarak indirilir; dış tarayıcı gerekmez. Kaynakta tamamlanmamış metinler bulunabilir.",color=muted,fontSize=10.sp)
+    Text("Kitaplar seçildiğinde kaynak hakkı yeniden kontrol edilir; doğrulanamazsa indirme durur. Gutenberg kamu malı durumu ABD'ye göredir; yerel telif koşullarını kontrol edin. Hazır katalog kategorileri başlık ve yazara göre eşleştirilmiştir.",color=muted,fontSize=10.sp)
+    Text("Türkçe Vikikaynak sonuçları yalnız açık kaynak kamu malı bildirimi bulunduğunda EPUB olarak indirilir. Kaynakta tamamlanmamış metinler bulunabilir.",color=muted,fontSize=10.sp)
 }

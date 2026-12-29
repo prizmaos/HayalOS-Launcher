@@ -20,11 +20,12 @@ import androidx.compose.ui.unit.sp
     BookPanel(Modifier.fillMaxWidth()){
         BookKey("Aynı yazar etiketli katalog • ${related.size}",Icons.Rounded.AutoStories,Modifier.fillMaxWidth(),expanded,contentId="related_author_catalog"){expanded=!expanded}
         if(expanded){
-            Text("Mevcut Gutenberg/Vikikaynak kataloğundaki yazar etiketi eşleşmeleri gösterilir. Kimlik, yayınevi veya seri üyeliği doğrulanmış sayılmaz.",color=palette.muted,fontSize=11.sp)
+            Text("Mevcut Gutenberg/Vikikaynak kataloğundaki yazar etiketi eşleşmeleri gösterilir. Kimlik ve yayınevi eşleşmiş sayılmaz; yalnız açık bibliyografik kayıtla bilinen seri/cilt ayrı belirtilir. İndirme öncesi kaynak hak bildirimi denetlenir.",color=palette.muted,fontSize=11.sp)
             if(related.isEmpty())Text("Bu yazar etiketiyle eşleşen hazır katalog kaydı yok.",color=palette.muted,fontSize=12.sp)
             slice.items.forEach{item->
                 val installed=remember(books,item){HayBookLibrary.findInstalledMatch(books,item)}
                 Text(item.title,color=palette.ink,fontWeight=FontWeight.SemiBold)
+                HayBookRelatedCatalogPolicy.confirmedSeries(item)?.let{series->Text("${series.label} • ${series.volume}. kitap • doğrulanmış bibliyografik sıra",color=palette.muted,fontSize=11.sp)}
                 Text((if(item.wikiPage.isNotBlank())"Vikikaynak" else "Project Gutenberg")+" • "+item.language.uppercase(java.util.Locale.ROOT),color=palette.muted,fontSize=11.sp)
                 BookKey(if(installed!=null)"Yerel kitabı aç" else if(busy)"İşlem sürüyor" else "Bu baskıyı indir",if(installed!=null)Icons.Rounded.MenuBook else Icons.Rounded.Download,Modifier.fillMaxWidth(),contentId="related_author_${item.id}_${item.language}_${item.wikiPage}"){if(!busy)onChoose(item)}
             }
