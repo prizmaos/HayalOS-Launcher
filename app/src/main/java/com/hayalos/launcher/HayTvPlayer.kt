@@ -98,6 +98,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -6578,23 +6579,76 @@ private fun HayTvPlayerSession.PlayerContent(
                         }
                         Divider(color = Color.White.copy(.12f))
                         Text("FİLM VE DİZİ KATALOGLARI", color = HayPurpleBright, fontSize = 10.sp, fontWeight = FontWeight.Black)
-                        val catalogItems = remember(allEntries) { allEntries.filter { it.kind == "movie" || it.kind == "series" }.distinctBy { it.sourceId + "|" + it.id } }
-                        if (catalogItems.isEmpty()) Text("Katalog içeriği bulunamadı. Kaynak ekleyin veya seçin.", color = HayTextMuted, fontSize = 11.sp)
+                        val catalogSnapshot = allEntries
+                        val catalogSources = sourceById
+                        val catalogProfile = historyProfile
+                        val catalogFamily = familyState
+                        val catalogLocks = lockedChannelKeys
+                        val catalogHidden = hiddenSourceGroups
+                        val catalogFingerprints = groupFingerprints
+                        val catalogOwner = sourceOwner
+                        val builtinIds = remember { HAYALOS_BUILTIN_IPTV_SOURCES.map { it.id }.toSet() }
+                        val approvedBuiltins = sources.filter { it.id in builtinIds && HayTvSourceConsent.builtInAllowed(context,it) }.map { it.id }.toSet()
+                        var catalogKind by remember(catalogProfile) { mutableStateOf("all") }
                         val catalogPageSize = remember(context){
                             val low=(context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice?:true
                             HayTvDiscoveryPolicy.pageSize(low)
                         }
-                        var catalogPage by remember(catalogItems.size) { mutableIntStateOf(0) }
-                        val catalogPages = ((catalogItems.size.toLong() + catalogPageSize - 1) / catalogPageSize).toInt().coerceAtLeast(1)
-                        val safePage = catalogPage.coerceIn(0, catalogPages - 1)
-                        Text("${catalogItems.size} içerik • Sayfa ${safePage + 1}/$catalogPages", color = HayTextMuted, fontSize = 11.sp)
-                        Row {
-                            HayTvTextButton(onClick = { catalogPage = (safePage - 1).coerceAtLeast(0) }, enabled = safePage > 0) { Text("Önceki") }
-                            HayTvTextButton(onClick = { catalogPage = (safePage + 1).coerceAtMost(catalogPages - 1) }, enabled = safePage < catalogPages - 1) { Text("Sonraki") }
+                        val catalogScope = remember(catalogSnapshot,catalogSources,catalogProfile,catalogFamily,catalogLocks,
+                            catalogHidden,catalogFingerprints,catalogOwner,approvedBuiltins,catalogKind){Any()}
+                        var catalogIndex by remember(catalogScope){mutableStateOf<HayTvDiscoveryPolicy.CatalogIndex?>(null)}
+                        var catalogPage by remember(catalogScope){mutableIntStateOf(0)}
+                        val selectedKind = catalogKind
+                        LaunchedEffect(catalogScope){
+                            val prepared=withContext(Dispatchers.Default){
+                                val scanContext=kotlin.coroutines.coroutineContext
+                                HayTvDiscoveryPolicy.catalogIndex(catalogSnapshot,eligible={entry->
+                                    (entry.kind=="movie"||entry.kind=="series")&&(selectedKind=="all"||entry.kind==selectedKind)&&
+                                        (entry.sourceId !in builtinIds||entry.sourceId in approvedBuiltins)&&
+                                        (catalogProfile!="CHILD"||(entry.sourceId+"|"+entry.id !in catalogLocks&&
+                                            HayTvFamilyAgePolicy.allows(catalogProfile,catalogFamily,catalogSources[entry.sourceId],entry)))&&
+                                        (!catalogOwner||catalogHidden.isEmpty()||entry.group.length>512||
+                                            catalogFingerprints[entry.sourceId]?.let{fingerprint->
+                                                HayTvSourceGroupVisibilityPolicy.visible(catalogHidden,fingerprint,entry.kind,entry.group,false)
+                                            }!=false)
+                                },identity={it.sourceId to it.id},checkpoint={scanContext.ensureActive()})
+                            }
+                            catalogIndex=prepared
                         }
-                        catalogItems.subList(safePage * catalogPageSize, minOf(catalogItems.size, (safePage + 1) * catalogPageSize)).forEach { entry ->
-                            HayTvTextButton(onClick = { libraryDialog = false; openEntry(entry) }, modifier = Modifier.fillMaxWidth()) {
-                                Text((if (entry.kind == "series") "Dizi • " else "Film • ") + entry.name, color = Color.White, modifier = Modifier.fillMaxWidth(), maxLines = 1)
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                            listOf("all" to "Tümü","movie" to "Film","series" to "Dizi").forEach{(kind,label)->
+                                HayTvTextButton(onClick={catalogKind=kind},modifier=Modifier.weight(1f)){
+                                    Text(if(catalogKind==kind)"✓ $label" else label,maxLines=1)
+                                }
+                            }
+                        }
+                        val prepared = catalogIndex
+                        if(prepared==null){
+                            Text("Katalog hazırlanıyor…",color=HayTextMuted,fontSize=11.sp)
+                        }else{
+                            if(prepared.size==0)Text("Katalog içeriği bulunamadı. Kaynak ekleyin veya seçin.",color=HayTextMuted,fontSize=11.sp)
+                            val catalogPages=((prepared.size.toLong()+catalogPageSize-1)/catalogPageSize).toInt().coerceAtLeast(1)
+                            val safePage=catalogPage.coerceIn(0,catalogPages-1)
+                            Text("${prepared.size} içerik • Sayfa ${safePage+1}/$catalogPages",color=HayTextMuted,fontSize=11.sp)
+                            Row {
+                                HayTvTextButton(onClick={catalogPage=(safePage-1).coerceAtLeast(0)},enabled=safePage>0){Text("Önceki")}
+                                HayTvTextButton(onClick={catalogPage=(safePage+1).coerceAtMost(catalogPages-1)},enabled=safePage<catalogPages-1){Text("Sonraki")}
+                            }
+                            prepared.page(safePage,catalogPageSize).forEach { position ->
+                                val entry=catalogSnapshot[position]
+                                HayTvTextButton(onClick={
+                                    val freshSource=sources.firstOrNull{it.id==entry.sourceId}
+                                    val freshProfile=AdvancedPrefs.get(context).profile.name
+                                    val allowed=allEntries===catalogSnapshot&&freshProfile==catalogProfile&&
+                                        catalogKind==selectedKind&&!playerControlsLocked&&
+                                        (entry.sourceId !in builtinIds||freshSource?.let{HayTvSourceConsent.builtInAllowed(context,it)}==true)&&
+                                        (freshProfile!="CHILD"||(!isEntryLocked(entry)&&familyAllowedFresh(entry)))&&
+                                        groupVisible(entry,entry.kind,false)
+                                    if(allowed){libraryDialog=false;openEntry(entry)}
+                                    else android.widget.Toast.makeText(context,"Katalog veya izin değişti. Listeyi yeniden açın.",android.widget.Toast.LENGTH_SHORT).show()
+                                },modifier=Modifier.fillMaxWidth()){
+                                    Text((if(entry.kind=="series")"Dizi • " else "Film • ")+entry.name,color=Color.White,modifier=Modifier.fillMaxWidth(),maxLines=1)
+                                }
                             }
                         }
                         Divider(color = Color.White.copy(.12f))

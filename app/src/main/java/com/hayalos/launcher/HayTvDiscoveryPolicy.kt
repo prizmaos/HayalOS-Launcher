@@ -19,4 +19,34 @@ internal object HayTvDiscoveryPolicy{
         kind in setOf("live","radio","movie","series")&&(rule.kind=="all"||rule.kind==kind)&&
         (rule.source.isEmpty()||rule.source==source)&&normalize(title).contains(normalize(rule.term))&&normalize(group).contains(normalize(rule.group))
     fun pageSize(lowRam:Boolean)=if(lowRam)24 else 60
+    /** Only integer positions survive the background scan; never retain a second entry list. */
+    class CatalogIndex internal constructor(private val positions:IntArray){
+        val size:Int get()=positions.size
+        fun page(number:Int,length:Int):List<Int>{
+            if(number<0||length !in 1..pageSize(false))return emptyList()
+            val start=number.toLong()*length
+            if(start>=size)return emptyList()
+            val end=minOf(size.toLong(),start+length)
+            return List((end-start).toInt()){positions[start.toInt()+it]}
+        }
+    }
+    fun <T> catalogIndex(entries:List<T>,eligible:(T)->Boolean,
+        identity:(T)->Pair<String,String>,checkpoint:()->Unit={}):CatalogIndex{
+        val seen=HashSet<Pair<String,String>>()
+        var positions=IntArray(minOf(256,entries.size))
+        var count=0
+        entries.forEachIndexed{position,entry->
+            if(position%256==0)checkpoint()
+            if(eligible(entry)&&seen.add(identity(entry))){
+                if(count==positions.size){
+                    val next=minOf(entries.size.toLong(),maxOf(1L,positions.size.toLong()*2)).toInt()
+                    positions=positions.copyOf(next)
+                }
+                positions[count++]=position
+            }
+        }
+        checkpoint()
+        return CatalogIndex(positions.copyOf(count))
+    }
+
 }
