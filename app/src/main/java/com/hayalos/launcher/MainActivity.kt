@@ -960,7 +960,7 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
                 Toast.makeText(ctx, "Bu uygulama artık başlatılamıyor.", Toast.LENGTH_SHORT).show()
             } else {
                 runCatching {
-                    ctx.startActivity(launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    ctx.startActivity(launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),AppLaunchAnimation.options(ctx))
                 }.onFailure {
                     Toast.makeText(ctx, "Uygulama açılamadı: ${it.message ?: packageName}", Toast.LENGTH_LONG).show()
                 }
@@ -1118,7 +1118,7 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
                     val launchIntent = runCatching { pm.getLeanbackLaunchIntentForPackage(pkg) }.getOrNull()
                         ?: runCatching { pm.getLaunchIntentForPackage(pkg) }.getOrNull()
                     if (launchIntent != null) runCatching {
-                        ctx.startActivity(launchIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                        ctx.startActivity(launchIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),AppLaunchAnimation.options(ctx))
                     }.onFailure {
                         Toast.makeText(ctx, "Uygulama açılamadı: $pkg", Toast.LENGTH_SHORT).show()
                     } else Toast.makeText(ctx, "Uygulama bu cihazda bulunamadı: $pkg", Toast.LENGTH_SHORT).show()

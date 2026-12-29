@@ -277,6 +277,15 @@ internal object HayTvPhoneRemote {
 
     fun transferFiles(): List<File> = transferStore?.completedFiles().orEmpty()
     fun transferDetails(fileName:String):HayCastFileTransferStore.FileDetails?=transferStore?.details(fileName)
+    internal fun storageTransferDetails(context:Context):List<HayCastFileTransferStore.FileDetails> {
+        if(!StorageOverview.allowed(context))return emptyList()
+        val store=transferStore?:return emptyList()
+        return store.completedFiles().mapNotNull{store.details(it.name)}
+            .sortedByDescending{it.bytes}.take(100)
+    }
+    internal fun deleteStorageTransfer(context:Context,expected:HayCastFileTransferStore.FileDetails):Boolean =
+        StorageOverview.allowed(context)&&transferStore?.deleteCompletedFileIfUnchanged(expected)==true
+
 
 
     fun hasLiveScreenScope(phoneHash: String): Boolean = phoneHash.isNotBlank() && deviceSessions.values.any {

@@ -124,13 +124,15 @@ internal object StorageOverview {
     var confirm by remember{mutableStateOf(false)}
     var largestCategory by remember{mutableStateOf<String?>(null)}
     var warningCategory by remember{mutableStateOf<String?>(null)}
+    var reviewTransfers by remember{mutableStateOf(false)}
+    var reviewRecordBudget by remember{mutableStateOf(false)}
     var warningRevision by remember{mutableIntStateOf(0)}
     var selectedIds by remember{mutableStateOf(StorageOverview.categoryIds(context).toSet())}
     var selectedDialog by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("")}
     var revision by remember{mutableIntStateOf(0)}
     LaunchedEffect(allowed,revision,selectedIds){
-        if(!allowed){report=null;confirm=false;largestCategory=null;warningCategory=null;return@LaunchedEffect}
+        if(!allowed){report=null;confirm=false;largestCategory=null;warningCategory=null;reviewTransfers=false;reviewRecordBudget=false;return@LaunchedEffect}
         busy=true
         try{report=StorageOverview.report(context,selectedIds)}
         catch(c:kotlinx.coroutines.CancellationException){throw c}
@@ -198,8 +200,12 @@ internal object StorageOverview {
                                     if(StorageOverview.allowed(context))warningCategory=row.id
                                 }
                             }
+                            if(row.id=="recordings"){
+                                GlassButton("Kayıt yazma sınırları",Icons.Rounded.Settings,Modifier.fillMaxWidth(),enabled=!busy){if(StorageOverview.allowed(context))reviewRecordBudget=true}
+                            }
                             if(row.id=="transfers"){
                                 val limit=remember(warningRevision){StorageCategoryQuota.limit(context,"transfer_payloads")}
+                                GlassButton("Tamamlanan aktarımları seç",Icons.Rounded.FolderOpen,Modifier.fillMaxWidth(),enabled=!busy){if(StorageOverview.allowed(context))reviewTransfers=true}
                                 Text("Kesin yerel aktarım içerik kotası: "+limit+" GiB (0=kapalı). Yarım yüklemeler ve tamamlanan içerikler dahil; küçük kimlik/işlem kayıtları hariç. Mevcut dosyalar korunur.",color=homeMuted(LocalTheme.current),fontSize=11.sp)
                                 GlassButton("Aktarım içerik kotası",Icons.Rounded.Settings,Modifier.fillMaxWidth(),enabled=!busy){
                                     val limits=StorageCategoryQuotaPolicy.limits
@@ -255,6 +261,17 @@ internal object StorageOverview {
                 }
             }
         }
+    }
+    if(reviewRecordBudget&&allowed){
+        HayalDialogFocusGuard("storage_recording_budget")
+        AlertDialog(onDismissRequest={reviewRecordBudget=false},title={Text("Kayıt depolama sınırları")},text={
+            Column(Modifier.heightIn(max=380.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                HayTvRecordingBudgetPanel(context)
+            }
+        },confirmButton={TextButton(onClick={reviewRecordBudget=false;revision++}){Text("Kapat")}})
+    }
+    if(reviewTransfers&&allowed){
+        StorageTransferReviewDialog(context,onClose={reviewTransfers=false},onChanged={revision++})
     }
     if(selectedDialog&&allowed){
         HayalDialogFocusGuard("storage_category_selection")
@@ -315,7 +332,7 @@ internal object StorageOverview {
                     try{
                         val measured=StorageOverview.clearImageCache(context)
                         message=if(measured==null)"Temizleme doğrulanamadı; diğer dosyalara dokunulmadı." else "Ölçülen azalma: ${StorageOverview.size((measured.first-measured.second).coerceAtLeast(0))}."
-                        report=StorageOverview.report(context)
+                        report=StorageOverview.report(context,selectedIds)
                     }catch(c:kotlinx.coroutines.CancellationException){throw c}catch(_:Exception){message="İşlem tamamlanamadı."}finally{busy=false}
                 }}
             }){Text("Onayla ve temizle")}
