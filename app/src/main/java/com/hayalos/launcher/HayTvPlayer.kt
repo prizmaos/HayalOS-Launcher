@@ -5332,6 +5332,8 @@ private fun HayTvPlayerSession.PlayerContent(
                     HayTvTextButton(enabled = guideDayOffset < 7, onClick = { guideDayOffset = (guideDayOffset + 1).coerceAtMost(7) }) { Text("›") }
                 }
                 HayalGatedTextField(value = fullGuideSearch, onValueChange = { fullGuideSearch = it.take(100) }, label = { Text("Kanal / program ara") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                if(favoriteProfile == HayalProfile.MAIN)
+                    HayTvEpgCoveragePanel(guideSource?.id.orEmpty(),allEntries,programs,lockedChannelKeys,epgLoading,epgError.isNotBlank())
                 HayTvGuideStatusBar(guideStatusFilter, "full") { guideStatusFilter = it }
                 HayTvGuideGenreBar(guideGenre, guide.fullGenres, "full") { guideGenre = it }
                 HayTvTextButton(onClick = { guideDayOffset = 0; guideSearch = ""; fullGuideSearch = ""; guideGenre = ""; guideStatusFilter = HayTvGuideStatus.ALL }) { Text("Bugün · Filtreleri temizle") }
@@ -5514,6 +5516,8 @@ private fun HayTvPlayerSession.PlayerContent(
                         if (favoriteProfile == HayalProfile.MAIN)
                             HayPlayerKey(Icons.Rounded.Notifications, "", 25.dp, description = "Hatırlatıcılar") { epgReminderListDialog = true }
                     }
+                    if(favoriteProfile == HayalProfile.MAIN)
+                        HayTvEpgCoveragePanel(guideSource?.id.orEmpty(),allEntries,programs,lockedChannelKeys,epgLoading,epgError.isNotBlank())
                     HayTvGuideStatusBar(guideStatusFilter, "single") { guideStatusFilter = it }
                     HayTvGuideGenreBar(guideGenre, guide.singleGenres, "single") { guideGenre = it }
                     HayalGatedTextField(value = guideSearch, onValueChange = { guideSearch = it.take(100) }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Program ara", fontSize = 10.sp) })
