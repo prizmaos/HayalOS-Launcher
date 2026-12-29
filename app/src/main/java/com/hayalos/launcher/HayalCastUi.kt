@@ -453,6 +453,7 @@ internal fun HayalCastPanel(
             .fillMaxWidth()
             .background(hayalSurfaceBrush(theme), RoundedCornerShape(10.dp))
             .border(1.dp, hayalOutline(theme), RoundedCornerShape(10.dp))
+            .then(modulePanelLayer(ModuleLayerPolicy.Scope.CAST_PANEL,accent,RoundedCornerShape(10.dp),themeId=theme.id))
             .artFrame(theme)
             .padding(16.dp)
     }

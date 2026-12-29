@@ -132,7 +132,7 @@ internal fun HayCastApprovedPanel(
     val status = "Yerel ağ $local  •  HTTPS $relay  •  $deviceCount cihaz"
 
     @Composable fun statusLine() {
-        Text(status, color = p.muted, fontSize = 12.sp, lineHeight = 17.sp)
+        Text(status, color = p.muted, fontSize = 12.sp, lineHeight = themeBodyLineHeight(ThemeTypographyPolicy.Scope.CAST,17f))
     }
 
     @Composable fun actionRows(columns: Int, tileHeight: Dp, showDescription: Boolean, horizontal:Boolean=false) {
@@ -146,7 +146,9 @@ internal fun HayCastApprovedPanel(
                             focusKey = "haycast_concept_" + action.key, onClick = action.invoke
                         ) { focused ->
                             val tileModifier=Modifier.fillMaxSize().background(if(focused)Brush.verticalGradient(listOf(p.accent,p.accent))else Brush.verticalGradient(listOf(p.key,p.surface)),tileShape)
-                                .border(if(focused)2.dp else 1.dp,if(focused)p.accent else p.line,tileShape).padding(horizontal=8.dp,vertical=5.dp)
+                                .border(if(focused)2.dp else 1.dp,if(focused)p.accent else p.line,tileShape)
+                                .then(modulePanelLayer(ModuleLayerPolicy.Scope.CAST_CONTROL,p.accent,tileShape,focused,layout.themeId))
+                                .padding(horizontal=8.dp,vertical=5.dp)
                             val color=if(focused)p.selectedInk else p.ink
                             if(horizontal)Row(tileModifier,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                 Icon(action.icon,null,tint=if(focused)color else p.accent,modifier=Modifier.size(24.dp))
@@ -200,8 +202,11 @@ internal fun HayCastApprovedPanel(
             .padding(if (compact) 12.dp else 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         val panel:Modifier=Modifier.background(p.key,tileShape).border(1.dp,p.line,tileShape).padding(12.dp)
+        // Never tint the pairing QR or the reference stage containing it.
+        val decoratedPanel=Modifier.background(p.key,tileShape).border(1.dp,p.line,tileShape)
+            .then(modulePanelLayer(ModuleLayerPolicy.Scope.CAST_PANEL,p.accent,tileShape,themeId=layout.themeId)).padding(12.dp)
         val devices:@Composable (Modifier)->Unit={m->
-            Column(m.then(panel).testTag("haycast-reference-devices"),verticalArrangement=Arrangement.spacedBy(7.dp)){
+            Column(m.then(decoratedPanel).testTag("haycast-reference-devices"),verticalArrangement=Arrangement.spacedBy(7.dp)){
                 Text("Bağlı Cihazlar",color=p.ink,fontWeight=FontWeight.Bold,fontSize=16.sp)
                 if(deviceNames.isEmpty())Text("Henüz eşleştirilmiş cihaz yok.",color=p.muted,fontSize=12.sp)
                 else deviceNames.take(3).forEach{name->
@@ -216,7 +221,7 @@ internal fun HayCastApprovedPanel(
             }
         }
         val disk:@Composable (Modifier)->Unit={m->
-            Column(m.then(panel).testTag("haycast-reference-storage"),verticalArrangement=Arrangement.spacedBy(7.dp)){
+            Column(m.then(decoratedPanel).testTag("haycast-reference-storage"),verticalArrangement=Arrangement.spacedBy(7.dp)){
                 Text("Dosya Depolama",color=p.ink,fontWeight=FontWeight.Bold,fontSize=16.sp)
                 if(storage.isEmpty())Text("Depolama verisi alınamadı.",color=p.muted,fontSize=12.sp)
                 storage.take(2).forEach{item->

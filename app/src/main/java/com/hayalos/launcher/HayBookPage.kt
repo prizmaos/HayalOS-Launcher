@@ -190,7 +190,8 @@ private val bookIcons=listOf(Icons.Rounded.MenuBook,Icons.Rounded.PlayCircle,Ico
     val theme=LocalTheme.current
     val palette=LocalHayBookPalette.current
     val panelBrush=if(LocalHayBookLayout.current==HayBookLayout.LEGACY)Brush.verticalGradient(listOf(lerp(Color(0xFF17191D),theme.panelFill,.55f),lerp(Color(0xFF0C1119),theme.panelFill,.35f))) else Brush.verticalGradient(listOf(palette.panel,palette.surface))
-    Column(modifier.clip(BookShape).background(panelBrush).border(1.dp,if(LocalHayBookLayout.current==HayBookLayout.LEGACY)homeFocus(theme).copy(alpha=.38f) else palette.edge,BookShape).padding(7.dp),verticalArrangement=Arrangement.spacedBy(5.dp),content=content)
+    Column(modifier.clip(BookShape).background(panelBrush).border(1.dp,if(LocalHayBookLayout.current==HayBookLayout.LEGACY)homeFocus(theme).copy(alpha=.38f) else palette.edge,BookShape)
+        .then(modulePanelLayer(ModuleLayerPolicy.Scope.BOOK_PANEL,palette.accent,BookShape)).padding(7.dp),verticalArrangement=Arrangement.spacedBy(5.dp),content=content)
 }
 @Composable internal fun BookKey(label:String,icon:ImageVector,modifier:Modifier=Modifier,selected:Boolean=false,contentId:String=label.ifBlank{icon.name},action:()->Unit){
     val theme=LocalTheme.current
@@ -199,7 +200,8 @@ private val bookIcons=listOf(Icons.Rounded.MenuBook,Icons.Rounded.PlayCircle,Ico
     val modern=LocalHayBookLayout.current!=HayBookLayout.LEGACY
     FocusBox(modifier.minimumInteractiveComponentSize().heightIn(min=36.dp),shape,bareSurface=true,showFocusBorder=false,focusKey="book_key",contentId=contentId,onClick=action){focused->
         Row(Modifier.fillMaxWidth().clip(shape).background(if(modern) Brush.verticalGradient(listOf(if(focused||selected)lerp(palette.panel,palette.accent,.16f) else palette.panel,palette.surface)) else hayalSurfaceBrush(theme,focused||selected))
-            .border(if(focused)2.dp else 1.dp,if(modern) (if(focused||selected)palette.accent else palette.edge) else if(focused)homeFocus(theme) else if(selected)homeFocus(theme).copy(alpha=.6f) else hayalOutline(theme),shape).padding(horizontal=6.dp,vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(5.dp,Alignment.CenterHorizontally),verticalAlignment=Alignment.CenterVertically){
+            .border(if(focused)2.dp else 1.dp,if(modern) (if(focused||selected)palette.accent else palette.edge) else if(focused)homeFocus(theme) else if(selected)homeFocus(theme).copy(alpha=.6f) else hayalOutline(theme),shape).then(modulePanelLayer(ModuleLayerPolicy.Scope.BOOK_CONTROL,palette.accent,shape,focused))
+            .padding(horizontal=6.dp,vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(5.dp,Alignment.CenterHorizontally),verticalAlignment=Alignment.CenterVertically){
             Icon(icon,null,tint=if(modern)palette.accent else homeFocus(theme),modifier=Modifier.size(17.dp));if(label.isNotBlank())Text(label,color=if(modern)palette.ink else homeInk(theme),fontSize=12.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
         }
     }

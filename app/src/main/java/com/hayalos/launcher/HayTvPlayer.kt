@@ -8755,6 +8755,7 @@ private fun HayPlayerKey(icon: ImageVector?, label: String, height: androidx.com
     }
         .shadow(if (focused) 5.dp else 2.dp, shape).clip(shape).background(hayPlayerKeyBrush(selected || focused))
         .border(if (focused) 2.dp else 1.dp, if (focused) focusStroke else if (selected) accent else Color(0xFF53677C), shape)
+        .then(modulePanelLayer(ModuleLayerPolicy.Scope.PLAYER_CONTROL,accent,shape,focused))
         .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).padding(horizontal = if (label.isEmpty()) 4.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
         if (icon != null) Icon(icon, description.ifBlank { null }, tint = if (!enabled) mutedInk.copy(.4f) else if (selected || focused) accent else ink, modifier = Modifier.size(if (height > 34.dp) 20.dp else 16.dp))
@@ -9805,6 +9806,7 @@ private fun PlayerInfoCard(
     Row(Modifier.width(infoCardWidth).height(infoCardHeight)
         .onFocusChanged { infoFocused = it.isFocused }.shadow(3.dp, topShape).clip(topShape)
         .background(hayPlayerGlassBrush()).border(if (infoFocused) 2.dp else 1.dp, if (infoFocused) playerAccent() else Color(0x887E94A8), topShape)
+        .then(modulePanelLayer(ModuleLayerPolicy.Scope.PLAYER_INFO,playerAccent(),topShape,infoFocused))
         .clickable { onClick() }.padding(horizontal = 6.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.width(if (wide) 48.dp * infoPanelScale else 34.dp).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(Color.White.copy(.12f)), contentAlignment = Alignment.Center) {

@@ -36,6 +36,7 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
     var layerReviewOpen by remember(theme.id){mutableStateOf(false)}
     var fontLibraryOpen by remember(theme.id){mutableStateOf(false)}
     var posterLayersOpen by remember(theme.id){mutableStateOf(false)}
+    var moduleLayersOpen by remember(theme.id){mutableStateOf(false)}
     val data = remember(theme.id, revision) { ThemeAppearancePresetStore.list(context) }
     var adding by remember(theme.id) { mutableStateOf(false) }
     var name by remember(theme.id) { mutableStateOf("") }
@@ -117,6 +118,7 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
         GlassButton("Tema katmanları • incele / sıfırla",Icons.Rounded.Bookmark){if(freshOwner()&&activeId()==theme.id)layerReviewOpen=true}
         GlassButton("Yerel yazı tipi kütüphanesi",Icons.Rounded.Bookmark){if(freshOwner()&&activeId()==theme.id)fontLibraryOpen=true}
         GlassButton("Afiş katman sırası ve 3B perspektif",Icons.Rounded.Bookmark){if(freshOwner()&&activeId()==theme.id)posterLayersOpen=true}
+        GlassButton("HayPlayer, HayCast ve HayBook katmanları",Icons.Rounded.Bookmark){if(freshOwner()&&activeId()==theme.id)moduleLayersOpen=true}
         if (data == null) {
             Text("Görünüm kayıtları okunamadı; mevcut kayıtlar üzerine yazılmayacak.", color = homeMuted(theme))
         } else {
@@ -154,6 +156,7 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
     }
     if(layerReviewOpen)ThemeLayerReviewDialog(theme.id,{freshOwner()&&activeId()==theme.id},{revision++},{layerReviewOpen=false})
     if(posterLayersOpen)MediaPosterLayerStudio(theme.id,{freshOwner()&&activeId()==theme.id},{posterLayersOpen=false})
+    if(moduleLayersOpen)ModuleLayerStudio(theme.id,{freshOwner()&&activeId()==theme.id},{moduleLayersOpen=false})
     if(fontLibraryOpen)HayalFontLibraryDialog(theme.id,{freshOwner()&&activeId()==theme.id},{fontLibraryOpen=false})
     if(localAssetsOpen)HayalThemeAssetPanel(theme.id,{freshOwner()&&activeId()==theme.id},{localAssetsOpen=false})
     if (adding) {

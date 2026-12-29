@@ -3955,6 +3955,9 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
                         "hayalos_shelf_title_appearance",
                         "hayalos_shelf_category_labels",
                         "hayalos_theme_element_appearance",
+                        "hayalos_media_poster_layers_v1",
+                        "hayalos_theme_typography_v1",
+                        ModuleLayerPrefs.PREF_FILE,
                         "hayalos_unified_home_sections"
                     ).forEach { ctx.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
                     TopIconAppearancePrefs.clearCache()
