@@ -980,6 +980,18 @@ fun WidgetLongPressHost(
     val themeId = LocalTheme.current.id
     var editing by remember(key, themeId) { mutableStateOf(false) }
     val baseTheme = LocalTheme.current
+    val dataContext=LocalContext.current
+    StudioWidgetDataPrefs.revision
+    val masked=StudioWidgetDataPrefs.masked(dataContext,baseTheme.id,key)
+    val clockInterval=StudioWidgetDataPrefs.interval(dataContext,baseTheme.id,key)
+    if(masked){
+        Panel(modifier,widgetTitle(key)){
+            Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
+                Text("Kart verileri gizli",color=homeMuted(baseTheme),maxLines=1)
+            }
+        }
+        return
+    }
     val accentIndex = WidgetLayoutState.accent(key)
     val shapeIndex = WidgetLayoutState.shapes[key] ?: 0
     val shapeCorner = when (shapeIndex) { 1 -> 16.dp; 2 -> 30.dp; 3 -> 6.dp; else -> 18.dp }
@@ -1001,7 +1013,7 @@ fun WidgetLongPressHost(
         cut = shapeIndex == 1
     )
     val baseHeight = if (themeId == "studio") 145f else 86f
-    CompositionLocalProvider(LocalWidgetEditorHost provides key, LocalTheme provides widgetTheme) {
+    CompositionLocalProvider(LocalWidgetEditorHost provides key, LocalTheme provides widgetTheme,LocalStudioWidgetClockInterval provides clockInterval) {
         FocusBox(if (key == "clock") modifier.wrapContentWidth() else modifier, shape, onLongClick = { editing = true }, onClick = {}) {
             if (key == "clock") Box(Modifier.wrapContentWidth()) { content() }
             else ScaledWidgetContent(218f, baseHeight, key, content)
