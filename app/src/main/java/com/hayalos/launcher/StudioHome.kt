@@ -405,6 +405,7 @@ object WidgetLayoutState {
         }
         val edit=prefs.edit()
         writes.forEach{(key,value)->when(value){is String->edit.putString(key,value);is Int->edit.putInt(key,value);else->Unit}}
+        if(!stillAuthorized()||portableGeometrySnapshot(context,themeId)!=current)return false
         val saved=runCatching{edit.commit()}.getOrDefault(false)
         if(!saved||writes.any{(key,value)->prefs.all[key]!=value}){rollback();return false}
         installState(next)
