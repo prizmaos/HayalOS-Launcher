@@ -1179,7 +1179,7 @@ internal fun HayalMediaDetailDialog(
                     .background(homeBackgroundBrush(theme))
                     .border(1.dp, (if (theme.light) Color.Black else Color.White).copy(alpha = 0.14f), dialogShape)
             ) {
-                val detailLayout = MediaDetailPresentation.layout(theme.id, maxWidth.value, maxHeight.value)
+                val detailLayout = MediaDetailPresentation.layout(theme.id, maxWidth.value, maxHeight.value, detailAppearance.template, detailAppearance.density)
                 val wide = detailLayout.wide
                 val posterWidth = (maxWidth * detailLayout.posterFraction).coerceIn(112.dp, if(detailLayout.landscapeArtwork) 340.dp else 218.dp)
                 val heroHeight = if(windowLayout.compact) (maxHeight*.45f).coerceIn(144.dp,260.dp) else if (wide) (maxHeight * 0.54f).coerceIn(170.dp, 380.dp) else 250.dp
@@ -1293,9 +1293,9 @@ internal fun HayalMediaDetailDialog(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
+                                .padding(horizontal = (if(detailAppearance.density == MediaDetailAppearancePolicy.Density.THEME) 16 else detailLayout.horizontalPadding).dp)
                                 .padding(bottom = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            verticalArrangement = Arrangement.spacedBy((if(detailAppearance.density == MediaDetailAppearancePolicy.Density.THEME) 12 else detailLayout.spacing).dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1311,8 +1311,9 @@ internal fun HayalMediaDetailDialog(
                                         .padding(6.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (poster.isNotBlank()) AsyncImage(poster, title, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                                    else Icon(Icons.Rounded.LiveTv, null, tint = accent, modifier = Modifier.size(30.dp))
+                                    DetailArtworkImage(activeMedia.id + "|" + detailSourceKey(chosen), poster, "", title, ContentScale.Fit) {
+                                        Icon(Icons.Rounded.LiveTv, null, tint = accent, modifier = Modifier.size(30.dp))
+                                    }
                                 }
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(title, color = homeInk(theme), fontSize = if (wide) 24.sp else 19.sp, fontWeight = FontWeight.Black, maxLines = 2)
@@ -1479,9 +1480,8 @@ internal fun HayalMediaDetailDialog(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     val artwork = if (detailLayout.landscapeArtwork) backdrop else poster
-                                    if (artwork.isNotBlank()) {
-                                        AsyncImage(artwork, title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                                    } else {
+                                    val alternate = if (detailLayout.landscapeArtwork) poster else backdrop
+                                    DetailArtworkImage(activeMedia.id + "|" + detailSourceKey(chosen), artwork, alternate, title, ContentScale.Crop) {
                                         Icon(if (isSeries) Icons.Rounded.Tv else Icons.Rounded.Movie, null, tint = accent, modifier = Modifier.size(38.dp))
                                     }
                                 }
@@ -1491,7 +1491,7 @@ internal fun HayalMediaDetailDialog(
                             fun heroInformation(informationModifier: Modifier) {
                                 Column(
                                     modifier = informationModifier,
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalArrangement = Arrangement.spacedBy((if(detailAppearance.density == MediaDetailAppearancePolicy.Density.THEME) 10 else detailLayout.spacing).dp)
                                 ) {
                                     Text(
                                         text = title,
@@ -1663,8 +1663,10 @@ internal fun HayalMediaDetailDialog(
                             }
 
                             if (detailLayout.heroStacked) {
-                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    heroPoster(Modifier.fillMaxWidth())
+                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy((if(detailAppearance.density == MediaDetailAppearancePolicy.Density.THEME) 10 else detailLayout.spacing).dp)) {
+                                    // A wide stacked banner remains readable without covering
+                                    // the complete viewport; default narrow artwork is unchanged.
+                                    heroPoster(if (wide) Modifier.align(Alignment.CenterHorizontally).widthIn(max = 340.dp).fillMaxWidth() else Modifier.fillMaxWidth())
                                     heroInformation(Modifier.fillMaxWidth())
                                 }
                             } else {
@@ -2272,7 +2274,10 @@ internal fun HayalMediaDetailDialog(
             onDismiss = { infoDialog = false }
         )
     }
-    if(appearanceDialog)MediaDetailAppearanceDialog(detailAppearance,::saveDetailAppearance){appearanceDialog=false}
+    if(appearanceDialog)MediaDetailAppearanceDialog(
+        detailAppearance, theme.id, configuration.screenWidthDp,
+        configuration.screenHeightDp, compactWindow, live, ::saveDetailAppearance
+    ){appearanceDialog=false}
     if (tokenDialog) {
         DetailTmdbTokenDialog(
             mediaId = activeMedia.id,

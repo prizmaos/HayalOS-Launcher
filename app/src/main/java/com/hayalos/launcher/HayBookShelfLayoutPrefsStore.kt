@@ -14,13 +14,16 @@ internal object HayBookShelfLayoutPrefsStore{
             val p=prefs(c)
             HayBookShelfLayoutPrefs(p.getInt("$id.width",100),p.getInt("$id.height",100),
                 p.getBoolean("$id.favorites",true),p.getBoolean("$id.children",true),p.getBoolean("$id.heritage",true),p.getBoolean("$id.suggested",true),
-                p.getString("$id.order",HayBookShelfLayoutPrefs.DEFAULT_ORDER.joinToString(","))?.split(",")?:emptyList()).takeIf{it.valid()}
+                p.getString("$id.order",HayBookShelfLayoutPrefs.DEFAULT_ORDER.joinToString(","))?.split(",")?:emptyList(),
+                HayBookShelfLayoutPrefs.decodeDimensions(p.getString("$id.dimensions","")?:return null)?:return null,
+                p.getBoolean("$id.flatBooks",false)).takeIf{it.valid()}
         }.getOrNull()
     }
     @Synchronized fun save(c:Context,id:String,expected:HayBookShelfLayoutPrefs,next:HayBookShelfLayoutPrefs):Boolean{
         if(!allowed(c,id)||!next.valid()||read(c,id)!=expected)return false
         return prefs(c).edit().putInt("$id.width",next.width).putInt("$id.height",next.height)
             .putBoolean("$id.favorites",next.favorites).putBoolean("$id.children",next.children)
-            .putBoolean("$id.heritage",next.heritage).putBoolean("$id.suggested",next.suggested).putString("$id.order",next.order.joinToString(",")).commit()&&read(c,id)==next
+            .putBoolean("$id.heritage",next.heritage).putBoolean("$id.suggested",next.suggested).putString("$id.order",next.order.joinToString(","))
+            .putString("$id.dimensions",next.encodeDimensions()).putBoolean("$id.flatBooks",next.flatBooks).commit()&&read(c,id)==next
     }
 }
