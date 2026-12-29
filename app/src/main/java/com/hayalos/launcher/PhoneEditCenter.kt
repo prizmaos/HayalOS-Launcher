@@ -114,6 +114,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
     var editingDevice by remember { mutableStateOf<HayCastPairedDevice?>(null) }
     var showLayoutReview by remember { mutableStateOf(false) }
     var showWatchQueue by remember{mutableStateOf(false)}
+    var pointerEnabled by remember(context){mutableStateOf(HayCastPointerPrefs.enabled(context))}
     var albumQrMode by remember{mutableStateOf<String?>(null)}
     LaunchedEffect(layoutOwnerAllowed()){if(!layoutOwnerAllowed())albumQrMode=null}
     fun layoutOwner()=layoutOwnerAllowed()&&HayTvPhoneRemote.layoutOwnerAllowed(context)
@@ -282,6 +283,20 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
                 OutlinedButton(enabled=themedLocalUrl.isNotBlank(),onClick={albumQrMode="local"},modifier=Modifier.weight(1f)){Text("Yerel albüm QR")}
                 OutlinedButton(enabled=themedRelayUrl.isNotBlank(),onClick={albumQrMode="relay"},modifier=Modifier.weight(1f)){Text("HTTPS albüm QR")}
+            }
+        }
+        if(layoutOwnerAllowed()&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                Column(Modifier.weight(1f)){
+                    Text("TV görsel imleci • isteğe bağlı",fontWeight=FontWeight.SemiBold)
+                    Text("Yalnız HayalOS ön plandayken ve Android erişilebilirlik hizmeti zaten açıkken görünür. Hareket tıklama yapmaz; iki saniye hareketsizlik veya izin değişikliği imleci kaldırır.",fontSize=11.sp)
+                    Text(if(com.hayalos.launcher.service.HayalRemoteAccessibilityService.connected)"Android erişilebilirlik hizmeti bağlı." else "Android erişilebilirlik hizmeti bağlı değil; imleç gösterilemez.",fontSize=10.sp)
+                }
+                Switch(checked=pointerEnabled,onCheckedChange={value->
+                    val saved=HayTvPhoneRemote.setPointerOverlayEnabled(context,value)
+                    pointerEnabled=HayCastPointerPrefs.enabled(context)
+                    if(!saved)Toast.makeText(context,"İmleç ayarı kaydedilemedi veya Ana profil gerekli.",Toast.LENGTH_SHORT).show()
+                })
             }
         }
         if(resumeOwner()&&HayTvPhoneRemote.watchOwnerAllowed(context)){

@@ -32,6 +32,15 @@ import kotlinx.coroutines.flow.collect
  */
 class HayalRemoteAccessibilityService : AccessibilityService() {
 
+    @Volatile private var hayCastPointer:HayCastPointerOverlay?=null
+    @Synchronized private fun pointerOverlay():HayCastPointerOverlay=
+        hayCastPointer?:HayCastPointerOverlay(this){pointerWindowAllowed()}.also{hayCastPointer=it}
+    private fun pointerWindowAllowed():Boolean{
+        if(!connected||activeService!==this||passwordFieldFocused||foregroundPackageName!=packageName)return false
+        val root=runCatching{rootInActiveWindow}.getOrNull()?:return false
+        return try{root.packageName?.toString()==packageName}finally{runCatching{root.recycle()}}
+    }
+
     private val escapePrefs by lazy { getSharedPreferences("hayalos_remote_escape",Context.MODE_PRIVATE) }
     private var escapeFired=false
     private var escapeDownAt=0L
@@ -527,14 +536,16 @@ class HayalRemoteAccessibilityService : AccessibilityService() {
             // description, class, password field label or another app's UI.
             // Only real fixed HayalOS Compose public controls publish focus codes.
             if(sensitive||passwordFieldFocused||foregroundPackageName!=packageName)HayTvPhoneRemote.clearPublicFocus()
+            if(hayCastPointer!=null&&!pointerWindowAllowed())hayCastPointer?.hide()
         } finally {
             runCatching { node?.recycle() }
         }
     }
 
-    override fun onInterrupt() = Unit
+    override fun onInterrupt(){hayCastPointer?.hide()}
 
     override fun onDestroy() {
+        hayCastPointer?.hide();hayCastPointer=null
         HayTvPhoneRemote.clearPublicFocus()
         connected = false
         activeService = null
@@ -553,6 +564,9 @@ class HayalRemoteAccessibilityService : AccessibilityService() {
 
     companion object {
         @Volatile private var activeService:HayalRemoteAccessibilityService?=null
+        fun requestHayCastPointer(grant:Any,x:Double,y:Double,visible:Boolean,authorized:()->Boolean):Boolean=
+            runCatching{activeService?.takeIf{connected}?.pointerOverlay()?.request(grant,x,y,visible,authorized)?:false}.getOrDefault(false)
+        fun hideHayCastPointer(grant:Any?=null){activeService?.hayCastPointer?.hide(grant)}
         fun requestForceStop(target:String):Boolean=activeService?.startForceStop(target)?:false
         fun requestForceStopBatch(targets:List<String>):Int=activeService?.startForceStopBatch(targets)?:0
         const val ACTION_OPEN_RECENTS = "com.hayalos.launcher.action.OPEN_SYSTEM_RECENTS"
