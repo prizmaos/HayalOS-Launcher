@@ -6,7 +6,20 @@ class SeriesCountdownContract(unittest.TestCase):
   s=(R/"HayTvPlayer.kt").read_text()
   end=s[s.index("val onEpisodeEnded ="):s.index("val latestNumberSelection =")]
   self.assertIn("HayTvNextEpisodePolicy.offer(",end)
-  self.assertIn("nextEpisodeOffer = offer",end)
+  self.assertIn('if(ended.kind=="episode"&&canContinueEpisode()&&nextEpisodeOffer==null)',end)
+  self.assertIn("if(offer!=null&&latestNextEpisode.value(offer,true)!=null){nextEpisodeSeconds=nextEpisodeDelaySeconds;nextEpisodeOffer=offer}",end)
+  self.assertRegex(end,r"if\(nextEpisodeOffer\s*==\s*null\)\s*playbackRequested\s*=\s*false")
+  self.assertIn("player.playbackState==Player.STATE_ENDED",end)
+  self.assertIn("player.currentMediaItem?.mediaId==entryPlaybackKey&&frameTracker.owns",end)
+  queue=(R/"HayTvPlayQueueController.kt").read_text()
+  # Explicit playback-queue continuation is separate from series countdown.
+  self.assertIn("val run=running?:return null",queue)
+  self.assertIn("actualGeneration<run.generation",queue)
+  self.assertIn("if(request.arm&&fresh.autoNext)",queue)
+  policy=(R/"HayTvPlayQueuePolicy.kt").read_text()
+  self.assertIn('kind !in setOf("film","local-audio","local-film")',policy)
+  self.assertIn("val queuedNext=playQueue.nextOnEnded",end)
+  self.assertIn("if(freshQueueStartAllowed()",end)
   self.assertNotIn("openEntry(episodes[next])",end)
  def test_prompt_has_live_checks_and_cancellation(self):
   s=(R/"HayTvPlayer.kt").read_text()
@@ -25,7 +38,9 @@ class SeriesCountdownContract(unittest.TestCase):
   self.assertIn("player.playbackState==Player.STATE_ENDED",play)
   self.assertIn("player.seekTo(0L)",play)
   end=s[s.index("val onEpisodeEnded ="):s.index("val latestNumberSelection =")]
-  self.assertIn("if (nextEpisodeOffer == null) playbackRequested = false",end)
+  self.assertRegex(end,r"if\(nextEpisodeOffer\s*==\s*null\)\s*playbackRequested\s*=\s*false")
+  self.assertIn('val filmOrEpisode=ended.kind in setOf("movie","episode")',end)
+  self.assertIn("if(filmOrEpisode||completedLocalAudio)",end)
   self.assertIn("HayTvNextEpisodePolicy.seriesIdentity(it.id, it.seriesId)",s)
  def test_episode_page_navigation_stays_in_source_and_does_not_reopen_same_entry(self):
   s=(R/"HayTvPlayer.kt").read_text()

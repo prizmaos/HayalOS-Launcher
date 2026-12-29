@@ -17,11 +17,14 @@ class PlayerVisualContract(unittest.TestCase):
     def test_player_heavy_initializers_have_independent_dex_method_boundaries(self):
         s=Path("app/src/main/java/com/hayalos/launcher/HayTvPlayer.kt").read_text()
         main=s.split("private fun HayTvPlayerSession.PlayerContent(",1)[1].split("private class PlayerRecordingActions",1)[0]
-        for helper in ("rememberPlayerEngine()","rememberPlayerRecordingActions(scope)","rememberPlayerFileActions()","rememberPlayerGuide(programs,currentChannel,guideSource,canCorrectEpg,epgOffsetRevision)"):
+        for helper in ("rememberPlayerEngine()","rememberPlayerRecordingActions(scope)","rememberPlayerFileActions()","rememberPlayerGuide(programs,currentChannel,guideSource,canCorrectEpg,epgOffsetRevision,guideMappings.keys)"):
             self.assertIn(helper,main)
         for initializer in ("ExoPlayer.Builder(context)","recordDriveConsent=rememberLauncherForActivityResult","val captionPermissionLauncher = rememberLauncherForActivityResult","val epgIndex = remember(programs)"):
             self.assertNotIn(initializer,main)
             self.assertIn(initializer,s)
         self.assertIn("guide.channelPrograms",main)
         self.assertIn("PlayerGuideSnapshot",s)
+        self.assertIn("@Composable\nprivate fun HayTvPlayerSession.rememberPlayerGuide(",s)
+        self.assertIn("correctionAllowed:Boolean, correctionRevision:Int,manualTargets:Set<String>):PlayerGuideSnapshot",s)
+        self.assertIn("HayTvEpgManualMappingPolicy.target(entry)?.takeIf{it in manualTargets}",s)
 if __name__=="__main__":unittest.main()
