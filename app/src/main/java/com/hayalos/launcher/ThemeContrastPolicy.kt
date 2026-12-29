@@ -23,6 +23,14 @@ internal object ThemeContrastPolicy {
         val x=luminance(a);val y=luminance(b)
         return (maxOf(x,y)+0.05)/(minOf(x,y)+0.05)
     }
+    /** Minimax across measured swatches; never claims intervening gradient pixels. */
+    fun evaluateSamples(backgrounds:List<Int>,foreground:Int,reference:Int):Result{
+        val samples=backgrounds.ifEmpty{listOf(reference)}
+        val actual=samples.minOf{evaluate(it,foreground,reference).ratio}
+        val white=samples.minOf{evaluate(it,WHITE,reference).ratio}
+        val black=samples.minOf{evaluate(it,BLACK,reference).ratio}
+        return Result(actual,if(white>=black)WHITE else BLACK,maxOf(white,black))
+    }
     fun evaluate(background:Int,foreground:Int,reference:Int):Result{
         val bg=over(background,over(reference,BLACK))
         val white=ratio(WHITE,bg);val black=ratio(BLACK,bg)

@@ -87,18 +87,26 @@ data class ThemeElementAppearance(
     val artworkZoom: Int = 2
 )
 
-fun themeElementBackgroundBrush(appearance: ThemeElementAppearance, base: Color, accent: Color): Brush =
-    when (appearance.backgroundPack.coerceIn(0, 8)) {
-        1 -> Brush.linearGradient(listOf(base.copy(alpha = .42f), Color.White.copy(alpha = .12f), accent.copy(alpha = .28f)))
-        2 -> Brush.linearGradient(listOf(base, accent.copy(alpha = .72f), base.copy(alpha = .88f)))
-        3 -> Brush.linearGradient(listOf(base.copy(alpha = .96f), base.copy(alpha = .96f)))
-        4 -> Brush.linearGradient(listOf(accent.copy(alpha = .82f), base, accent.copy(alpha = .48f)))
-        5 -> Brush.linearGradient(listOf(Color(0xFF243B55).copy(alpha = .94f), accent.copy(alpha = .52f), Color(0xFF30234D).copy(alpha = .94f)))
-        6 -> Brush.linearGradient(0f to Color(0xFF232B34), .28f to Color(0xFF687684), .48f to Color(0xFF343F4A), .7f to Color(0xFF84909A), 1f to Color(0xFF242C36))
-        7 -> Brush.horizontalGradient(0f to Color(0xFF2B1B15), .12f to Color(0xFF5E3B26), .24f to Color(0xFF3D2418), .38f to Color(0xFF62402A), .5f to Color(0xFF3A241B), .68f to Color(0xFF5B3925), .83f to Color(0xFF37221A), 1f to Color(0xFF543722))
-        8 -> Brush.linearGradient(0f to Color(0xFF252B37), .25f to Color(0xFF3C4652), .5f to Color(0xFF282F3A), .75f to Color(0xFF414955), 1f to Color(0xFF252B37))
-        else -> Brush.linearGradient(listOf(base, base))
+/** The render and contrast preview use the same actual material colour stops. */
+internal fun themeElementMaterialStops(appearance:ThemeElementAppearance,base:Color,accent:Color):List<Pair<Float,Color>> {
+    fun evenly(colors:List<Color>)=colors.mapIndexed{index,color->index.toFloat()/(colors.size-1) to color}
+    return when(appearance.backgroundPack.coerceIn(0,8)){
+        1 -> evenly(listOf(base.copy(alpha=.42f),Color.White.copy(alpha=.12f),accent.copy(alpha=.28f)))
+        2 -> evenly(listOf(base,accent.copy(alpha=.72f),base.copy(alpha=.88f)))
+        3 -> evenly(listOf(base.copy(alpha=.96f),base.copy(alpha=.96f)))
+        4 -> evenly(listOf(accent.copy(alpha=.82f),base,accent.copy(alpha=.48f)))
+        5 -> evenly(listOf(Color(0xFF243B55).copy(alpha=.94f),accent.copy(alpha=.52f),Color(0xFF30234D).copy(alpha=.94f)))
+        6 -> listOf(0f to Color(0xFF232B34),.28f to Color(0xFF687684),.48f to Color(0xFF343F4A),.7f to Color(0xFF84909A),1f to Color(0xFF242C36))
+        7 -> listOf(0f to Color(0xFF2B1B15),.12f to Color(0xFF5E3B26),.24f to Color(0xFF3D2418),.38f to Color(0xFF62402A),.5f to Color(0xFF3A241B),.68f to Color(0xFF5B3925),.83f to Color(0xFF37221A),1f to Color(0xFF543722))
+        8 -> listOf(0f to Color(0xFF252B37),.25f to Color(0xFF3C4652),.5f to Color(0xFF282F3A),.75f to Color(0xFF414955),1f to Color(0xFF252B37))
+        else -> evenly(listOf(base,base))
     }
+}
+
+fun themeElementBackgroundBrush(appearance: ThemeElementAppearance, base: Color, accent: Color): Brush {
+    val stops=themeElementMaterialStops(appearance,base,accent).toTypedArray()
+    return if(appearance.backgroundPack==7)Brush.horizontalGradient(*stops)else Brush.linearGradient(*stops)
+}
 
 fun themeElementBorderBrush(appearance: ThemeElementAppearance, base: Color, accent: Color): Brush =
     when (appearance.borderStyle.coerceIn(0, 3)) {
@@ -802,12 +810,21 @@ fun ThemeElementAppearanceDialog(
             }
             if(appearanceGroup==1){
             Text("RENKLER", color = Color(0xFF75D8FF), fontSize = 10.sp)
-            val contrast=ThemeContrastPolicy.evaluate(appearance.background,appearance.foreground,tvThemeBackground(themeId).base.toArgb())
+            val materialStops=themeElementMaterialStops(appearance,Color(appearance.background),Color(0xFF75D8FF))
+            val reference=tvThemeBackground(themeId).base.toArgb()
+            val contrast=ThemeContrastPolicy.evaluateSamples(materialStops.map{it.second.toArgb()},appearance.foreground,reference)
             Column(Modifier.fillMaxWidth().background(Color(0xFF202B3D),RoundedCornerShape(9.dp)).padding(10.dp),
                 verticalArrangement=Arrangement.spacedBy(5.dp)) {
                 Text("Kontrast örneği • "+java.lang.String.format(java.util.Locale.forLanguageTag("tr-TR"),"%.2f:1",contrast.ratio)+
-                    if(contrast.ratio>=4.5)" • Okunaklı düz renk" else " • Düşük kontrast",color=if(contrast.ratio>=4.5)Color(0xFF72E4BA)else Color(0xFFFFC36F),fontSize=12.sp,fontWeight=FontWeight.SemiBold)
-                Text("Seçili renkler, temanın temel rengi üzerinde ölçülen düz örnektir. Degrade, şeffaf efekt ve fotoğraf arka planı için gerçek ekran garantisi değildir.",color=Color(0xFFB9C8DA),fontSize=10.sp)
+                    if(contrast.ratio>=4.5)" • Örnekler okunaklı" else " • Düşük kontrast",color=if(contrast.ratio>=4.5)Color(0xFF72E4BA)else Color(0xFFFFC36F),fontSize=12.sp,fontWeight=FontWeight.SemiBold)
+                Text("Seçili malzemenin "+materialStops.size+" renk durağı, tema temel rengi üzerinde ölçüldü; gösterilen oran en düşük örnektir. Ara tonlar, şeffaf efekt, vurgu değişimi ve fotoğraf için gerçek ekran garantisi değildir.",color=Color(0xFFB9C8DA),fontSize=10.sp)
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)){
+                    materialStops.forEach{(_,sample)->
+                        Box(Modifier.weight(1f).height(26.dp).background(Color(reference)).background(sample),contentAlignment=Alignment.Center){
+                            Text("Aa",color=Color(appearance.foreground),fontSize=10.sp)
+                        }
+                    }
+                }
                 if(contrast.ratio<4.5&&appearance.foreground!=contrast.recommendedForeground){
                     FocusBox(Modifier.fillMaxWidth().heightIn(min=36.dp),RoundedCornerShape(8.dp),
                         onClick={update(appearance.copy(foreground = contrast.recommendedForeground))}){
@@ -902,6 +919,29 @@ fun ThemeElementAppearanceDialog(
             }
             if(appearanceGroup==5){
             Text("DERİNLİK VE HAREKET", color = Color(0xFF75D8FF), fontSize = 10.sp)
+            Text("Derinlik stüdyosu · yalnız gölge, ışıma ve çerçeve",color=Color(0xFFB9C8DA),fontSize=11.sp)
+            ThemeDepthPresetPolicy.Preset.entries.chunked(2).forEach{row->
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    row.forEach{preset->
+                        val draft=ThemeDepthPresetPolicy.apply(appearance,preset)
+                        val shape=RoundedCornerShape(12.dp)
+                        FocusBox(Modifier.weight(1f).heightIn(min=78.dp),shape,selected=draft==appearance,onClick={update(draft)}){focused->
+                            Column(Modifier.fillMaxWidth().padding(7.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)){
+                                Box(Modifier.fillMaxWidth(.8f).height(28.dp)
+                                    .then(if(draft.shadow>0)Modifier.shadow((draft.shadow*2).dp,shape,ambientColor=Color(draft.shadowColor),spotColor=Color(draft.shadowColor))else Modifier)
+                                    .then(if(draft.glow>0)Modifier.shadow((draft.glow*4).dp,shape,clip=false,ambientColor=Color(draft.glowColor).copy(alpha=.58f),spotColor=Color(draft.glowColor).copy(alpha=.72f))else Modifier)
+                                    .clip(shape).background(themeElementBackgroundBrush(draft,Color(draft.background),Color(0xFF75D8FF)))
+                                    .border(draft.borderWidth.dp,themeElementBorderBrush(draft,Color(draft.border),Color(draft.glowColor)),shape),contentAlignment=Alignment.Center){
+                                    Text("Aa",color=Color(draft.foreground),fontSize=12.sp,fontWeight=FontWeight.SemiBold)
+                                }
+                                Text(preset.label,color=if(focused)Color.White else Color(0xFFEAF1FA),fontSize=11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            Text("Hazır derinliği seçtikten sonra aşağıdaki kontrolleri ayrı ayrı ayarlayabilirsin.",color=Color(0xFFB9C8DA),fontSize=10.sp)
+
             step("Gölge", appearance.shadow, listOf("Kapalı", "Hafif", "Orta", "Belirgin")) { update(appearance.copy(shadow = it)) }
             inheritButton("shadow")
             step("Işıma", appearance.glow, listOf("Kapalı", "Hafif", "Orta", "Güçlü")) { update(appearance.copy(glow = it)) }
