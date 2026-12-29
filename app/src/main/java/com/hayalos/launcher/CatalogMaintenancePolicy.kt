@@ -11,7 +11,7 @@ internal object CatalogMaintenancePolicy {
     val intervals=listOf(0,1,3,7)
     val quotasMb=listOf(0,8,16,32,64)
     fun permits(cap:Long,current:Long,extra:Long):Boolean =
-        cap==0L || (cap>0&&current>=0&&extra>=0&&current<=cap&&extra<=cap-current)
+        StorageCategoryQuotaPolicy.permits(cap,current,0,extra)
     fun due(days:Int,last:Long,now:Long):Boolean =
         days in intervals&&days>0&&now>0&&(last<=0||last>now||now-last>=days*86_400_000L)
 }
@@ -23,7 +23,8 @@ internal object CatalogMaintenance {
     fun days(c:Context)=prefs(c).getInt("days",0).takeIf{it in CatalogMaintenancePolicy.intervals}?:0
     fun quotaMb(c:Context)=prefs(c).getInt("quota_mb",0).takeIf{it in CatalogMaintenancePolicy.quotasMb}?:0
     fun quota(c:Context)=quotaMb(c)*1024L*1024L
-    fun configureQuota(c:Context,mb:Int):Boolean=owner(c)&&mb in CatalogMaintenancePolicy.quotasMb&&prefs(c).edit().putInt("quota_mb",mb).commit()
+    internal fun persistQuota(c:Context,mb:Int):Boolean=owner(c)&&mb in CatalogMaintenancePolicy.quotasMb&&prefs(c).edit().putInt("quota_mb",mb).commit()
+    suspend fun configureQuota(c:Context,mb:Int):Boolean=StorageCategoryQuota.configureCatalogQuota(c,mb)
     fun configure(c:Context,days:Int):Boolean=runCatching{
         require(owner(c)&&days in CatalogMaintenancePolicy.intervals&&(days==0||CatalogSourcePolicy.source(c)!=null))
         val prior=this.days(c)
@@ -51,7 +52,7 @@ internal object CatalogMaintenance {
             if(authorized(c))prefs(c).edit().putString("status",result.message).apply()
             true
         }catch(cancel:CancellationException){throw cancel}
-        catch(_:Exception){if(authorized(c))prefs(c).edit().putString("status","İçerik doğrulama / bağlantı başarısız; tekrar kontrol edin.").apply();false}
+        catch(error:Exception){if(authorized(c))prefs(c).edit().putString("status",if(error is CatalogQuotaUnavailableException)"Katalog kotası dolu veya alan tam ölçülemedi. Depolama ayarlarını inceleyin."else "İçerik doğrulama / bağlantı başarısız; tekrar kontrol edin.").apply();false}
         finally{HayalBackgroundTasks.finish("content_refresh")}
     }
 }

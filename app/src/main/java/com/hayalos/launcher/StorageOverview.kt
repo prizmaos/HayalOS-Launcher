@@ -29,7 +29,7 @@ internal object StorageOverview {
     const val MAX_DEPTH=16
     data class Category(val id:String,val title:String,val bytes:Long,val files:Int,val largest:Long,val partial:Boolean,val largestFiles:List<StorageLargestFilesPolicy.Item> = emptyList())
     data class Report(val internalTotal:Long?,val internalFree:Long?,val rows:List<Category>)
-    private data class Root(val id:String,val title:String,val paths:List<File>)
+    private data class Root(val id:String,val title:String,val paths:List<File>,val acceptFile:(File)->Boolean={true})
     fun allowed(context:Context)=AdvancedPrefs.get(context).profile==HayalProfile.MAIN
     private fun warningPrefs(context:Context)=context.getSharedPreferences("hayal_storage_warnings_v1",Context.MODE_PRIVATE)
     fun warning(context:Context,id:String):Int {
@@ -51,7 +51,8 @@ internal object StorageOverview {
             Root("wallpapers","İndirilen duvar kâğıtları",listOf(File(files,"wallpaper_cache"))),
             Root("images","Görsel küçük resim önbelleği",listOf(File(cache,"hayalos_image_cache"))),
             Root("updates","Güncelleme dosyaları",listOf(File(cache,"hayalos-updates"))),
-            Root("components","İndirilen bileşenler",listOf(File(cache,"components")))
+            Root("components","İndirilen bileşenler",listOf(File(cache,"components"))),
+            Root("catalogs","Doğrulanmış uzak katalog ve geçici dosyalar",listOf(File(files,"remote_content")))
         )
     }
     private suspend fun scan(root:Root):Category{
@@ -74,7 +75,7 @@ internal object StorageOverview {
                 if(Files.isSymbolicLink(file.toPath())){partial=true;continue}
                 val checked=runCatching{file.canonicalFile}.getOrNull()
                 if(checked==null||(checked!=canonical&&!checked.path.startsWith(canonical.path+File.separator))){partial=true;continue}
-                if(file.isFile){val length=file.length().coerceAtLeast(0);bytes=if(bytes>Long.MAX_VALUE-length)Long.MAX_VALUE else bytes+length;largest=maxOf(largest,length);files++;if(showNames)largestFiles=StorageLargestFilesPolicy.offer(largestFiles,file.name,length)}
+                if(file.isFile){if(!root.acceptFile(file))continue;val length=file.length().coerceAtLeast(0);bytes=if(bytes>Long.MAX_VALUE-length)Long.MAX_VALUE else bytes+length;largest=maxOf(largest,length);files++;if(showNames)largestFiles=StorageLargestFilesPolicy.offer(largestFiles,file.name,length)}
                 else if(file.isDirectory){
                     if(depth>=MAX_DEPTH){partial=true;continue}
                     try{Files.newDirectoryStream(file.toPath()).use{entries->
@@ -87,7 +88,8 @@ internal object StorageOverview {
     }
     suspend fun categoryMeasurement(context:Context,id:String):Category?=withContext(Dispatchers.IO){
         if(!allowed(context))return@withContext null
-        val root=roots(context).firstOrNull{it.id==id}?:return@withContext null
+        val root=if(id=="capture_wav")Root("capture_wav","HayCast sistem sesi WAV",listOfNotNull(File(context.filesDir,"HayCast"),context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)?.let{File(it,"HayCast")})){file->file.name.startsWith("HayCast_SystemAudio_")&&file.extension.equals("wav",true)}
+            else roots(context).firstOrNull{it.id==id}?:return@withContext null
         val result=scan(root)
         if(allowed(context))result else null
     }
@@ -184,13 +186,37 @@ internal object StorageOverview {
                                     GlassButton("Yazma kotası",Icons.Rounded.Settings,Modifier.fillMaxWidth(),enabled=!busy){
                                         val limits=StorageCategoryQuotaPolicy.limits
                                         val next=limits[(limits.indexOf(limit)+1)%limits.size]
-                                        if(StorageCategoryQuota.configure(context,row.id,next)){warningRevision++;message="Yeni yazma sınırı kaydedildi; mevcut dosyalar korunur."}
+                                        scope.launch {
+                                            if(StorageCategoryQuota.configure(context,row.id,next)){warningRevision++;message="Yeni yazma sınırı kaydedildi; mevcut dosyalar korunur."}
+                                            else message="Yazma işlemi sürüyor veya kota kaydedilemedi."
+                                        }
                                     }
                                 }
                                 GlassButton("Uyarı eşiği",Icons.Rounded.Settings,Modifier.fillMaxWidth(),enabled=!busy){
                                     if(StorageOverview.allowed(context))warningCategory=row.id
                                 }
                             }
+                            if(row.id=="captures"){
+                                val wav=remember(warningRevision){StorageCategoryQuota.limit(context,"capture_wav")}
+                                val video=remember(warningRevision){HayCastLocalCaptureBudget.videoMb(context)}
+                                Text("Kesin WAV sistem sesi toplam yazma kotası: "+wav+" GiB (0=kapalı). Tüm ekran kayıtlarının kotası değildir.",color=homeMuted(LocalTheme.current),fontSize=11.sp)
+                                GlassButton("WAV yazma kotası",Icons.Rounded.Settings,Modifier.fillMaxWidth(),enabled=!busy){
+                                    val limits=StorageCategoryQuotaPolicy.limits
+                                    scope.launch {
+                                        if(StorageCategoryQuota.configure(context,"capture_wav",limits[(limits.indexOf(wav)+1)%limits.size])){warningRevision++;message="Yeni WAV yazma kotası etkin; mevcut dosyalar korunur."}
+                                        else message="Ses kaydı sürüyor veya kota kaydedilemedi."
+                                    }
+                                }
+                                val captureStatus=HayCastCaptureService.localCaptureBudgetStatus(context)
+                                if(captureStatus.isNotBlank())Text(captureStatus,color=homeMuted(LocalTheme.current),fontSize=11.sp)
+                                Text("MP4 video başına yaklaşık Android kayıt sınırı: "+video+" MiB (0=kapalı). Aygıt bu sınırı küçük ölçüde aşabilir; kesin kota değildir.",color=homeMuted(LocalTheme.current),fontSize=11.sp)
+                                GlassButton("MP4 kayıt boyutu",Icons.Rounded.Settings,Modifier.fillMaxWidth(),enabled=!busy){
+                                    val sizes=HayCastLocalCaptureBudget.videoChoicesMb
+                                    if(HayCastLocalCaptureBudget.configureVideo(context,sizes[(sizes.indexOf(video)+1)%sizes.size])){warningRevision++;message="Sonraki ekran kaydının yaklaşık sınırı kaydedildi."}
+                                    else message="Kayıt sürüyor veya sınır kaydedilemedi."
+                                }
+                            }
+                            if(row.id=="catalogs")Text("Etkin yazma kotası: "+CatalogMaintenance.quotaMb(context)+" MiB (0=kapalı) • geçici dosyalar dahil",color=homeMuted(LocalTheme.current),fontSize=11.sp)
                             val destination=when(row.id){"books"->"haybook";"recordings"->"haytv";"transfers","captures"->"haycast";"wallpapers"->"wallpaper";"updates"->"update";else->null}
                             if(row.largestFiles.isNotEmpty()||destination!=null){
                                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -212,7 +238,7 @@ internal object StorageOverview {
     if(selectedDialog&&allowed){
         HayalDialogFocusGuard("storage_category_selection")
         var draft by remember{mutableStateOf(selectedIds)}
-        val labels=mapOf("books" to "Kitaplar","recordings" to "Kayıtlar","transfers" to "Aktarımlar","captures" to "Ekran kayıtları","wallpapers" to "Duvar kağıtları","images" to "Görseller","updates" to "Güncellemeler","components" to "Bileşenler")
+        val labels=mapOf("books" to "Kitaplar","recordings" to "Kayıtlar","transfers" to "Aktarımlar","captures" to "Ekran kayıtları","wallpapers" to "Duvar kağıtları","images" to "Görseller","updates" to "Güncellemeler","components" to "Bileşenler","catalogs" to "Uzak katalog")
         AlertDialog(onDismissRequest={selectedDialog=false},title={Text("Ölçülecek kategoriler")},text={
             Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())){
                 StorageOverview.categoryIds(context).forEach{id->Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){

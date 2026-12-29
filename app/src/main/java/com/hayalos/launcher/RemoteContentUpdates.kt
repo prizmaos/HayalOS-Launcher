@@ -17,6 +17,8 @@ data class RemoteContentResult(
     val message: String
 )
 
+internal class CatalogQuotaUnavailableException:IllegalStateException("Uzak içerik depolama kotası dolu veya alan doğrulanamadı.")
+
 /** Downloads verified non-code content. APK releases remain the only way to change executable code. */
 object RemoteContentUpdates {
     // Explicitly selected public GitHub mirror; manifest and files limited to its /main/content/ path.
@@ -41,7 +43,6 @@ object RemoteContentUpdates {
         require(entries.length() in 1..MAX_FILES) { "Manifest dosya sayısı sınır dışında." }
 
         val directory = File(context.filesDir, "remote_content").apply { mkdirs() }
-        fun occupiedBytes():Long=directory.listFiles()?.filter{it.isFile}?.sumOf{it.length().coerceAtLeast(0L)}?:0L
         var updated = 0
         var unchanged = 0
         val seenIds = mutableSetOf<String>()
@@ -71,17 +72,25 @@ object RemoteContentUpdates {
                 }
 
                 require(authorized()) { "İçerik güncellemesi iptal edildi." }
-                require(CatalogMaintenancePolicy.permits(CatalogMaintenance.quota(context),occupiedBytes(),expectedSize)) { "Uzak içerik depolama kotası dolu. Ayarlardan artırın." }
-                val bytes = download(url, MAX_CONTENT_BYTES)
-                require(authorized()) { "İçerik güncellemesi iptal edildi." }
-                require(bytes.size.toLong() == expectedSize) { "$fileName boyut doğrulaması başarısız." }
-                require(sha256(bytes).equals(expectedHash, true)) { "$fileName SHA-256 doğrulaması başarısız." }
-                // Catalogs are data-only JSON; reject malformed payloads before staging.
-                JSONObject(bytes.toString(Charsets.UTF_8))
-                require(CatalogMaintenancePolicy.permits(CatalogMaintenance.quota(context),occupiedBytes(),expectedSize)) { "Uzak içerik depolama kotası dolu." }
-                val staged = File(directory, ".$id.stage")
-                staged.writeBytes(bytes)
-                stagedFiles += staged to target
+                val budget=kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO){
+                    StorageCategoryQuota.tryReserveGrowth(context,"catalogs",expectedSize)
+                }?:throw CatalogQuotaUnavailableException()
+                try{
+                    val bytes = download(url, MAX_CONTENT_BYTES)
+                    require(authorized()) { "İçerik güncellemesi iptal edildi." }
+                    require(bytes.size.toLong() == expectedSize) { "$fileName boyut doğrulaması başarısız." }
+                    require(sha256(bytes).equals(expectedHash, true)) { "$fileName SHA-256 doğrulaması başarısız." }
+                    // Catalogs are data-only JSON; reject malformed payloads before staging.
+                    JSONObject(bytes.toString(Charsets.UTF_8))
+                    // Fresh random stage owned by this operation; record it before writing so a failed write is cleaned up.
+                    val staged = File.createTempFile("."+id+"-", ".stage", directory)
+                    stagedFiles += staged to target
+                    staged.writeBytes(bytes)
+                    require(staged.length()==expectedSize){"Geçici içerik boyutu doğrulanamadı."}
+                }finally{
+                    // The closed stage is now included in the next measured scan. No growth reservation remains held.
+                    kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO){budget.close()}
+                }
             }
 
             // Only after the complete manifest and every payload pass validation do we publish.

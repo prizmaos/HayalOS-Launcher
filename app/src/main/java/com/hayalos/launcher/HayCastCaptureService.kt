@@ -42,6 +42,16 @@ internal class HayCastCaptureService : Service() {
     private var playbackAudioRecord: AudioRecord? = null
     private var playbackAudioFile: File? = null
     private var playbackAudioThread: Thread? = null
+    @Volatile private var playbackAudioValid=false
+    private val captureHandler by lazy{android.os.Handler(mainLooper)}
+    private val ownerGuard=object:Runnable{
+        override fun run(){
+            if(!activeRecording||stopped)return
+            if(AdvancedPrefs.get(this@HayCastCaptureService).profile!=HayalProfile.MAIN){captureStatus("Profil değişti; ekran kaydı sonlandırıldı.");stopCapture()}
+            else captureHandler.postDelayed(this,1_000L)
+        }
+    }
+    private fun captureStatus(text:String){getSharedPreferences(PREFS,MODE_PRIVATE).edit().putString("capture_budget_status",text).apply()}
 
     override fun onCreate() {
         super.onCreate()
@@ -92,6 +102,7 @@ internal class HayCastCaptureService : Service() {
                     stopCapture()
                     return START_NOT_STICKY
                 }
+                if(AdvancedPrefs.get(this).profile!=HayalProfile.MAIN){captureStatus("Ekran kaydı yalnız ana profilde açık.");stopCapture();return START_NOT_STICKY}
                 startRecording(wantsMic, intent.getBooleanExtra(EXTRA_SYSTEM_AUDIO, false))
             }
         }
@@ -100,6 +111,7 @@ internal class HayCastCaptureService : Service() {
 
     private fun startRecording(includeMicrophone: Boolean, includeSystemAudio: Boolean) {
         try {
+            captureStatus("")
             val metrics = DisplayMetrics()
             @Suppress("DEPRECATION")
             (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
@@ -135,6 +147,17 @@ internal class HayCastCaptureService : Service() {
                 mediaRecorder.setAudioSamplingRate(44_100)
             }
             mediaRecorder.setOutputFile(file.absolutePath)
+            val videoLimit=HayCastLocalCaptureBudget.videoBytes(this)
+            if(videoLimit>0){
+                // Android native MediaRecorder limit is approximate, not an enforceable storage category quota.
+                mediaRecorder.setMaxFileSize(videoLimit)
+                mediaRecorder.setOnInfoListener{_,what,_->
+                    if(what==MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED){
+                        captureStatus("MP4 Android yaklaşık boyut sınırına ulaştı.")
+                        android.os.Handler(mainLooper).post{stopCapture()}
+                    }
+                }
+            }
             mediaRecorder.prepare()
 
             val activeProjection = projection ?: throw IllegalStateException("Ekran yakalama oturumu bulunamadı.")
@@ -155,6 +178,7 @@ internal class HayCastCaptureService : Service() {
             )
             mediaRecorder.start()
             activeRecording=true
+            captureHandler.postDelayed(ownerGuard,1_000L)
             if (includeSystemAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startPlaybackAudioCapture(activeProjection, directory)
             getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .putString(KEY_LAST_FILE, file.absolutePath)
@@ -190,30 +214,64 @@ internal class HayCastCaptureService : Service() {
                 .build()
             val file = File(directory, "HayCast_SystemAudio_" + System.currentTimeMillis() + ".wav")
             playbackAudioFile = file
+            playbackAudioValid=false
             playbackAudioRecord = capture
             audioStop = false
             capture.startRecording()
             playbackAudioThread = Thread({
                 var dataBytes = 0L
+                var reachedLimit=false
                 try {
+                    kotlinx.coroutines.runBlocking {
+                    // Reserve the exact WAV header before opening the file, including when quota is disabled.
+                    val reservation=StorageCategoryQuota.tryReserveGrowth(this@HayCastCaptureService,"capture_wav",HayCastLocalCaptureBudget.WAV_HEADER)?:run{
+                        captureStatus("WAV ses kotası dolu veya alan doğrulanamadı. Video kaydı devam ediyor.")
+                        return@runBlocking
+                    }
+                    try {
                     FileOutputStream(file).use { output ->
-                        output.write(ByteArray(44))
+                        output.write(ByteArray(HayCastLocalCaptureBudget.WAV_HEADER.toInt()))
+                        if(file.length()>=HayCastLocalCaptureBudget.WAV_HEADER)reservation.written(HayCastLocalCaptureBudget.WAV_HEADER)
+                        var credits=0L
                         val buffer = ByteArray(bufferSize)
                         while (!audioStop) {
                             val count = capture.read(buffer, 0, buffer.size)
                             if (count > 0) {
+                                if(!HayCastLocalCaptureBudget.audioCanAppend(dataBytes,count)){reachedLimit=true;break}
+                                val needed=(count.toLong()-credits).coerceAtLeast(0)
+                                if(needed>0){
+                                    val wide=HayCastLocalCaptureBudget.reserveTarget(count,credits)
+                                    val granted=if(reservation.reserveMore(wide))wide
+                                        else if(wide>needed&&reservation.reserveMore(needed))needed else 0L
+                                    if(granted==0L){reachedLimit=true;break}
+                                    credits+=granted
+                                }
+                                // Only previously reserved PCM bytes can be written.
                                 output.write(buffer, 0, count)
                                 dataBytes += count
+                                credits-=count
+                                // Convert credits to observed bytes only after actual file length is visible.
+                                if(file.length()>=HayCastLocalCaptureBudget.WAV_HEADER+dataBytes)
+                                    reservation.written(count.toLong())
                             } else if (count < 0) break
                         }
                     }
                     if (dataBytes > 0L && file.exists()) {
                         RandomAccessFile(file, "rw").use { writeWavHeader(it, dataBytes) }
+                        playbackAudioValid=true
                         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("last_system_audio", file.absolutePath).apply()
                     } else file.delete()
+                    if(reachedLimit)captureStatus("WAV ses yazma sınırına ulaştı. Tamamlanan ses korunuyor; video kaydı devam ediyor.")
+                    }finally{reservation.close()}
+                    }
                 } catch (error: Exception) {
-                    file.delete()
+                    // Preserve complete PCM already written if it can still be made into a valid WAV.
+                    if(dataBytes>0&&file.exists())runCatching{RandomAccessFile(file,"rw").use{wav->wav.setLength(HayCastLocalCaptureBudget.WAV_HEADER+dataBytes);writeWavHeader(wav,dataBytes)};playbackAudioValid=true}
+                    else if(file.exists()&&file.length()<=HayCastLocalCaptureBudget.WAV_HEADER)file.delete()
+                    captureStatus("WAV sistem sesi tamamlanamadı.")
                     android.util.Log.w(TAG, "System playback capture ended", error)
+                }finally{
+                    runCatching{capture.stop()}
                 }
             }, "HayCast-System-Audio").apply { isDaemon = true; start() }
         } catch (error: Exception) {
@@ -247,6 +305,7 @@ internal class HayCastCaptureService : Service() {
     private fun stopCapture() {
         if (stopped) return
         stopped = true
+        captureHandler.removeCallbacks(ownerGuard)
         audioStop = true
         // AudioRecord.stop() should unblock a pending read before the WAV header is finalized.
         // Give the writer time to close its stream; releasing AudioRecord while it is still
@@ -284,7 +343,7 @@ internal class HayCastCaptureService : Service() {
             file?.delete()
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_RECORDING, false).apply()
         }
-        playbackAudioFile?.takeIf { it.exists() && it.length() > 44L }?.let { HayTvPhoneRemote.publishGeneratedMedia(it) }
+        playbackAudioFile?.takeIf { playbackAudioValid && it.exists() && it.length() > 44L }?.let { HayTvPhoneRemote.publishGeneratedMedia(it) }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -345,6 +404,9 @@ internal class HayCastCaptureService : Service() {
 
         @Volatile private var activeRecording=false
         fun isRecording(@Suppress("UNUSED_PARAMETER") context: Context): Boolean = activeRecording
+
+        fun localCaptureBudgetStatus(context:Context):String =
+            context.getSharedPreferences(PREFS,Context.MODE_PRIVATE).getString("capture_budget_status","").orEmpty()
 
         fun lastRecording(context: Context): String =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_LAST_FILE, "").orEmpty()

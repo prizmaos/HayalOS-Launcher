@@ -26,6 +26,7 @@ import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
@@ -167,6 +168,7 @@ class HayalLocalMaintenanceWorker(context:Context,params:WorkerParameters):Corou
 internal fun HayalMaintenancePanel(){
     val context=LocalContext.current
     val theme=LocalTheme.current
+    val quotaScope=rememberCoroutineScope()
     val owner=HayalLocalMaintenance.allowed(context)
     var revision by remember{mutableIntStateOf(0)}
     var status by remember{mutableStateOf("Android görev durumu okunuyor…")}
@@ -226,7 +228,10 @@ internal fun HayalMaintenancePanel(){
         Text(CatalogMaintenance.status(context),color=homeMuted(theme),fontSize=11.sp)
         GlassButton("Uzak katalog kotası • "+(if(catalogQuota==0)"Varsayılan"else catalogQuota.toString()+" MB"),Icons.Rounded.Tune,Modifier.fillMaxWidth()){
             val choices=CatalogMaintenancePolicy.quotasMb
-            if(CatalogMaintenance.configureQuota(context,choices[(choices.indexOf(catalogQuota)+1)%choices.size])){revision++;message="Yeni indirmeler kota sınırına uyar. Mevcut içerikler silinmez."}
+            quotaScope.launch {
+                if(CatalogMaintenance.configureQuota(context,choices[(choices.indexOf(catalogQuota)+1)%choices.size])){revision++;message="Yeni indirmeler kota sınırına uyar. Mevcut içerikler silinmez."}
+                else message="İndirme sürüyor veya ayar kaydedilemedi; tamamlandıktan sonra tekrar deneyin."
+            }
         }
         Text("Kota yalnız doğrulanmış uzak katalog ve geçici dosyaları için geçerlidir. Kitap ve kayıt dosyaları bu kotadan bağımsızdır.",color=homeMuted(theme),fontSize=11.sp)
         val snapshot=report
