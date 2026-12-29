@@ -33,7 +33,11 @@ class LauncherRegressionGuards(unittest.TestCase):
         components = source("HayalComponents.kt")
         self.assertIn("versionCode = 2", gradle)
         self.assertIn("HayalOS-Ses-Tanima-v2.apk", components)
-        self.assertIn("if (this == PDF || this == SPEECH) 2L else 1L", components)
+        self.assertIn("when(this){PDF->3L;SPEECH->2L;else->1L}", components)
+        self.assertIn("component==HayalComponent.PDF&&installed==2L", components)
+        self.assertIn("pdfOutlineAvailable(context:Context):Boolean = isCurrentVersion(context,HayalComponent.PDF)", components)
+        pdf_gradle = (repo / "pdfcomponent/build.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn("versionCode = 3", pdf_gradle)
         self.assertIn("HayalOS-Ses-Tanima-v2.apk", release)
         self.assertIn("versionCode='2'", release)
 
@@ -213,7 +217,19 @@ class LauncherRegressionGuards(unittest.TestCase):
         self.assertIn("it.pkg !in stoppedPackages.orEmpty()", recent)
         self.assertNotIn("requestForceStop(app.pkg)", recent)
         self.assertNotIn("requestForceStopBatch(closable", recent)
-        self.assertIn("HayalShizukuAccess.forceStop(ctx, app.pkg)", recent)
+        self.assertNotIn("HayalShizukuAccess.forceStop(ctx, app.pkg)", recent)
+        self.assertIn("HayalShizukuAccess.forceStopObservedBatch(ctx,listOf(app.pkg))", recent)
+        self.assertIn("HayalShizukuAccess.forceStopObservedBatch(ctx,targets.map{it.pkg})", recent)
+        observed = source("HayalShizukuAccess.kt").split("fun forceStopObservedBatch(", 1)[1].split("fun runningPids(", 1)[0]
+        for marker in ("RecentAppPolicy.verifiedProcessSnapshot(remote.runningProcesses())",
+                       "context.packageManager.getApplicationInfo(name,0).uid",
+                       "RecentAppPolicy.observedTarget(snapshot,pkg)",
+                       "Observation.UNVERIFIED->ObservedStop.UNVERIFIED",
+                       "Observation.NOT_OBSERVED->ObservedStop.NO_PROCESS",
+                       "!permissionGranted()||!safeTarget(context,pkg)",
+                       "if(stopped(context,pkg))ObservedStop.STOPPED"):
+            self.assertIn(marker, observed)
+        self.assertLess(observed.index("RecentAppPolicy.observedTarget"), observed.index("remote.forceStopPackage(pkg)"))
         self.assertIn("RecentAppPolicy.batchTargets", recent)
         self.assertIn("RecentAppPolicy.canManage", recent)
         self.assertIn("openAppInfo(app.pkg)", recent)
@@ -280,7 +296,14 @@ class LauncherRegressionGuards(unittest.TestCase):
         self.assertIn("onBackPressedDispatcher.onBackPressed()", main)
         self.assertIn("KEYCODE_TV_CONTENTS_MENU", main)
         self.assertIn("focusProperties{down=firstSettingsFocus}", pages)
-        self.assertIn("/main/content/", updater)
+        policy = source("CatalogSourcePolicy.kt")
+        self.assertIn("https://raw.githubusercontent.com/", policy)
+        self.assertIn("/main/content/", policy)
+        self.assertIn("CatalogSourcePolicy.base(choice.repo)", updater)
+        self.assertIn("selection(context)==choice", updater)
+        self.assertIn('download(base+"manifest.json",CatalogTrustPolicy.MAX_MANIFEST)', updater)
+        self.assertIn("CatalogTrustPolicy.verifies(choice.key,manifestBytes,signature)", updater)
+        self.assertIn("CatalogTrustPolicy.validData(it,entry)", updater)
 
     def test_menu_back_and_dock_context_routing(self):
         main = source("MainActivity.kt")
@@ -312,8 +335,10 @@ class LauncherRegressionGuards(unittest.TestCase):
         main = source("MainActivity.kt")
         advanced = source("Advanced.kt")
         book = source("HayBookPage.kt")
-        for marker in ("if (!actualFocus) false", "tween(if(television) 0 else focusMotionDuration)", "!n.isCanceled"):
+        for marker in ("if (!actualFocus) false", "tween(if(television)0 else focusMotionDuration)", "!n.isCanceled"):
             self.assertIn(marker, ui)
+        self.assertIn("val focused = actualFocus && isInteractive && focusWindowActive", ui)
+        self.assertIn("val scale=if(!decorate)1f", ui)
         for marker in ("pageHasFocus", "FocusDirection.Next", "isRemoteConfirmKey(native.keyCode)", "windowFocused", "overlayOpen"):
             self.assertIn(marker, main)
         self.assertIn('if (isRemoteConfirmKey(key)) listOf("long")', advanced)
@@ -795,7 +820,14 @@ class LauncherRegressionGuards(unittest.TestCase):
 
     def test_epg_recording_selection_is_channel_scoped(self):
         player = source("HayTvPlayer.kt")
-        self.assertIn("recordPlanProgram?.takeIf{it in guide.channelPrograms&&it.endMillis>now}", player)
+        self.assertIn("recordPlanProgram?.takeIf{freshGuideNow()&&it in guide.channelPrograms&&it.endMillis>now}", player)
+        fresh = player.split("fun freshGuideNow():Boolean{", 1)[1].split("val guideFresh", 1)[0]
+        self.assertIn("epgSnapshot?.takeIf{it.first===guideScope}", fresh)
+        self.assertIn("HayTvEpgDisplayFreshness.fresh(report,System.currentTimeMillis(),epgLoading)", fresh)
+        self.assertIn("channels.getOrNull(channelIndex)?.sourceId==source.id", fresh)
+        self.assertIn("HayTvEpgFallbackConsent.enabled(context,source)==fallbackEnabled", fresh)
+        self.assertIn("if(freshGuideNow()){recordPlanProgram=p", player)
+        self.assertIn("if(freshGuideNow()){recordPlanProgram=program", player)
         self.assertIn('recordPlanDialog=false;recordPlanError="";scheduleRights=false;recordPlanProgram=null', player)
         self.assertIn('LaunchedEffect(entryPlaybackKey) {\n        if(recordPlanDialog){recordPlanDialog=false;recordPlanError=""}\n        recordTargetMode="Cihaz";recordTargetUri="";recordTargetError=""\n        scheduleRights=false\n        recordPlanProgram=null', player)
 
