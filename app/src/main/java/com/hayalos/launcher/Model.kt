@@ -866,7 +866,7 @@ internal fun launchPkgResult(ctx: Context,pkg:String):AppLaunchOutcome {
         val pm=ctx.packageManager
         val i=pm.getLeanbackLaunchIntentForPackage(pkg)?:pm.getLaunchIntentForPackage(pkg)
         if(i==null) AppLaunchOutcome.NO_ENTRY
-        else {ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));AppLaunchOutcome.REQUESTED}
+        else {ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),AppLaunchAnimation.options(ctx));AppLaunchOutcome.REQUESTED}
     } catch(_:android.content.ActivityNotFoundException){AppLaunchOutcome.NO_ENTRY}
     catch(_:SecurityException){AppLaunchOutcome.BLOCKED}
     catch(_:Exception){AppLaunchOutcome.FAILED}

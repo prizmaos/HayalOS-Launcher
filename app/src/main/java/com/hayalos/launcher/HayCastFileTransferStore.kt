@@ -384,6 +384,16 @@ internal class HayCastFileTransferStore(
     @Synchronized
     fun deleteCompletedFileById(id: String): Boolean = completedFileById(id)?.let(::removeCompleted)?:false
 
+    /** Local owner storage page: exact generated filename and displayed receipt fields. */
+    @Synchronized
+    fun deleteCompletedFileIfUnchanged(expected:FileDetails):Boolean {
+        val current=details(expected.file.name)?:return false
+        if(current!=expected||entries.containsKey(expected.file.name.substringBefore('-')))return false
+        val progress=readProgress[expected.file.name.substringBefore('-')]
+        if(progress!=null&&System.nanoTime()-progress.atNanos in 0L..readProgressTtlNanos)return false
+        return removeCompleted(current.file)
+    }
+
     private fun removeCompleted(target: File): Boolean {
         val current=completedFileById(target.name.substringBefore('-'))?:return false
         if(current!=target)return false
