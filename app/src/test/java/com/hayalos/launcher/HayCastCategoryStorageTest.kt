@@ -1,6 +1,9 @@
 package com.hayalos.launcher
 
 import java.io.File
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import java.nio.file.Files
 import org.junit.Assert.*
 import org.junit.Test
@@ -11,7 +14,12 @@ class HayCastCategoryStorageTest {
         try{block(root,HayCastFileTransferStore(root))}finally{root.deleteRecursively()}
     }
     private fun send(store:HayCastFileTransferStore,name:String,mime:String,owner:String="phone-a"):Pair<HayCastFileTransferStore.Transfer,File>{
-        val data=byteArrayOf(1,2,3);val t=store.begin(name,mime,data.size.toLong(),owner=owner)
+        val data=if(name.endsWith(".apk")) ByteArrayOutputStream().use { sink ->
+            ZipOutputStream(sink).use { zip ->
+                zip.putNextEntry(ZipEntry("AndroidManifest.xml"));zip.write(byteArrayOf(1,2,3));zip.closeEntry()
+            };sink.toByteArray()
+        } else byteArrayOf(1,2,3)
+        val t=store.begin(name,mime,data.size.toLong(),owner=owner)
         store.append(t.id,0,data);return t to store.complete(t.id)
     }
     @Test fun categoriesPersistOwnershipAndLegacyPaths(){

@@ -72,21 +72,35 @@ class HayCastFileTransferStoreTest {
     }
 
     @Test fun ownerAndDirectionPersistAndBoundedDownloadCannotCrossDevices() = withStore { root, store ->
-        val item = store.begin("document.pdf", "application/pdf", 4, owner = "phone-a", outgoing = true)
-        store.append(item.id, 0, byteArrayOf(1,2,3,4))
+        val bytes = "%PDF-1.7\n%%EOF\n".toByteArray(Charsets.US_ASCII)
+        val item = store.begin("document.pdf", "application/pdf", bytes.size.toLong(), owner = "phone-a", outgoing = true)
+        store.append(item.id, 0, bytes)
         store.complete(item.id)
         val restored = HayCastFileTransferStore(root)
         assertTrue(restored.isOutgoing(item.id))
         assertTrue(restored.ownedBy(item.id, "phone-a"))
         assertFalse(restored.ownedBy(item.id, "phone-b"))
         assertFalse(restored.ownedBy(item.id, ""))
-        assertArrayEquals(byteArrayOf(2,3), restored.readChunk(item.id, "phone-a", 1, 2))
+        assertArrayEquals(bytes.copyOfRange(1,3), restored.readChunk(item.id, "phone-a", 1, 2))
         assertThrows(IllegalArgumentException::class.java) { restored.readChunk(item.id, "phone-b", 0, 1) }
-        assertThrows(IllegalArgumentException::class.java) { restored.readChunk(item.id, "phone-a", 4, 1) }
+        assertThrows(IllegalArgumentException::class.java) { restored.readChunk(item.id, "phone-a", bytes.size.toLong(), 1) }
         assertThrows(IllegalArgumentException::class.java) { restored.readChunk(item.id, "phone-a", 0, 300000) }
         assertEquals(1, restored.completedFiles().size)
         assertTrue(restored.deleteCompletedFileById(item.id))
         assertFalse(restored.ownedBy(item.id, "phone-a"))
+    }
+
+    @Test fun rejectsFakePdfAndApkEvenWithMatchingHash() = withStore { _, store ->
+        val bytes = byteArrayOf(1, 2, 3, 4)
+        for ((name, mime) in listOf("fake.pdf" to "application/pdf", "fake.apk" to "application/vnd.android.package-archive")) {
+            val item = store.begin(name, mime, bytes.size.toLong(), digest(bytes), owner = "phone-a")
+            store.append(item.id, 0, bytes)
+            assertThrows(IllegalArgumentException::class.java) { store.complete(item.id) }
+            assertNull(store.completedFileById(item.id))
+            assertFalse(store.ownedBy(item.id, "phone-a"))
+            assertTrue(store.activeTransfers().isEmpty())
+        }
+        assertTrue(store.completedFiles().isEmpty())
     }
 
     @Test fun rejectsTraversalMimeMismatchAndExecutablesOutsideAllowlist() = withStore { _, store ->
