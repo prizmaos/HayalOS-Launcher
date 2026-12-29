@@ -63,6 +63,8 @@ internal fun HayTvSettingsDiagnosticsPanel(context: Context) {
     }
     if(message.isNotBlank())Text(message,fontSize=11.sp)
     Spacer(Modifier.height(10.dp))
+    HayTvSettingsHistoryPanel(context,rows)
+    Spacer(Modifier.height(10.dp))
     Text("Bağlantı zaman aşımı kuralları", fontWeight=FontWeight.Bold)
     Text("Kaynak türü başına bağlanma/okuma beklemesi, yeniden deneme aralığı ve vazgeçme eşiği.",fontSize=11.sp)
     var connRevision by remember { mutableIntStateOf(0) }

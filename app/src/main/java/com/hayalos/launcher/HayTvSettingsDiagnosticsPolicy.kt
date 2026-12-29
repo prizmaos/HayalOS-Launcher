@@ -26,7 +26,14 @@ internal object HayTvSettingsDiagnosticsPolicy {
         choice("subtitle_bottom_percent","Altyazı alt boşluğu",8,HayTvSubtitleAppearance.bottoms.associateWith { "%$it" }),
         choice("subtitle_font","Altyazı yazı tipi","default",mapOf("default" to "Standart","bold" to "Kalın","mono" to "Tek aralıklı")),
         flag("radio_screen_off","Radyo ekranını karart",false),
-        flag("start_with_favorites","Favorilerle başlat",false)
+        flag("start_with_favorites","Favorilerle başlat",false),
+        flag("night_volume_enabled","Gece ses sınırı",false),
+        integer("night_volume_limit","Gece ses yüzdesi",25,10..50,"%"),
+        flag("quality_highest","En yüksek kalite tercihi",false),
+        flag("resume_enabled","Kaldığı yerden devam",true),
+        flag("keep_vod_controls","Film/dizi kontrolleri açık",false),
+        flag("touch_gestures","Dokunma hareketleri",true),
+        flag("remember_catalog_category","Katalog kategorisini hatırla",false)
     )
     fun rows(values:Map<String,*>):List<Row> = descriptors.map { d ->
         val raw = values[d.key]
