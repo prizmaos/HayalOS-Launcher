@@ -178,6 +178,13 @@ internal fun HayalMaintenancePanel(){
     var clearHistory by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("")}
     var mirrorInput by remember{mutableStateOf(CatalogSourcePolicy.source(context).orEmpty())}
+    var signingInput by remember{mutableStateOf("")}
+    var removeSigningPin by remember{mutableStateOf(false)}
+    var catalogHealth by remember{mutableStateOf<RemoteContentUpdates.Health?>(null)}
+    LaunchedEffect(owner,revision){
+        catalogHealth=null
+        if(owner)catalogHealth=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){RemoteContentUpdates.health(context)}
+    }
     val interval=remember(revision){HayalLocalMaintenance.days(context)}
     LaunchedEffect(owner,revision){
         report=null;history=emptyList()
@@ -213,9 +220,43 @@ internal fun HayalMaintenancePanel(){
         val (editing,gate)=rememberTvKeyboardGate()
         androidx.compose.material3.OutlinedTextField(mirrorInput,{mirrorInput=it.take(140)},label={Text("Kamuya açık GitHub sahibi/depo")},readOnly=!editing,singleLine=true,modifier=Modifier.fillMaxWidth().then(gate))
         GlassButton("Ayna kaynağını kaydet",Icons.Rounded.Tune,Modifier.fillMaxWidth()){
-            if(CatalogSourcePolicy.configure(context,mirrorInput)){if(mirrorInput.isBlank())CatalogMaintenance.configure(context,0);revision++;message="Ayna ayarı kaydedildi; ağ erişimi henüz test edilmedi."}
+            if(CatalogSourcePolicy.configure(context,mirrorInput)){if(mirrorInput.isBlank())CatalogMaintenance.configure(context,0);signingInput="";revision++;message="Ayna ayarı kaydedildi; ağ erişimi henüz test edilmedi."}
             else message="Geçersiz depo adı veya yetki."
         }
+        val pinned=CatalogSourcePolicy.signingEnabled(context)
+        val key=CatalogSourcePolicy.signingKey(context)
+        Text(if(pinned) "İmza zorunlu • "+(key?.fingerprint?.chunked(8)?.joinToString(" ") ?: "Anahtar geçersiz; güncelleme kapalı") else
+            "SHA-256 modu • yayıncı imzası bulunmuyor",color=homeInk(theme),fontSize=11.sp)
+        Text("İsteğe bağlı: yayıncının bağımsız olarak doğruladığın RSA 2048–4096 bit açık anahtarını gir. Özel anahtar veya parola girmeyin. İmza etkinleşirse manifest.json.sig zorunludur; imzasız içeriğe otomatik dönülmez.",color=homeMuted(theme),fontSize=11.sp)
+        val (keyEditing,keyGate)=rememberTvKeyboardGate()
+        androidx.compose.material3.OutlinedTextField(signingInput,{signingInput=it.take(CatalogTrustPolicy.MAX_KEY)},
+            label={Text("Yayıncı açık anahtarı (PEM veya Base64)")},readOnly=!keyEditing,maxLines=4,
+            modifier=Modifier.fillMaxWidth().then(keyGate),enabled=CatalogSourcePolicy.source(context)!=null)
+        GlassButton("Açık anahtarı doğrula ve sabitle",Icons.Rounded.Tune,Modifier.fillMaxWidth(),
+            enabled=CatalogSourcePolicy.source(context)!=null&&signingInput.isNotBlank()){
+            if(CatalogSourcePolicy.configureSigningKey(context,signingInput)){signingInput="";revision++;message="İmza zorunlu. Bu anahtarla yeni doğrulanmış katalog gelene kadar eski katalog kullanılmaz."}
+            else message="Geçersiz RSA açık anahtar veya izin."
+        }
+        if(pinned)GlassButton("İmza zorunluluğunu kaldır…",Icons.Rounded.Tune,Modifier.fillMaxWidth()){
+            removeSigningPin=true
+        }
+        if(removeSigningPin)androidx.compose.material3.AlertDialog(onDismissRequest={removeSigningPin=false},
+            title={Text("Yayıncı imzasını kaldır?")},
+            text={Text("Sonraki kataloglar yalnız HTTPS ve manifestin SHA-256 değerleriyle doğrulanır; yayıncının imzası doğrulanmaz. Mevcut imzalı makbuz artık kullanılmaz.")},
+            confirmButton={androidx.compose.material3.TextButton(onClick={
+                if(CatalogSourcePolicy.configureSigningKey(context,"")){revision++;message="İmza zorunluluğu kaldırıldı."}
+                else message="İmza ayarı değişmedi."
+                removeSigningPin=false
+            }){Text("İmzayı kaldır")}},
+            dismissButton={androidx.compose.material3.TextButton(onClick={removeSigningPin=false}){Text("Vazgeç")}})
+        val health=catalogHealth
+        if(health!=null) {
+            Text(health.label+" • ${health.readable}/${health.total} yerel dosya"+
+                if(health.verifiedAt>0) " • "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(health.verifiedAt)) else "",
+                color=homeMuted(theme),fontSize=11.sp)
+        }
+        GlassButton("Yerel katalog doğrulamasını yenile",Icons.Rounded.Refresh,Modifier.fillMaxWidth()){revision++}
+        Text("Bu kontrol katalog dosyalarını doğrular; kanal, radyo, film ve dizi akışlarının oynatılabilirliğini veya yayın hakkını doğrulamaz. Medya akışlarına istek yapılmaz.",color=homeMuted(theme),fontSize=11.sp)
         Text("Seçim otomatik JSON içerik indirmesini açıkça etkinleştirir. APK veya kullanıcı dosyası indirilmez.",color=homeMuted(theme),fontSize=11.sp)
         Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
             CatalogMaintenancePolicy.intervals.forEach{days->
