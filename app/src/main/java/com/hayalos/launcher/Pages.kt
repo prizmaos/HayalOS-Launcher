@@ -2889,6 +2889,10 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
             SRow("Saat biçimi", "Ana ekrandaki saat için 24 veya 12 saat gösterimi", if (c.clock24.value) "24 saat" else "12 saat") { c.flip("clock24", c.clock24) },
             SRow("Tarih gösterimi", "Ana ekrandaki saat alanında tarihi göster veya gizle", onOff(c.showDate.value)) { c.flip("showDate", c.showDate) },
             SRow("Hava durumu şehri", "Hava durumu widget'ının veri aldığı şehri sırayla değiştirir", ui.city.name) { c.cycle("city", c.city, Cities.size) },
+            SRow("Hava durumu veri yenileme", "Tüm hava bileşenlerinin ortak gerçek veri kontrolünü 30/60/120 dakikaya ayarlar. Ağ hatalarında bekleme otomatik artar; ek istek oluşturmaz.", "${WidgetWeatherRefreshPrefs.minutes(ctx)} dk") {
+                if(!ui.store.guestMode&&WidgetWeatherRefreshPrefs.cycle(ctx))catalogRevision20++
+                else Toast.makeText(ctx,"Yenileme aralığı ana kullanıcıya özeldir.",Toast.LENGTH_SHORT).show()
+            },
             SRow("Ana ekran önizlemesi", "Seçili tema, widget yerleşimi ve dock görünümünü ana ekranda görüntüle", "Ana ekran") { onBack() },
             SRow("Kart içerik akışı", "Yüklü ve Android medya bilgisi paylaşan uygulamalardan ana ekran içerik kartlarını otomatik toplar", if (mediaFeedSelection == null) "Tüm uyumlu uygulamalar" else "${mediaFeedSelection!!.size} uygulama seçili") { showMediaFeedAppPicker = true },
             SRow("Kişisel raf kartları", "Film, dizi veya kanal rafına kendi afişini ve açılış bağlantını ekle; kartı seçince verdiğin bağlantı açılır", "${customShelfCards.size} özel kart") { showCustomShelfDialog = true },

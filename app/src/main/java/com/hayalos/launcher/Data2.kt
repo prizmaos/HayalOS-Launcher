@@ -251,7 +251,12 @@ fun wxIcon(code: Int): ImageVector = when (code) {
 }
 
 /** Ağ gerektirir; hata durumunda null döner (sahte veri üretilmez). */
-fun fetchWeather(city: City): Weather? {
+private val widgetWeatherProvider=WidgetWeatherProviderCache()
+
+fun fetchWeather(city:City,refreshMinutes:Int=30):Weather?=
+    widgetWeatherProvider.get(city,refreshMinutes,{android.os.SystemClock.elapsedRealtime()}){fetchWeatherNetwork(city)}
+
+private fun fetchWeatherNetwork(city: City): Weather? {
     var conn: HttpURLConnection? = null
     return try {
         val url = "https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}" +
