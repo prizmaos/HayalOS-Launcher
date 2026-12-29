@@ -40,7 +40,7 @@ HayalOS Launcher, Android TV’de uygulamaları, film ve dizi raflarını, TV ve
 
 ## Güncel özellikler
 
-[Güncel kalan işler](docs/roadmap/REMAINING_WORK_2026-12-28.md) · [Görev takibi](docs/MASTER_TASK_CHECKLIST.md) · [Kumanda ekranları (v71 çekimleri)](docs/screenshots/pwa-v71/) · [Tasarım referansları](docs/design-references/)
+[29 Aralık kaynak durumu ve kalan kapsam](docs/roadmap/SOURCE_STATUS_2026-12-29.md) · [Önceki kalan işler listesi](docs/roadmap/REMAINING_WORK_2026-12-28.md) · [Görev takibi](docs/MASTER_TASK_CHECKLIST.md) · [Kumanda ekranları (v71 çekimleri)](docs/screenshots/pwa-v71/) · [Tasarım referansları](docs/design-references/)
 
 Kaynak kodundaki yenilikler ile yayımlanan APK sürümü farklı olabilir. [Resmî genel yayın geçmişi](https://github.com/prizmaos/HayalOS-Updates/releases) esas alınır. [Görsel doğrulama ve destek merkezi](docs/promotion/index.html) gerçek emülatör arşivlerini, yerel karşılaştırmayı ve tarihli APK SHA-256 kayıtlarını içerir.
 
@@ -60,7 +60,7 @@ HayRadio Mini üst/alt şerit ve sol/sağ panel olarak çalışır. Gece modu, u
 
 ### HayBook
 
-Kişisel kitaplar, indirilenler, çocuk kitaplığı, sınav merkezi, okuma konumu, sesli okuma, kitap vitrini ve seçili kitap detayları. PDF/OCR ve çeviri için uygun bileşen gerekebilir.
+Kişisel kitaplar, indirilenler, çocuk kitaplığı, sınav merkezi, okuma konumu, sesli okuma, kitap vitrini ve seçili kitap detayları. Son kaynak grubunda tam ekran okuyucu, dokuz düzenlenebilir raf, PDF içindekiler (imzalı PDF v3 bileşeni), gerçek sesli kitap bölümleri, aile listesi ve şifreli seçmeli ilerleme aktarımı eklendi. PDF/OCR ve çeviri için uygun bileşen gerekebilir; yeni kaynak grubunun derleme ve fiziksel cihaz doğrulaması yayın öncesinde tamamlanmalıdır.
 
 ### HayCast ve PWA (kaynak)
 
@@ -137,7 +137,7 @@ Geniş ekranlarda kategori menüsünü, dikey telefonda kategori sayfasını kul
 - Android 13 temel çalışma zamanı ve aynı commit'in Android testleri yayın için zorunludur. Bağımsız fragman testinin sonuçları ayrıca raporlanır.
 - Bazı TV modelleri Home, Menü ve Geri tuşlarını işletim sisteminde yakalar. Fiziksel Mi Box, Mi Stick, Fire TV ve telefon doğrulamaları eksik.
 - Kanal ve radyo listelerinin ulaşılabilirliği, kalitesi ve yeniden sunum izinleri sağlayıcıya bağlıdır. Bağlantı kontrolü bir izin belgesi değildir.
-- Mobil tarayıcılarda ekran aktarımı, mikrofon ve kurulum desteği değişir. HayCast v72, 24 Aralık 2026 tarihinde Cloudflare Workers üzerinde canlıya alındı. [Röle sağlık adresi](https://haycast-relay.hayalos-relay.workers.dev/health); v82 güncel kaynak sürümüdür; canlı dağıtımı ve gerçek TV/telefon bağlantı testi bekliyor.
+- Mobil tarayıcılarda ekran aktarımı, mikrofon ve kurulum desteği değişir. HayCast v72, 24 Aralık 2026 tarihinde Cloudflare Workers üzerinde canlıya alındı. [Röle sağlık adresi](https://haycast-relay.hayalos-relay.workers.dev/health); v111 güncel kaynak sürümüdür; canlı dağıtımı ve gerçek TV/telefon bağlantı testi bekliyor.
 - Google Drive için Android OAuth istemcisi ve ilgili imza kaydı gerekir. PDF, OCR ve çeviri bileşenleri uygun sürüm ve mimari gerektirir.
 
 [Yol haritası](docs/ROADMAP_MASTER.md) · [Görev kaydı](docs/MASTER_GELISTIRME_TAKIBI.md) · [Proje durumu](PROJECT_STATUS.md) · [Sürüm notları](docs/promotion/RELEASE_NOTES.md)
