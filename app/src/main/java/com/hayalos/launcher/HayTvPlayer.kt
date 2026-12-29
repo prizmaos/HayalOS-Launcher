@@ -349,6 +349,7 @@ private class HayTvPlayerSession(
     var playbackErrorCode by mutableStateOf("")
     var seekSeconds by mutableIntStateOf(prefs.getInt("seek_seconds", 10).coerceIn(5, 60))
     var trackDialogType by mutableIntStateOf(C.TRACK_TYPE_UNKNOWN)
+    var trackDialogMediaTag by mutableStateOf<Any?>(null)
     var trackDialogTitle by mutableStateOf("")
     var trackChoices by mutableStateOf<List<HayTvTrackChoice>>(emptyList())
     var highestVideoQuality by mutableStateOf(prefs.getBoolean("quality_highest",false))
@@ -433,6 +434,7 @@ private class HayTvPlayerSession(
     var localMediaBrowserOpen by mutableStateOf(false)
     var watchCollectionsOpen by mutableStateOf(false)
     var playQueueDialog by mutableStateOf(false)
+    var discoveryDialog by mutableStateOf(false)
 
     var receivedMediaFiles by mutableStateOf<List<File>>(emptyList())
     var receivedMediaFilter by mutableStateOf("Tümü")
@@ -1049,7 +1051,7 @@ private fun HayTvPlayerSession.PlayerContent(
     val nextEpisodeCancelFocus = remember { FocusRequester() }
     var subtitleSyncDialog by remember { mutableStateOf(false) }
     LaunchedEffect(manualSelectionGeneration){playQueue.selectionChanged(manualSelectionGeneration.toLong())}
-    val otherPlayerModalOpen = playQueueDialog || sourceCenterVisible || sourceListDialog || sourceDialog || searchDialog || settingsDialog ||
+    val otherPlayerModalOpen = discoveryDialog || playQueueDialog || sourceCenterVisible || sourceListDialog || sourceDialog || searchDialog || settingsDialog ||
         pinDialog || pinSetupDialog || multiViewDialog || fullGuideDialog || favoriteMosaicDialog || epgReminderListDialog || epgReminderSelection != null || recordingsDialog || recordVodDialog || recordPlanDialog || localMediaBrowserOpen || infoDialog || historyDialog || quickZapDialog || watchCollectionsOpen || sceneBookmarkScope != null || categoryDialog || backupDialog || captionDialog || subtitleSyncDialog || playbackStatsDialog ||
         trackDialogType != C.TRACK_TYPE_UNKNOWN || recordingDelete != null || receivedPreviewImage != null || receivedDeleteCandidate != null || remotePendingEntry != null || deleteSourceId.isNotBlank() || portalTestReport != null || remoteResetConfirm
     val playerModalOpen = otherPlayerModalOpen || nextEpisodeOffer != null
@@ -1578,6 +1580,11 @@ private fun HayTvPlayerSession.PlayerContent(
             android.widget.Toast.makeText(context, "YouTube akışının parça ve kalite seçimi YouTube tarafından yönetilir.", android.widget.Toast.LENGTH_LONG).show()
             return
         }
+        val tag=player.currentMediaItem?.localConfiguration?.tag
+        if(!mayPlaySelectedEntry||playerControlsLocked||tag==null||!frameTracker.owns(tag)||player.currentMediaItem?.mediaId!=entryPlaybackKey){
+            playbackError="Etkin oynatıcı parçası henüz doğrulanamadı.";return
+        }
+        trackDialogMediaTag=tag
         val choices = buildList {
             add(HayTvTrackChoice(-1, -1, if(type==C.TRACK_TYPE_VIDEO)"Otomatik • ağ hızına göre" else "Otomatik"))
             if(type==C.TRACK_TYPE_VIDEO)add(HayTvTrackChoice(-3,-1,"En yüksek desteklenen kalite"))
@@ -1590,11 +1597,21 @@ private fun HayTvPlayerSession.PlayerContent(
                         val label = when (type) {
                             C.TRACK_TYPE_AUDIO -> listOfNotNull(
                                 format.language?.takeIf { it.isNotBlank() }?.uppercase(Locale.ROOT),
-                                format.label?.takeIf { it.isNotBlank() }
+                                format.label?.takeIf { it.isNotBlank() },
+                                format.channelCount.takeIf{it>0}?.let{"$it kanal"},
+                                format.sampleRate.takeIf{it>0}?.let{"$it Hz"}
                             ).joinToString(" • ").ifBlank { "Ses ${trackIndex + 1}" }
                             C.TRACK_TYPE_VIDEO -> buildString {
                                 append(if (format.height > 0) "${format.height}p" else "Video ${trackIndex + 1}")
                                 if (format.bitrate > 0) append(" • ${format.bitrate / 1000} kbps")
+                                if(format.frameRate>0f)append(" • ${format.frameRate.toInt()} fps")
+                                append(" • "+when{
+                                    format.sampleMimeType=="video/dolby-vision"->"Dolby Vision giriş"
+                                    format.colorInfo?.colorTransfer==C.COLOR_TRANSFER_ST2084->"PQ / HDR giriş"
+                                    format.colorInfo?.colorTransfer==C.COLOR_TRANSFER_HLG->"HLG giriş"
+                                    format.colorInfo?.colorTransfer==C.COLOR_TRANSFER_SDR->"SDR giriş"
+                                    else->"Aktarım türü bilinmiyor"
+                                })
                             }
                             else -> format.label?.takeIf { it.isNotBlank() } ?: "Parça ${trackIndex + 1}"
                         }
@@ -1629,6 +1646,7 @@ private fun HayTvPlayerSession.PlayerContent(
         reconnectJob = null
         reconnectAttempts = 0
         trackDialogType = C.TRACK_TYPE_UNKNOWN
+        trackDialogMediaTag=null
         trackChoices = emptyList()
     }
     val isLiveContent = currentChannel?.kind == "live" && currentChannel?.let(::hayIsRadioEntry) != true
@@ -2333,6 +2351,7 @@ private fun HayTvPlayerSession.PlayerContent(
             backupDialog -> backupDialog = false
             subtitleSyncDialog -> subtitleSyncDialog = false
             captionDialog -> captionDialog = false
+            discoveryDialog -> discoveryDialog = false
             playQueueDialog -> playQueueDialog = false
             watchCollectionsOpen -> watchCollectionsOpen = false
             historyDialog -> historyDialog = false
@@ -6196,6 +6215,9 @@ private fun HayTvPlayerSession.PlayerContent(
                     Divider(color = Color.White.copy(.12f))
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if(sourceOwner)HayTvTextButton(modifier=Modifier.fillMaxWidth(),onClick={
+                            if(canManageHayTvSources(context)&&!playerControlsLocked){libraryDialog=false;discoveryDialog=true}
+                        }){Text("Akıllı keşif • kurallarım",color=HayPurpleBright)}
+                        if(sourceOwner)HayTvTextButton(modifier=Modifier.fillMaxWidth(),onClick={
                             if(canManageHayTvSources(context)&&!playerControlsLocked){libraryDialog=false;playQueueDialog=true}
                         }){Text("Film ve bölüm sıram",color=HayPurpleBright)}
                         if (sourceOwner) HayTvTextButton(onClick = {
@@ -6301,7 +6323,10 @@ private fun HayTvPlayerSession.PlayerContent(
                         Text("FİLM VE DİZİ KATALOGLARI", color = HayPurpleBright, fontSize = 10.sp, fontWeight = FontWeight.Black)
                         val catalogItems = remember(allEntries) { allEntries.filter { it.kind == "movie" || it.kind == "series" }.distinctBy { it.sourceId + "|" + it.id } }
                         if (catalogItems.isEmpty()) Text("Katalog içeriği bulunamadı. Kaynak ekleyin veya seçin.", color = HayTextMuted, fontSize = 11.sp)
-                        val catalogPageSize = 100
+                        val catalogPageSize = remember(context){
+                            val low=(context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice?:true
+                            HayTvDiscoveryPolicy.pageSize(low)
+                        }
                         var catalogPage by remember(catalogItems.size) { mutableIntStateOf(0) }
                         val catalogPages = ((catalogItems.size.toLong() + catalogPageSize - 1) / catalogPageSize).toInt().coerceAtLeast(1)
                         val safePage = catalogPage.coerceIn(0, catalogPages - 1)
@@ -6518,11 +6543,19 @@ private fun HayTvPlayerSession.PlayerContent(
                     if(trackDialogType==C.TRACK_TYPE_VIDEO){
                         val format=player.videoFormat
                         Text(if(format!=null&&format.height>0)"Aktif: "+format.width+" × "+format.height+" • "+(if(format.bitrate>0)(format.bitrate/1000).toString()+" kbps" else "bitrate bilinmiyor") else "Aktif çözünürlük henüz ölçülemedi.",fontSize=12.sp,color=HayTextMuted)
-                        Text("Yalnız kaynağın sunduğu ve cihazın desteklediği kaliteler. En yüksek seçim yavaş ağda takılabilir.",fontSize=11.sp,color=HayTextMuted)
+                        Text("Yalnız kaynağın sunduğu ve Player\u0027ın destekli bildirdiği kaliteler. HDR/SDR etiketleri giriş biçimidir; ekran çıktısı garantisi değildir. En yüksek seçim yavaş ağda takılabilir.",fontSize=11.sp,color=HayTextMuted)
+                        Text("Ekran HDR bildirimi: "+readDisplayCapabilities(context).hdrLabels.joinToString(", ").ifBlank{"Yok / okunamadı"},fontSize=11.sp,color=HayTextMuted)
                     }
                     trackChoices.forEach { choice ->
                         HayTvTextButton(
                             onClick = {
+                                if(!mayPlaySelectedEntry||playerControlsLocked||trackDialogMediaTag==null||
+                                    !frameTracker.owns(trackDialogMediaTag)||player.currentMediaItem?.localConfiguration?.tag!==trackDialogMediaTag||
+                                    player.currentMediaItem?.mediaId!=entryPlaybackKey){
+                                    trackDialogType=C.TRACK_TYPE_UNKNOWN;trackDialogMediaTag=null
+                                    android.widget.Toast.makeText(context,"Etkin yayın değişti. Parça listesini yeniden açın.",android.widget.Toast.LENGTH_SHORT).show()
+                                    return@HayTvTextButton
+                                }
                                 if (trackDialogType==C.TRACK_TYPE_VIDEO && choice.groupIndex<0) {
                                     highestVideoQuality=choice.groupIndex == -3
                                     prefs.edit().putBoolean("quality_highest",highestVideoQuality).apply()
@@ -7407,6 +7440,16 @@ private fun HayTvPlayerSession.PlayerContent(
         }
 
         HayTvUiSection {
+        if(discoveryDialog)HayTvDiscoveryDialog(context,allEntries,sources,lockedChannelKeys,
+            freshAllowed={entry,source->canManageHayTvSources(context)&&!playerControlsLocked&&familyAllowedFresh(entry)&&
+                entry.sourceId+"|"+entry.id !in lockedChannelKeys&&sources.singleOrNull{it.id==source.id}==source&&
+                allEntries.singleOrNull{it.sourceId==entry.sourceId&&it.id==entry.id}==entry&&HayTvSourceConsent.accepted(context,source.address,source.type)},
+            onClose={discoveryDialog=false},onOpen={entry,source->
+                if(!canManageHayTvSources(context)||playerControlsLocked||entry.sourceId+"|"+entry.id in lockedChannelKeys||
+                    !familyAllowedFresh(entry)||sources.singleOrNull{it.id==source.id}!=source||
+                    allEntries.singleOrNull{it.sourceId==entry.sourceId&&it.id==entry.id}!=entry||!HayTvSourceConsent.accepted(context,source.address,source.type))false
+                else{discoveryDialog=false;adaptiveTray="none";openEntry(entry);true}
+            })
         if(playQueueDialog)HayTvPlayQueueDialog(context,allEntries,sources,currentChannel,playQueue,::familyAllowedFresh,
             onClose={playQueueDialog=false},onPlay={request->
                 if(!canManageHayTvSources(context)||playerControlsLocked)false else{
