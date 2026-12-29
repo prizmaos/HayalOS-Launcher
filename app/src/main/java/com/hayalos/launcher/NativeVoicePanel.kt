@@ -70,9 +70,13 @@ internal class NativeVoiceState {
         onDispose{state.active=false;lifecycle.removeObserver(observer)}
     }
     val currentProfile by rememberUpdatedState(profile)
+    var permissionProfile by remember{mutableStateOf<HayalProfile?>(null)}
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
+        val requested=permissionProfile
+        val awaiting=state.awaitingPermission
+        permissionProfile=null
         state.awaitingPermission=false
-        if(granted&&foreground&&AdvancedPrefs.get(context).profile==currentProfile){
+        if(granted&&awaiting&&requested==currentProfile&&foreground&&AdvancedPrefs.get(context).profile==currentProfile){
             state.active=true;state.status="Mikrofon hazırlanıyor"
         }else state.status=if(granted)"Yeniden dinle düğmesine basın" else "Mikrofon izni verilmedi"
     }
@@ -95,13 +99,14 @@ internal class NativeVoiceState {
             if(finished)return
             finished=true;state.status=message;state.active=false
         }
+        try{
         engine.setRecognitionListener(object:RecognitionListener{
-            override fun onReadyForSpeech(params:Bundle?){if(!finished)state.status="Dinliyorum • Türkçe"}
-            override fun onBeginningOfSpeech(){if(!finished)state.status="Konuşma alınıyor"}
+            override fun onReadyForSpeech(params:Bundle?){if(!finished&&state.active)state.status="Dinliyorum • Türkçe"}
+            override fun onBeginningOfSpeech(){if(!finished&&state.active)state.status="Konuşma alınıyor"}
             override fun onRmsChanged(rmsdB:Float){}
             override fun onBufferReceived(buffer:ByteArray?){}
-            override fun onEndOfSpeech(){if(!finished)state.status="Sonuç bekleniyor"}
-            override fun onError(error:Int){end(when(error){
+            override fun onEndOfSpeech(){if(!finished&&state.active)state.status="Sonuç bekleniyor"}
+            override fun onError(error:Int){if(!state.active)return;end(when(error){
                 SpeechRecognizer.ERROR_NO_MATCH->"Anlaşılmadı; tekrar deneyin"
                 SpeechRecognizer.ERROR_SPEECH_TIMEOUT->"Konuşma zaman aşımı"
                 SpeechRecognizer.ERROR_NETWORK,SpeechRecognizer.ERROR_NETWORK_TIMEOUT->"Ağ veya motor kullanılamıyor"
@@ -110,7 +115,8 @@ internal class NativeVoiceState {
                 else->"Ses tanıma hatası ($error)"
             })}
             override fun onResults(results:Bundle?){
-                if(finished||!foreground||AdvancedPrefs.get(context).profile!=profile)return
+                if(finished||!state.active||!foreground||AdvancedPrefs.get(context).profile!=profile||
+                    context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)return
                 val best=results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim().take(100)
                 state.confidence=results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()
                 state.heard=best
@@ -119,7 +125,6 @@ internal class NativeVoiceState {
             override fun onPartialResults(partialResults:Bundle?){}
             override fun onEvent(eventType:Int,params:Bundle?){}
         })
-        try{
             engine.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply{
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE,"tr-TR")
@@ -139,7 +144,7 @@ internal class NativeVoiceState {
             state.heard="";state.confidence=null
             if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){
                 state.active=true;state.status="Mikrofon hazırlanıyor"
-            }else{state.awaitingPermission=true;permission.launch(Manifest.permission.RECORD_AUDIO)}
+            }else{state.awaitingPermission=true;permissionProfile=profile;permission.launch(Manifest.permission.RECORD_AUDIO)}
         }
     }
     return state to toggle

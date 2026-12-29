@@ -27,6 +27,7 @@ internal class HayTvLocalResumeController(context:Context,private val player:Exo
     private val store=HayCastLocalResumeStore(app)
     private data class Active(val id:String,val tag:Any,val identity:HayCastLocalResumeBridge.Identity,val stillAllowed:()->Boolean)
     @Volatile private var generation=0L
+    @Volatile private var progressGeneration=0L
     private var active:Active?=null
     private var verifying:Job?=null
     private var refreshing:Job?=null
@@ -43,7 +44,7 @@ internal class HayTvLocalResumeController(context:Context,private val player:Exo
         }
     }
     fun end(){
-        generation++;verifying?.cancel();verifying=null;refreshing?.cancel();refreshing=null;active=null;record=null;lastBucket=-1L
+        generation++;progressGeneration++;verifying?.cancel();verifying=null;refreshing?.cancel();refreshing=null;active=null;record=null;lastBucket=-1L
         status=if(enabled)"Yerel dosya bekleniyor" else "Yerel medya devam eşitlemesi kapalı"
     }
     fun begin(item:IptvEntry?,mediaId:String,tag:Any?,eligible:Boolean,stillAllowed:()->Boolean){
@@ -84,10 +85,11 @@ internal class HayTvLocalResumeController(context:Context,private val player:Exo
         val bucket=position/10_000L
         if(bucket==lastBucket)return
         lastBucket=bucket
+        val sequence=++progressGeneration
         val ticket=generation
         jobs.launch{
             withContext(Dispatchers.IO){
-                store.recordTv(scope.identity.key,value){generation==ticket&&store.enabled()&&scope.identity.unchanged()&&scope.id !in app.getSharedPreferences("haytv_player",Context.MODE_PRIVATE).getStringSet("locked_channels",emptySet()).orEmpty()}
+                store.recordTv(scope.identity.key,value){generation==ticket&&progressGeneration==sequence&&store.enabled()&&scope.identity.unchanged()&&scope.id !in app.getSharedPreferences("haytv_player",Context.MODE_PRIVATE).getStringSet("locked_channels",emptySet()).orEmpty()}
             }
             if(generation==ticket&&current(scope))refresh()
         }
@@ -106,6 +108,7 @@ internal class HayTvLocalResumeController(context:Context,private val player:Exo
         val scope=active?:return false
         if(!current(scope)||!player.isCurrentMediaItemSeekable)return false
         val value=HayCastLocalResumePolicy.position(player.currentPosition,player.duration)?:return false
+        progressGeneration++
         val ok=store.recordTv(scope.identity.key,value){current(scope)}
         if(ok){status="TV konumu açıkça kaydedildi";refresh()}
         return ok
@@ -113,6 +116,7 @@ internal class HayTvLocalResumeController(context:Context,private val player:Exo
     fun acceptPhone(id:String):Boolean{
         val scope=active?:return false
         if(!current(scope)||!player.isCurrentMediaItemSeekable)return false
+        progressGeneration++
         val ok=store.accept(scope.identity.key,id,player.duration,{current(scope)}){target->
             if(!current(scope)||!player.isCurrentMediaItemSeekable)false else runCatching{player.seekTo(target);true}.getOrDefault(false)
         }

@@ -198,7 +198,12 @@ internal object HayRadioMini {
                 if(player!==exo)return
                 for(i in 0 until metadata.length()) {
                     val title=(metadata.get(i) as? IcyInfo)?.title?.trim()?.take(160).orEmpty()
-                    if(title.isNotBlank()){nowPlaying=title;publish();break}
+                    if(title.isNotBlank()){
+                        if(nowPlaying!=title&&trackTitle.isNotBlank()&&title!=trackTitle&&title!=listOf(trackArtist,trackTitle).filter{it.isNotBlank()}.joinToString(" • ")){
+                            trackArtist="";trackAlbum="";trackTitle=""
+                        }
+                        nowPlaying=title;publish();break
+                    }
                 }
             }
         })

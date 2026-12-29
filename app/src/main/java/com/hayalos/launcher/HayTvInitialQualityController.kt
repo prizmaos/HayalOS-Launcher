@@ -30,7 +30,7 @@ internal class HayTvInitialQualityController(context:Context,private val player:
     private val app=context.applicationContext
     private val store=HayTvInitialQualityStore(app)
     private val handler=Handler(player.applicationLooper)
-    private data class Scope(val id:String,val tag:Any,val key:String,val network:Network,val transport:HayTvInitialQualityPolicy.Network,val stillAllowed:()->Boolean)
+    private data class Scope(val id:String,val tag:Any,val key:String,val network:Network,val transport:HayTvInitialQualityPolicy.Network,val source:IptvSource,val vaultStamp:String?,val stillAllowed:()->Boolean)
     private data class Start(val scope:Scope,val elapsed:Long)
     private data class Applied(val scope:Scope,val previous:Int,val limit:Int)
     private var scope:Scope?=null
@@ -45,6 +45,21 @@ internal class HayTvInitialQualityController(context:Context,private val player:
     var lastMeasuredBps by mutableStateOf<Long?>(null);private set
 
     private fun owner()=AdvancedPrefs.get(app).profile==HayalProfile.MAIN&&HayalSections.enabled(app,"player")
+    // Compare the encrypted source-vault revision, not decrypted credentials, on every load.
+    // IptvVault uses this exact private preference key; only begin() decrypts once.
+    private fun vaultStamp():String?=runCatching{app.getSharedPreferences("hayalos_iptv_secure",Context.MODE_PRIVATE).getString("sources_enc",null)}.getOrNull()
+    private fun builtinSource(source:IptvSource)=(HAYALOS_BUILTIN_IPTV_SOURCES+HAYALOS_OPEN_FILMS).singleOrNull{it.id==source.id}
+    private fun approvedSource(source:IptvSource):Boolean=runCatching{
+        if(!owner())return@runCatching false
+        val builtin=builtinSource(source)
+        if(builtin!=null)builtin==source&&HayTvSourceConsent.builtInAllowed(app,builtin)
+        else IptvVault.load(app).singleOrNull{it.id==source.id}==source&&HayTvSourceConsent.accepted(app,source.address,source.type)
+    }.getOrDefault(false)
+    private fun sourceStillApproved(expected:Scope):Boolean=runCatching{
+        val builtin=builtinSource(expected.source)
+        if(builtin!=null)builtin==expected.source&&HayTvSourceConsent.builtInAllowed(app,builtin)
+        else expected.vaultStamp!=null&&expected.vaultStamp==vaultStamp()&&HayTvSourceConsent.accepted(app,expected.source.address,expected.source.type)
+    }.getOrDefault(false)
     private fun currentNetwork():Pair<Network,HayTvInitialQualityPolicy.Network>?=runCatching{
         val cm=app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager?:return@runCatching null
         val active=cm.activeNetwork?:return@runCatching null
@@ -80,7 +95,9 @@ internal class HayTvInitialQualityController(context:Context,private val player:
         }
         val (network,transport)=currentNetwork()?:run{status="Ağ türü doğrulanamadı; otomatik kalite korunuyor";return}
         val key=HayTvInitialQualityPolicy.key(source.id,source.type,source.address,transport)
-        val next=Scope(mediaId,tag,key,network,transport,stillAllowed)
+        val stamp=vaultStamp()
+        if(!approvedSource(source)||(builtinSource(source)==null&&(stamp==null||stamp!=vaultStamp()))){status="Kaynak veya kişisel kullanım onayı değişti";return}
+        val next=Scope(mediaId,tag,key,network,transport,source,stamp,stillAllowed)
         scope=next
         if(!current(next)){scope=null;status="Oynatım kimliği doğrulanamadı";return}
         val now=System.currentTimeMillis()
@@ -100,7 +117,7 @@ internal class HayTvInitialQualityController(context:Context,private val player:
         clearCap=Runnable{if(scope===next)releaseCap("Normal otomatik kaliteye dönüldü")}.also{handler.postDelayed(it,HayTvInitialQualityPolicy.WINDOW_MS)}
     }
     private fun current(expected:Scope):Boolean{
-        if(!foreground||!owner()||!store.enabled()||scope!==expected||!runCatching{expected.stillAllowed()}.getOrDefault(false))return false
+        if(!foreground||!owner()||!store.enabled()||scope!==expected||!runCatching{expected.stillAllowed()}.getOrDefault(false)||!sourceStillApproved(expected))return false
         val active=player.currentMediaItem?:return false
         val net=currentNetwork()
         return active.mediaId==expected.id&&active.localConfiguration?.tag===expected.tag&&

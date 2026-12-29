@@ -73,13 +73,16 @@ internal object HayCastLocalResumeBridge {
 
     /** Phone submits an explicit proposal, never a direct seek or autoplay. */
     fun submitPhone(context:Context,transfer:HayCastFileTransferStore,owner:String,id:String,digest:String,
-        revision:String,positionMs:Long,durationMs:Long,authorized:()->Boolean):Boolean{
+        revision:String,positionMs:Long,durationMs:Long,authorized:()->Boolean,
+        commitGuard:((()->Boolean)->Boolean)={it()}):Boolean{
         val store=HayCastLocalResumeStore(context)
         val position=HayCastLocalResumePolicy.position(positionMs,durationMs)?:return false
         if(!store.enabled())return false
-        val identity=pairedIdentity(transfer,owner,id,digest){authorized()&&store.enabled()}?:return false
-        return store.submitPhone(identity.key,revision,position){
-            authorized()&&store.enabled()&&transfer.ownedBy(id,owner)&&identity.unchanged()
+        val identity=pairedIdentity(context,transfer,owner,id,digest){authorized()&&store.enabled()}?:return false
+        return commitGuard {
+            if(!authorized())false else store.submitPhone(identity.key,revision,position){
+                authorized()&&store.enabled()&&transfer.ownedBy(id,owner)&&localAllowed(context,identity.file)&&identity.unchanged()
+            }
         }
     }
 }

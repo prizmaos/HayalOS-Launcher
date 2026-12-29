@@ -65,7 +65,7 @@ class HayalNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn?.let { item ->
-            removeLiveNotice(item.key,applicationContext)
+            removeLiveNotice(item.key,item.postTime,applicationContext)
         }
     }
 
@@ -110,14 +110,8 @@ class HayalNotificationListener : NotificationListenerService() {
             }
         }.getOrNull()
         val category=NotificationCategoryPolicy.classify(notification.category)
-        val previous = items.firstOrNull { it.key == sbn.key }
-        val changed = previous == null || previous.time != sbn.postTime ||
-            (!previous.cached && (previous.title != displayTitle || previous.body != displayBody || previous.category!=category))
         val notice = Notice(sbn.key, displayTitle, displayBody, sbn.packageName, sbn.postTime, image, mediaPlayback,category=category)
-        storeNotice(notice)
-        if (changed) stateStore.removeKey(notice.key)
-        if (announce && changed && !mediaPlayback && !stateStore.isMuted(sbn.packageName)) publishEvent(notice)
-        persist(applicationContext)
+        updateLiveNotice(notice,announce,applicationContext)
     }
 
     companion object {
@@ -299,8 +293,20 @@ class HayalNotificationListener : NotificationListenerService() {
             eventHistory.add(NoticeEvent(eventSequence.incrementAndGet(), notice))
             while (eventHistory.size > MAX_ITEMS) eventHistory.removeAt(0)
         }
-        @Synchronized private fun removeLiveNotice(key:String,context:Context){
+        @Synchronized private fun removeLiveNotice(key:String,postTime:Long,context:Context){
+            val current=items.firstOrNull{it.key==key}
+            if(current!=null&&current.time!=postTime)return
             items.removeAll{it.key==key};stateStore.removeKey(key);persist(context)
+        }
+        @Synchronized private fun updateLiveNotice(notice:Notice,announce:Boolean,context:Context){
+            // A phone capability can never see a new snapshot with the previous event’s read flag.
+            val previous=items.firstOrNull{it.key==notice.key}
+            val changed=previous==null||previous.time!=notice.time||(!previous.cached&&
+                (previous.title!=notice.title||previous.body!=notice.body||previous.category!=notice.category))
+            storeNotice(notice)
+            if(changed)stateStore.removeKey(notice.key)
+            if(announce&&changed&&!notice.isMediaPlayback&&!stateStore.isMuted(notice.packageName))publishEvent(notice)
+            persist(context)
         }
         @Synchronized private fun storeNotice(notice: Notice) {
             items.removeAll { it.key == notice.key }
