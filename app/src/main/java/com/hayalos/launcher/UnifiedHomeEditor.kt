@@ -103,6 +103,7 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
     var undoCount by remember { mutableIntStateOf(0) }
     var confirmHomeReset by rememberSaveable { mutableStateOf(false) }
     var copyGeometry by remember { mutableStateOf(false) }
+    var portableLayout by remember { mutableStateOf(false) }
     var accessibility by remember { mutableStateOf(false) }
     var showLayoutMap by remember { mutableStateOf(false) }
     var showHeaderClock by remember { mutableStateOf(false) }
@@ -444,6 +445,7 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
                                     HomeShelfGeometryEditor(theme,geometryShelf,ui.store.guestMode)
                                     ShelfCategoryStyleEditor(theme,geometryShelf,ui.store.guestMode)
                                     GlassButton("Başka temadan bölüm yerleşimi",Icons.Rounded.Settings){copyGeometry=true}
+                                    GlassButton("Yerleşimi dışa aktar / içe aktar",Icons.Rounded.Settings){portableLayout=true}
                                 }
                             }
                             Text("RAF SIRALAMASI VE YERLEŞİM", color = theme.hues.c, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -821,6 +823,9 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
     if(copyGeometry)HomeComponentGeometryCopyDialog(theme,sections,ui.store.guestMode,
         onResult={ok->if(ok){revision++;Toast.makeText(context,"Seçilen bölüm yerleşimi kaydedildi.",Toast.LENGTH_SHORT).show()}},
         onClose={copyGeometry=false})
+    if(portableLayout)OwnerPortableLayoutDialog(theme,sections,ui.store.guestMode,
+        onResult={ok->if(ok){revision++;Toast.makeText(context,"Seçilen yerleşim kaydedildi.",Toast.LENGTH_SHORT).show()}},
+        onClose={portableLayout=false})
     if (confirmHomeReset) {
         HayalDialogFocusGuard("unified_home_reset")
         AlertDialog(onDismissRequest = { confirmHomeReset = false },
