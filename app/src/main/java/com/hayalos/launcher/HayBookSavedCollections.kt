@@ -11,23 +11,28 @@ internal object HayBookSavedCollections {
     data class Rule(
         val name:String,val format:String?,val status:HayBookSmartCollections.Status,
         val genre:String?,val language:String?,val favoriteOnly:Boolean,val age:String?,
-        val query:String,val sort:HayBookSmartCollections.Sort
+        val query:String,val sort:HayBookSmartCollections.Sort,val label:String?=null
     ){
         fun valid():Boolean = name==name.trim() && name.length in 1..40 &&
             !name.any(Char::isISOControl) && query.length<=100 && !query.any(Char::isISOControl) &&
-            listOf(format,genre,language,age).all { it==null || (it.length in 1..100 && !it.any(Char::isISOControl)) }
+            listOf(format,genre,language,age).all { it==null || (it.length in 1..100 && !it.any(Char::isISOControl)) } &&
+            (label==null||HayBookBibliographicPolicy.labels(listOf(label))==listOf(label))
         fun toJson()=JSONObject().put("name",name).put("format",format?:JSONObject.NULL)
             .put("status",status.name).put("genre",genre?:JSONObject.NULL).put("language",language?:JSONObject.NULL)
             .put("favoriteOnly",favoriteOnly).put("age",age?:JSONObject.NULL).put("query",query).put("sort",sort.name)
+            .apply{if(label!=null)put("label",label)}
     }
     fun allowed(c:Context)=HayalSections.enabled(c,"book") && AdvancedPrefs.get(c).profile == HayalProfile.MAIN
     private fun prefs(c:Context)=c.getSharedPreferences("haybook_saved_collections_v1",Context.MODE_PRIVATE)
-    private fun parse(j:JSONObject):Rule{
+    internal fun parse(j:JSONObject):Rule{
         fun optional(k:String):String?=if(j.isNull(k))null else j.get(k) as String
-        require(j.keys().asSequence().toSet()==setOf("name","format","status","genre","language","favoriteOnly","age","query","sort"))
+        val keys=j.keys().asSequence().toSet()
+        val base=setOf("name","format","status","genre","language","favoriteOnly","age","query","sort")
+        require(keys==base||keys==base+"label")
         return Rule(j.get("name") as String,optional("format"),HayBookSmartCollections.Status.valueOf(j.get("status") as String),
             optional("genre"),optional("language"),j.get("favoriteOnly") as Boolean,optional("age"),
-            j.get("query") as String,HayBookSmartCollections.Sort.valueOf(j.get("sort") as String)).also{require(it.valid())}
+            j.get("query") as String,HayBookSmartCollections.Sort.valueOf(j.get("sort") as String),
+            if(j.has("label"))j.get("label") as String else null).also{require(it.valid())}
     }
     /** Null means disallowed or corrupt: never overwrite invalid saved data. */
     @Synchronized fun read(c:Context):List<Rule>?{
@@ -40,7 +45,7 @@ internal object HayBookSavedCollections {
             val rules=(0 until array.length()).map{parse(array.getJSONObject(it))}
             require(rules.indices.all{i->rules.take(i).none{it.name.equals(rules[i].name,true)}})
             rules
-        }.getOrNull()
+        }.getOrNull()?.takeIf{allowed(c)}
     }
     @Synchronized fun save(c:Context,rule:Rule):Boolean{
         if(!rule.valid())return false

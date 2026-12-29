@@ -1485,6 +1485,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                                 }
                             }
                             if(!bib?.description.isNullOrBlank())Text(bib?.description.orEmpty(),color=BookInk,fontSize=12.sp)
+                            if(HayBookBibliographicStore.allowed(ctx)&&!bib?.labels.isNullOrEmpty())Text("Etiketler: "+bib?.labels.orEmpty().joinToString(" · "),color=BookMuted,fontSize=11.sp)
                             if(!fileAvailable)Text("Kitap dosyası bulunamadı. Kitaplık denetiminden kontrol edebilirsin.",color=BookGold,fontSize=12.sp)
                             else Text("Cihazdaki kitap • "+String.format(Locale("tr","TR"),"%.1f MiB",File(entry.file).length()/1048576.0),color=BookMuted,fontSize=11.sp)
                         }
@@ -1786,43 +1787,46 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                             record,HayBookLibrary.openCount(ctx,record.id)>0||HayBookLibrary.position(ctx,record.id)!=HayBookPosition(),
                             record.id in favorites,HayBookLibrary.tags(ctx,record),HayBookLibrary.openedAt(ctx,record.id),HayBookBibliographicStore.read(ctx,record)?:HayBookBibliographic())}
                     }
-                    var format by remember{mutableStateOf<String?>(null)}
-                    var status by remember{mutableStateOf(HayBookSmartCollections.Status.ALL)}
-                    var genre by remember{mutableStateOf<String?>(null)}
-                    var language by remember{mutableStateOf<String?>(null)}
-                    var favoriteOnly by remember{mutableStateOf(false)}
-                    var age by remember{mutableStateOf<String?>(null)}
-                    var smartQuery by remember{mutableStateOf("")}
-                    var sort by remember{mutableStateOf(HayBookSmartCollections.Sort.TITLE)}
+                    var format by remember(studyProfile){mutableStateOf<String?>(null)}
+                    var status by remember(studyProfile){mutableStateOf(HayBookSmartCollections.Status.ALL)}
+                    var genre by remember(studyProfile){mutableStateOf<String?>(null)}
+                    var language by remember(studyProfile){mutableStateOf<String?>(null)}
+                    var favoriteOnly by remember(studyProfile){mutableStateOf(false)}
+                    var age by remember(studyProfile){mutableStateOf<String?>(null)}
+                    var smartQuery by remember(studyProfile){mutableStateOf("")}
+                    var label by remember(studyProfile){mutableStateOf<String?>(null)}
+                    var sort by remember(studyProfile){mutableStateOf(HayBookSmartCollections.Sort.TITLE)}
                     val ownerCollections=HayBookSavedCollections.allowed(ctx)
                     var savedRules by remember(ownerCollections){mutableStateOf(HayBookSavedCollections.read(ctx))}
                     var ruleName by remember(ownerCollections){mutableStateOf("")}
                     var pendingDelete by remember(ownerCollections){mutableStateOf<String?>(null)}
                     var editingRule by remember(ownerCollections){mutableStateOf<HayBookSavedCollections.Rule?>(null)}
                     var ruleFeedback by remember(ownerCollections){mutableStateOf("")}
-                    var facet by remember{mutableStateOf("")}
+                    var facet by remember(studyProfile){mutableStateOf("")}
                     var facetPage by remember(facet){mutableIntStateOf(0)}
-                    var resultPage by remember(format,status,genre,language,favoriteOnly,age,smartQuery,sort){mutableIntStateOf(0)}
-                    val matching=remember(entries,format,status,genre,language,favoriteOnly,age,smartQuery,sort){HayBookSmartCollections.filter(entries,format,status,genre,language,favoriteOnly,age,smartQuery,sort)}
+                    var resultPage by remember(format,status,genre,language,favoriteOnly,age,smartQuery,sort,label,studyProfile){mutableIntStateOf(0)}
+                    val matching=remember(entries,format,status,genre,language,favoriteOnly,age,smartQuery,sort,label,ownerCollections){HayBookSmartCollections.filter(entries,format,status,genre,language,favoriteOnly,age,smartQuery,sort,label.takeIf{ownerCollections})}
                     BookPanel(Modifier.fillMaxWidth().testTag("haybook-smart-collections")){
                         Text("YEREL AKILLI KOLEKSİYON",color=BookGold,fontWeight=FontWeight.Bold)
                         Text("Seçimler birlikte uygulanır. Açılmış olmak kitabın tamamlandığı anlamına gelmez; filtreler bu pencereye özeldir; ana profil isterse kuralları yerel olarak kaydedebilir.",color=BookMuted,fontSize=11.sp)
                         Text("${matching.size}/${entries.size} kitap",color=BookInk)
                     }
-                    HayalGatedTextField(smartQuery,{smartQuery=it.take(100)},singleLine=true,label={Text("Kitap, yazar, ISBN, yayınevi, seri veya açıklama")},modifier=Modifier.fillMaxWidth())
+                    HayalGatedTextField(smartQuery,{smartQuery=it.take(100)},singleLine=true,label={Text("Kitap, yazar, ISBN, yayınevi, seri, açıklama veya etiket")},modifier=Modifier.fillMaxWidth())
                     BookKey("Sıralama: "+when(sort){HayBookSmartCollections.Sort.TITLE->"Başlık";HayBookSmartCollections.Sort.AUTHOR->"Yazar";HayBookSmartCollections.Sort.RECENT->"Son açılan"},Icons.Rounded.MenuBook,Modifier.fillMaxWidth()){sort=HayBookSmartCollections.Sort.values()[(sort.ordinal+1)%HayBookSmartCollections.Sort.values().size]}
                     BookKey("Yaş: "+(age?:"Tümü"),Icons.Rounded.Person,Modifier.fillMaxWidth()){facet=if(facet=="age")"" else "age"}
                     BookKey("Dosya: "+(format?.uppercase(Locale.ROOT)?:"Tümü"),Icons.Rounded.MenuBook,Modifier.fillMaxWidth()){facet=if(facet=="format")"" else "format"}
                     BookKey("Tür: "+(genre?:"Tümü"),Icons.Rounded.MenuBook,Modifier.fillMaxWidth()){facet=if(facet=="genre")"" else "genre"}
                     BookKey("Dil: "+(language?:"Tümü"),Icons.Rounded.Language,Modifier.fillMaxWidth()){facet=if(facet=="language")"" else "language"}
-                    if(facet.isNotEmpty()){
+                    if(ownerCollections&&HayBookSavedCollections.allowed(ctx))BookKey("Etiket: "+(label?:"Tümü"),Icons.Rounded.Star,Modifier.fillMaxWidth()){facet=if(facet=="label")"" else "label"}
+                    if(facet.isNotEmpty()&&(facet!="label"||ownerCollections)){
                         val values=when(facet){
                             "format"->entries.map{it.record.format.lowercase(Locale.ROOT)}
                             "genre"->entries.map{it.tags.genre}
                             "age"->entries.map{it.tags.age}
+                            "label"->entries.flatMap{it.bibliographic.labels}.distinctBy(HayBookBibliographicPolicy::labelKey)
                             else->entries.map{it.tags.language}
                         }.filter{it.isNotBlank()}.distinct().sorted()
-                        fun choose(value:String?){when(facet){"format"->format=value;"genre"->genre=value;"age"->age=value;"language"->language=value};facet=""}
+                        fun choose(value:String?){when(facet){"format"->format=value;"genre"->genre=value;"age"->age=value;"language"->language=value;"label"->{if(ownerCollections&&HayBookSavedCollections.allowed(ctx))label=value}};facet=""}
                         BookKey("Tümü",Icons.Rounded.MenuBook,Modifier.fillMaxWidth()){choose(null)}
                         val options=HayBookBookmarkTimeline.slice(values,facetPage)
                         options.items.forEach{v->BookKey(v,Icons.Rounded.MenuBook,Modifier.fillMaxWidth()){choose(v)}}
@@ -1835,7 +1839,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                         BookKey(label,Icons.Rounded.MenuBook,Modifier.fillMaxWidth(),status==value){status=value}
                     }
                     BookKey("Yalnızca favoriler",Icons.Rounded.Star,Modifier.fillMaxWidth(),favoriteOnly){favoriteOnly=!favoriteOnly}
-                    BookKey("Filtreleri sıfırla",Icons.Rounded.Close,Modifier.fillMaxWidth()){format=null;genre=null;language=null;status=HayBookSmartCollections.Status.ALL;favoriteOnly=false;age=null;smartQuery="";sort=HayBookSmartCollections.Sort.TITLE;facet=""}
+                    BookKey("Filtreleri sıfırla",Icons.Rounded.Close,Modifier.fillMaxWidth()){format=null;genre=null;language=null;status=HayBookSmartCollections.Status.ALL;favoriteOnly=false;age=null;smartQuery="";label=null;sort=HayBookSmartCollections.Sort.TITLE;facet=""}
                     if(ownerCollections && HayBookSavedCollections.allowed(ctx)){
                         BookPanel(Modifier.fillMaxWidth().testTag("haybook-saved-collections")){
                             Text("KAYITLI KOLEKSİYONLAR",color=BookGold,fontWeight=FontWeight.Bold)
@@ -1847,7 +1851,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                                 editingRule?.let{Text("Düzenlenen: "+it.name+" • ${matching.size} eşleşen kitap",color=BookGold)}
                                 HayalGatedTextField(ruleName,{ruleName=it.take(40)},singleLine=true,label={Text(if(editingRule==null)"Yeni koleksiyon adı" else "Koleksiyon adı")},modifier=Modifier.fillMaxWidth())
                                 BookKey(if(editingRule==null)"Koleksiyonu kaydet" else "Değişiklikleri kaydet",Icons.Rounded.Star,Modifier.fillMaxWidth()){
-                                    val rule=HayBookSavedCollections.Rule(ruleName.trim(),format,status,genre,language,favoriteOnly,age,smartQuery,sort)
+                                    val rule=HayBookSavedCollections.Rule(ruleName.trim(),format,status,genre,language,favoriteOnly,age,smartQuery,sort,label)
                                     if(HayBookSavedCollections.allowed(ctx)){
                                         val before=editingRule
                                         val ok=if(before==null)HayBookSavedCollections.save(ctx,rule)
@@ -1864,7 +1868,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                                             val fresh=HayBookSavedCollections.read(ctx)?.firstOrNull{it.name==rule.name}
                                             if(fresh==rule&&HayBookSavedCollections.allowed(ctx)){
                                                 format=rule.format;status=rule.status;genre=rule.genre;language=rule.language
-                                                favoriteOnly=rule.favoriteOnly;age=rule.age;smartQuery=rule.query;sort=rule.sort;facet="";resultPage=0
+                                                favoriteOnly=rule.favoriteOnly;age=rule.age;smartQuery=rule.query;sort=rule.sort;label=rule.label;facet="";resultPage=0
                                                 pendingDelete=null;editingRule=null;ruleName="";ruleFeedback="Koleksiyon yüklendi."
                                             } else {savedRules=HayBookSavedCollections.read(ctx);ruleFeedback="Kayıt artık kullanılamıyor."}
                                         }
@@ -1874,7 +1878,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                                         val fresh=HayBookSavedCollections.read(ctx)?.singleOrNull{it.name==rule.name}
                                         if(fresh==rule&&HayBookSavedCollections.allowed(ctx)){
                                             format=rule.format;status=rule.status;genre=rule.genre;language=rule.language
-                                            favoriteOnly=rule.favoriteOnly;age=rule.age;smartQuery=rule.query;sort=rule.sort;facet="";resultPage=0
+                                            favoriteOnly=rule.favoriteOnly;age=rule.age;smartQuery=rule.query;sort=rule.sort;label=rule.label;facet="";resultPage=0
                                             ruleName=rule.name;editingRule=rule;pendingDelete=null;ruleFeedback="Filtreleri değiştirip kaydedebilirsin."
                                         }else{savedRules=HayBookSavedCollections.read(ctx);ruleFeedback="Kayıt değişti."}
                                     }
@@ -1893,7 +1897,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                             if(ruleFeedback.isNotBlank())Text(ruleFeedback,color=BookMuted,fontSize=11.sp)
                         }
                     }
-                    var selectedBooks by remember(format,status,genre,language,favoriteOnly,age,smartQuery,sort,studyProfile,tagRefresh){mutableStateOf<Set<String>>(emptySet())}
+                    var selectedBooks by remember(format,status,genre,language,favoriteOnly,age,smartQuery,sort,label,studyProfile,tagRefresh){mutableStateOf<Set<String>>(emptySet())}
                     val canBulk=HayBookBibliographicStore.allowed(ctx)
                     val selectedEntries=matching.filter{it.record.id in selectedBooks}
                     if(canBulk&&selectedEntries.isNotEmpty()){
@@ -1905,6 +1909,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                     if(canBulk)Text("Toplu düzenleme: kitapları seç (en çok 20).",color=BookMuted,fontSize=11.sp)
                     result.items.forEach{entry->
                         val record=entry.record
+                        if(ownerCollections&&HayBookSavedCollections.allowed(ctx)&&entry.bibliographic.labels.isNotEmpty())Text(entry.bibliographic.labels.joinToString(" · "),color=BookMuted,fontSize=11.sp)
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                             BookKey(record.title+" • "+record.author.ifBlank{"Yazar bilinmiyor"}+" • "+record.format.uppercase(Locale.ROOT),Icons.Rounded.MenuBook,Modifier.weight(1f),contentId="smart_book_"+record.id){
                                 if(books.any{it.id==record.id}){selectBook(record.id);dialog=""}

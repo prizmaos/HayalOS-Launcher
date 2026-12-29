@@ -16,12 +16,13 @@ import kotlinx.coroutines.*
     if(!HayBookBibliographicStore.allowed(context))return
     var before by remember(entry){mutableStateOf(HayBookBibliographicStore.read(context,entry))}
     var draft by remember(entry){mutableStateOf(before?:HayBookBibliographic())}
+    var labelsText by remember(entry){mutableStateOf(draft.labels.joinToString(", "))}
     var message by remember(entry){mutableStateOf("")}
     var inspecting by remember(entry){mutableStateOf(false)}
     var candidate by remember(entry){mutableStateOf<HayBookBibliographic?>(null)}
     val scope=rememberCoroutineScope()
     BookPanel(Modifier.fillMaxWidth()){
-        Text("ISBN / yayınevi / seri",color=palette.accent,fontSize=15.sp)
+        Text("ISBN / yayınevi / seri / etiketler",color=palette.accent,fontSize=15.sp)
         Text("Kendi eklediğin bilgiler • Yalnız ana profil ve bu cihaz. Kitap dosyası değişmez; çevrimiçi doğrulama yapılmaz.",color=palette.muted,fontSize=11.sp)
         if(before==null)Text("Kayıt okunamadı; mevcut bilgi korunur.",color=palette.muted)
         else{
@@ -73,14 +74,17 @@ import kotlinx.coroutines.*
             HayalGatedTextField(draft.volume,{draft=draft.copy(volume=it.filter{c->c in '0'..'9'}.take(5));message=""},label={Text("Seri sıra numarası")},singleLine=true,modifier=Modifier.fillMaxWidth())
             HayalGatedTextField(draft.year,{draft=draft.copy(year=it.filter{c->c in '0'..'9'}.take(4));message=""},label={Text("Yayın yılı (isteğe bağlı)")},singleLine=true,modifier=Modifier.fillMaxWidth())
             HayalGatedTextField(draft.description,{draft=draft.copy(description=it.take(1000));message=""},label={Text("Katalog açıklaması")},singleLine=true,modifier=Modifier.fillMaxWidth())
-            val valid=HayBookBibliographicPolicy.normalize(draft)
+            HayalGatedTextField(labelsText,{labelsText=it.take(210);message=""},label={Text("Özel etiketler (virgülle ayır, en çok 8)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+            val labels=HayBookBibliographicPolicy.parseLabels(labelsText)
+            if(labels==null)Text("Her etiket 1–24 karakter ve birbirinden farklı olmalı.",color=palette.muted,fontSize=11.sp)
+            val valid=labels?.let{HayBookBibliographicPolicy.normalize(draft.copy(labels=it))}
             if(valid==null)Text("ISBN doğrulama hanesini, seri sıra numarasını veya yayın yılını (1450–2100) kontrol et.",color=palette.muted,fontSize=12.sp)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                BookKey("Alanları temizle",Icons.Rounded.Close,Modifier.weight(1f)){draft=HayBookBibliographic();message="Alanlar temizlendi; kaydedilene kadar eski bilgiler korunur."}
+                BookKey("Alanları temizle",Icons.Rounded.Close,Modifier.weight(1f)){draft=HayBookBibliographic();labelsText="";message="Alanlar temizlendi; kaydedilene kadar eski bilgiler korunur."}
                 if(valid!=null&&valid!=before)BookKey("Kaydet",Icons.Rounded.Check,Modifier.weight(1f)){
                     val old=before
                     if(old!=null&&HayBookBibliographicStore.save(context,entry,old,valid)){
-                        before=valid;draft=valid;message="Katalog bilgileri kaydedildi.";onSaved()
+                        before=valid;draft=valid;labelsText=valid.labels.joinToString(", ");message="Katalog bilgileri kaydedildi.";onSaved()
                     }else message="Kaydedilemedi; kitap veya kayıt değişmiş olabilir. Pencereyi yeniden aç."
                 }
             }
