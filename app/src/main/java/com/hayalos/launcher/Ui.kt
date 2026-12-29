@@ -61,6 +61,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -247,6 +249,21 @@ fun FocusBox(
         }
     }
     var actualFocus by remember { mutableStateOf(false) }
+    val region=LocalHomeFocusRegion.current
+    val motionTracker=LocalHomeFocusTracker.current?.takeIf{
+        !activeSection.contains("dialog",ignoreCase=true)&&
+            (region=="header"||region=="headerToggle"||HomeEntryFocusPolicy.isHomeSection(activeSection))
+    }
+    val motionLease=if(motionTracker!=null)remember(motionTracker,stableFocusKey,region){HomeMotionFocusLease()}else null
+    if(motionTracker!=null&&motionLease!=null){
+        DisposableEffect(motionTracker,motionLease){
+            onDispose{motionTracker.release(motionLease)}
+        }
+        LaunchedEffect(motionTracker,motionLease,actualFocus,visible,enabled){
+            if(actualFocus&&visible&&enabled)motionTracker.gain(motionLease,region,motionLease.bounds)
+            else motionTracker.release(motionLease)
+        }
+    }
     val isInteractive = visible && enabled
     LaunchedEffect(isInteractive, activeSection, stableFocusKey) {
         if (!isInteractive && actualFocus) {
@@ -329,6 +346,11 @@ fun FocusBox(
     }
     Box(
         modifier
+            .then(if(motionTracker!=null&&motionLease!=null)Modifier.onGloballyPositioned{coordinates->
+                val bounds=coordinates.boundsInRoot()
+                motionLease.bounds=bounds
+                if(actualFocus&&visible&&enabled)motionTracker.move(motionLease,bounds)
+            }else Modifier)
             .focusRequester(effectiveRequester)
             .focusProperties { canFocus = visible && enabled }
             .graphicsLayer {
@@ -431,6 +453,9 @@ fun FocusBox(
                 }
                 val nowFocused = newFocus
                 actualFocus = nowFocused
+                if(motionTracker!=null&&motionLease!=null){
+                    if(nowFocused)motionTracker.gain(motionLease,region,motionLease.bounds)else motionTracker.release(motionLease)
+                }
                 if (nowFocused) {
                     HayalFocusHub.rememberItem(activeSection, stableFocusKey, focusIndex, contentId, visible)
                 } else {

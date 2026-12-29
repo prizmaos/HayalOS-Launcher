@@ -21,6 +21,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 
 /** Named appearance snapshots keep the original theme and its actual layout intact. */
@@ -55,6 +56,17 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
     var importRequest by remember(theme.id) { mutableStateOf(false) }
     var importedValues by remember(theme.id) { mutableStateOf<Map<String, Int>?>(null) }
     var importedName by remember(theme.id) { mutableStateOf("") }
+    var importedOrigin by remember(theme.id){mutableStateOf("")}
+    var catalogueOpen by remember(theme.id){mutableStateOf(false)}
+    val config=LocalConfiguration.current
+    val windowLayout=PremiumHomeLayout.forWindow(theme.id,config.screenWidthDp.toFloat(),config.screenHeightDp.toFloat())
+    fun availableAreas():Set<ThemeAddonCatalog.Area> = buildSet{
+        if(windowLayout==PremiumHomeLayout.CLASSIC&&!theme.isArtReferenceTheme()&&!theme.isSignatureTheme())
+            add(ThemeAddonCatalog.Area.CLASSIC_HEADER)
+        if(ui.live.dockOrientation!=DockOrientation.VERTICAL&&!theme.isArtReferenceTheme())
+            add(ThemeAddonCatalog.Area.HORIZONTAL_DOCK)
+        if(windowLayout.htmlReference)add(ThemeAddonCatalog.Area.HTML_CARDS)
+    }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         val request = exportRequest
         exportRequest = null
@@ -85,7 +97,7 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
             }
             if (freshOwner() && activeId() == theme.id) {
                 if (values == null) Toast.makeText(context, "Geçersiz paket veya farklı tema", Toast.LENGTH_SHORT).show()
-                else { importedValues = values; importedName = "Paylaşılan görünüm" }
+                else { importedValues = values; importedName = "Paylaşılan görünüm"; importedOrigin="Dosya paketi" }
             }
         }
     }
@@ -106,6 +118,9 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
                     importRequest = true
                     importLauncher.launch(arrayOf("text/plain", "application/octet-stream"))
                 }
+            }
+            GlassButton("Tema eklenti kataloğu", Icons.Rounded.Bookmark) {
+                if(freshOwner()&&activeId()==theme.id)catalogueOpen=true
             }
             if(availableUndo!=null)GlassButton("Son görünümü geri al • ${availableUndo.fields.size} ayar",Icons.Rounded.Restore){
                 if(freshOwner()&&activeId()==theme.id)pendingUndo=ThemeElementAppearancePrefs.presetUndo(context,theme.id)
@@ -140,6 +155,31 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
             dismissButton = { TextButton(onClick = { adding = false }) { Text("Vazgeç") } }
         )
     }
+    if(catalogueOpen){
+        HayalDialogFocusGuard("theme_addon_catalogue")
+        AlertDialog(onDismissRequest={catalogueOpen=false},title={Text("Yerel tema eklentileri")},
+            text={
+                Column(Modifier.heightIn(max=380.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    Text("HayalOS ile gelen özgün sayısal ayar paketleri. Dış dosya, ağ, kod veya ek izin içermez. Uygulamadan önce inceleme ve yerel kayıt gerekir.")
+                    val packs=ThemeAddonCatalog.list(availableAreas())
+                    if(packs.isEmpty())Text("Bu ekran düzenine uygun yerel paket yok.")
+                    packs.forEach{pack->
+                        Text(pack.name+" • v"+pack.version)
+                        Text(pack.area.label+" • "+pack.description)
+                        TextButton(onClick={
+                            if(freshOwner()&&activeId()==theme.id){
+                                val values=ThemeAddonCatalog.reviewedValues(theme.id,pack.id,availableAreas())
+                                if(values!=null){
+                                    importedValues=values;importedName=pack.name
+                                    importedOrigin="HayalOS yerel veri paketi • v${pack.version} • ${pack.area.label}"
+                                    catalogueOpen=false
+                                }else result(false)
+                            }
+                        }){Text("Paketi incele")}
+                    }
+                }
+            },confirmButton={TextButton(onClick={catalogueOpen=false}){Text("Kapat")}})
+    }
     importedValues?.let { values ->
         HayalDialogFocusGuard("theme_portable_import")
         val (editing, keyboardGate) = rememberTvKeyboardGate()
@@ -150,6 +190,7 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
             text = {
                 Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${theme.title} • ${values.size} güvenli bileşen ayarı")
+                    if(importedOrigin.isNotBlank())Text(importedOrigin)
                     if(importReview!=null)ThemePresetChangePanel(importReview,emptySet(),null)
                     else Text("Mevcut görünümle karşılaştırma yapılamadı.")
                     Text("Yeni bir yerel kayıt oluşturulur; etkin görünüm otomatik değişmez. Uygulamadan önce yeniden karşılaştırılır.")

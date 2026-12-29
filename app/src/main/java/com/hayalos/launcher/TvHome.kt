@@ -41,6 +41,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -3691,14 +3695,15 @@ private fun MosaicContentShelf(
         filteredEntries.map { if (it.sourceId.isNotBlank()) "${it.sourceId}|${it.id}" else it.id }
     }
     val posterRowState = rememberHayalLazyListState(shelfSection, itemCount = filteredEntries.size, itemIds = shelfItemIds)
-    var focusedPosterIndex by remember(categoryType) { mutableIntStateOf(-1) }
-    LaunchedEffect(selectedCategory) {
-        // Kategori değişiminde scrollToItem(0) yapılmaz; rememberHayalLazyListState
-        // her kategorinin kendi ScrollAnchor konumunu korur ve geri yükler.
-        focusedPosterIndex = -1
-    }
-    LaunchedEffect(filteredEntries.size, focusedPosterIndex, categoryType) {
-        if (filteredEntries.size > 1 && focusedPosterIndex < 0) {
+    // Each category keeps its actual scroll anchor; decorative movement never requests a second scroll.
+    var focusedPosterIndex by remember(categoryType,selectedCategory) { mutableIntStateOf(-1) }
+    var focusedPosterIdentity by remember(categoryType,selectedCategory){mutableStateOf<String?>(null)}
+    val categoryMotion=LocalHomeMotionSettings.current
+    val travelMarker=LocalHomeMotionActive.current&&categoryMotion.indicator
+    val categoryRowState=rememberLazyListState()
+    val autoShelfMotion=LocalHomeMotionActive.current
+    LaunchedEffect(filteredEntries.size, focusedPosterIndex, categoryType, autoShelfMotion) {
+        if (autoShelfMotion && filteredEntries.size > 1 && focusedPosterIndex < 0) {
             // Raflar 2,5 dakikada bir değişir; üç raf 45 saniye arayla sırayla ilerler.
             val phaseDelay = when (categoryType) {
                 "movie" -> 0L
@@ -3904,6 +3909,7 @@ private fun MosaicContentShelf(
             Row(Modifier.fillMaxWidth().height(shelfCategoryHeight).testTag("home_shelf_categories_$shelfId"), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
                     LazyRow(
+                        state=categoryRowState,
                         modifier = Modifier.fillMaxSize().clipToBounds().focusGroup(),
                         horizontalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
@@ -3965,7 +3971,7 @@ private fun MosaicContentShelf(
                                 letterSpacing = if (glassTheme) .15.sp else .05.sp,
                                 maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
                         }
-                        if(selected&&!focused) Box(Modifier.fillMaxWidth(.68f).height(2.dp).align(Alignment.BottomCenter).background(chipInk.copy(alpha=.75f)))
+                        if(!travelMarker&&selected&&!focused) Box(Modifier.fillMaxWidth(.68f).height(2.dp).align(Alignment.BottomCenter).background(chipInk.copy(alpha=.75f)))
                         if(!homeTheme.isSignatureTheme()) Box(Modifier.fillMaxWidth().height(1.dp).align(Alignment.TopCenter)
                             .background(Brush.horizontalGradient(listOf(
                                 chipInk.copy(alpha = .04f), chipInk.copy(alpha = if (selected || focused) .42f else .18f),
@@ -3975,6 +3981,7 @@ private fun MosaicContentShelf(
                 }
             }
                     }
+                    if(travelMarker)HomeCategoryTravelMarker(categoryRowState,"cat-$categoryType-$selectedCategory",homeFocus(homeTheme),categoryMotion.duration)
                 }
             }
             if (actionLabel != null) {
@@ -4042,7 +4049,16 @@ private fun MosaicContentShelf(
                             selectedMediaDetails = item
                         }) { focused ->
                         val previewFocused = focused || (mobilePreviewInput && touchPreviewItemId == item.id)
-                        if (focused) focusedPosterIndex = index else if (focusedPosterIndex == index) focusedPosterIndex = -1
+                        val identity=shelfItemIds.getOrNull(index)?:item.id
+                        SideEffect {
+                            if(focused){focusedPosterIdentity=identity;focusedPosterIndex=index}
+                            else if(focusedPosterIdentity==identity){focusedPosterIdentity=null;focusedPosterIndex=-1}
+                        }
+                        DisposableEffect(identity){
+                            onDispose{
+                                if(focusedPosterIdentity==identity){focusedPosterIdentity=null;focusedPosterIndex=-1}
+                            }
+                        }
                         var posterModel by remember(item.id, item.artwork) { mutableStateOf(item.artwork) }
                         var posterFailed by remember(item.id, item.artwork) { mutableStateOf(item.artwork.isBlank()) }
                         LaunchedEffect(item.id, item.artwork, item.kind, item.title, item.releaseYear, item.imdbId, posterFailed) {
@@ -4084,6 +4100,7 @@ private fun MosaicContentShelf(
                             }
                         }
                         Box(Modifier.fillMaxSize()
+                            .then(if (!animationCustomized) homeShelfWaveModifier(focusedPosterIndex,index,filteredEntries.size) else Modifier)
                             .then(if (animationCustomized) themeElementMotion(itemAppearance) else Modifier)
                             .then(if (shadowCustomized) {
                                 if (itemAppearance.shadow > 0) Modifier.shadow((itemAppearance.shadow * 2).dp, elementShape, ambientColor = Color(itemAppearance.shadowColor), spotColor = Color(itemAppearance.shadowColor)) else Modifier
@@ -4454,6 +4471,10 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
     val c = ui.cfg
     val homeContext = LocalContext.current
     val sections = remember(theme.id, homeContext) { UnifiedHomeSections(homeContext, theme.id) }
+    val homeMotion=rememberHomeMotionSettings(theme.id)
+    val motionActive=homeMotionAllowed()
+    val focusTracker=if(motionActive&&(homeMotion.parallaxDp>0||homeMotion.menu==HomeMotionPolicy.Menu.AUTO))
+        remember(theme.id){HomeFocusTracker()}else null
     var editHome by remember { mutableStateOf(false) }
     var showSearchAppearance by remember { mutableStateOf(false) }
     var showTopMenuAppearance by remember { mutableStateOf(false) }
@@ -4498,8 +4519,21 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
         backgroundAppearance.background != 0x332A3548 -> Brush.linearGradient(listOf(Color(backgroundAppearance.background), Color(backgroundAppearance.background)))
         else -> defaultHomeBackground
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(homeBackground)) {
+    CompositionLocalProvider(LocalHomeMotionSettings provides homeMotion,LocalHomeMotionActive provides motionActive,LocalHomeFocusTracker provides focusTracker){
+    BoxWithConstraints(Modifier.fillMaxSize().background(homeBackground).then(if(focusTracker!=null)Modifier.onGloballyPositioned{focusTracker.viewport(it.boundsInRoot())}else Modifier)) {
         val premiumLayout = PremiumHomeLayout.forWindow(theme.id, maxWidth.value, maxHeight.value)
+        // The persistent reopen control works for horizontal headers only;
+        // never collapse an art sidebar or a premium side navigator.
+        val collapsibleHeader=homeMotion.menu!=HomeMotionPolicy.Menu.PINNED&&
+            !premiumLayout.sideNavigation&&!theme.isArtReferenceTheme()&&sections.visible("top")
+        var headerExpanded by remember(theme.id,homeMotion.menu,collapsibleHeader){mutableStateOf(true)}
+        val focusRegion=focusTracker?.region
+        LaunchedEffect(collapsibleHeader,homeMotion.menu,homeMotion.hideAfter,focusRegion,headerExpanded,motionActive){
+            if(collapsibleHeader&&headerExpanded&&HomeMotionPolicy.canAutoHide(homeMotion.menu,motionActive,focusRegion)){
+                delay(homeMotion.hideAfter*1000L)
+                if(HomeMotionPolicy.canAutoHide(homeMotion.menu,motionActive,focusTracker?.region))headerExpanded=false
+            }
+        }
         val novaNavigation = premiumLayout.sideNavigation && sections.visible("top")
         val novaWidth = if (novaNavigation && premiumLayout==PremiumHomeLayout.TERRA) maxWidth*(75f/1280f)+6.dp else if (novaNavigation) (maxWidth*.155f*sections.sizeScale("top")*frameWidths[frameAppearance.widthScale]).coerceIn(101.dp,180.dp) + 6.dp else 0.dp
         val artSidebar = theme.isArtReferenceTheme() && sections.visible("top") && maxWidth > maxHeight && maxWidth >= 640.dp
@@ -4509,9 +4543,13 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
         val referenceFrameX = when(theme.id){"skin-eclipse-orbit","skin-terra-atelier","skin-sky-cloud","skin-neon-circuit","skin-grand-theater" -> (maxWidth*(34f/1280f)-14.dp).coerceAtLeast(0.dp);"skin-islamic"->18.dp;"skin-nature"->10.dp;"skin-space"->8.dp;else->0.dp}
         val referenceFrameY = when(theme.id){"skin-eclipse-orbit","skin-terra-atelier","skin-sky-cloud","skin-neon-circuit","skin-grand-theater" -> (maxHeight*(12f/720f)-6.dp).coerceAtLeast(0.dp);"skin-islamic"->8.dp;"skin-nature"->5.dp;"skin-space"->5.dp;else->0.dp}
         val canvasWidth = (maxWidth - artSidebarWidth - novaWidth - referenceFrameX*2).coerceAtLeast(1.dp)
-        if (backgroundAppearance.backgroundPack == 0 && backgroundAppearance.background == 0x332A3548) UnifiedHomeBackdrop(theme)
-        SectionWallpaperLayer("home")
-        SceneAtmosphereLayer("home")
+        if(backgroundAppearance.backgroundPack==0&&backgroundAppearance.background==0x332A3548)
+            HomeParallaxLayer(focusTracker,homeMotion.parallaxDp,homeMotion.duration,.30f){UnifiedHomeBackdrop(theme)}
+        HomeParallaxLayer(focusTracker,homeMotion.parallaxDp,homeMotion.duration,.65f){SectionWallpaperLayer("home")}
+        HomeParallaxLayer(focusTracker,homeMotion.parallaxDp,homeMotion.duration,1f){
+            SceneAtmosphereLayer("home")
+            if(focusTracker!=null&&homeMotion.parallaxDp>0)HomeParallaxAccent(theme.hues.a)
+        }
         Box(Modifier.fillMaxSize().pointerInput(theme.id) {
             detectTapGestures(onLongPress = { showBackgroundAppearance = true })
         })
@@ -4541,6 +4579,20 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
             onHomeEdit = { editHome = true })
         if (artSidebar) ArtReferenceSidebar(ui, theme, Modifier.width(artSidebarWidth).fillMaxHeight().padding(5.dp), showWidgets = sections.visible("widgets"), onMenuEdit = { topNavSelectedIcon = "nav_ana"; showTopMenuActions = true }, onNavigate = { target -> artTarget = target to ((artTarget?.second ?: 0)+1) })
         Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = if (ultraTiny) 4.dp else if (narrow) 8.dp else 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if(collapsibleHeader)CompositionLocalProvider(LocalHomeFocusRegion provides "headerToggle"){
+                FocusBox(Modifier.fillMaxWidth().height(30.dp),RoundedCornerShape(8.dp),
+                    focusSection="top_nav",focusKey="home_header_toggle",onLongClick={editHome=true},
+                    onClick={headerExpanded=!headerExpanded}){focused->
+                    Row(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).background(hayalSurfaceBrush(theme,focused))
+                        .padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically,
+                        horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        Icon(Icons.Rounded.Menu,null,tint=homeFocus(theme),modifier=Modifier.size(18.dp))
+                        Text(if(headerExpanded)"Üst menüyü daralt" else "Üst menüyü aç",color=homeInk(theme),fontSize=10.sp,modifier=Modifier.weight(1f))
+                        Text(if(homeMotion.menu==HomeMotionPolicy.Menu.AUTO&&motionActive)"${homeMotion.hideAfter} sn" else "Elle",color=homeMuted(theme),fontSize=9.sp)
+                    }
+                }
+            }
+            if(!collapsibleHeader||headerExpanded)CompositionLocalProvider(LocalHomeFocusRegion provides "header"){
             if (novaNavigation) Row(Modifier.fillMaxWidth().height((if (compact) 48.dp else 56.dp) * sections.sizeScale("top"))
                 .testTag("premium-home-nova-status"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 if(premiumLayout==PremiumHomeLayout.TERRA)Text("HayalOS",color=homeInk(theme),fontSize=20.sp,fontWeight=FontWeight.Bold)
@@ -4591,6 +4643,7 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
             } else if (sections.visible("top") && theme.isArtReferenceTheme()) {
                 ReferenceArtHeader(ui, theme, compact, narrow, ultraTiny, onEdit = { topNavSelectedIcon = "nav_ana"; showTopMenuActions = true }, onNavigate = { target -> artTarget = target to ((artTarget?.second ?: 0)+1) })
             } else if (sections.visible("top")) Box(Modifier.fillMaxWidth(frameWidths[frameAppearance.widthScale])
+                .then(homeHeaderRevealModifier(collapsibleHeader,homeMotion.duration))
                 .height((if (ultraTiny) 42.dp else if (compact) 46.dp else 54.dp) * frameHeights[frameAppearance.heightScale] * sections.sizeScale("top"))
                 .align(Alignment.CenterHorizontally).clip(frameShape)
                 .then(if (frameAppearance.shadow) Modifier.shadow(10.dp, frameShape) else Modifier)
@@ -4672,6 +4725,7 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
                 CompactStatusStrip(ui, compact = compact, narrow = narrow, ultraCompact = ultraTiny)
                 }
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(1.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, homeCardOutline(theme), Color.Transparent))))
+                }
             }
             if(radioTop&&premiumLayout==PremiumHomeLayout.GOLD_AURORA)Box(Modifier.fillMaxWidth(.81f).align(Alignment.CenterHorizontally).height(if(compact)45.dp else 60.dp)){HtmlHomeRadio(ui,theme,onExpandRadio)}
             else if (radioTop && idleRadio) ScenicRadioIdle(ui, theme, false, Modifier.fillMaxWidth().testTag("home-radio-idle-top"))
@@ -4794,6 +4848,7 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
             title = "Dock menüsü • Genel görünüm",
             onDismiss = { showDockContainerAppearance = false }
         )
+    }
     }
 }
 /** New dashboard shortcut cards are real navigation actions, never sample content. */

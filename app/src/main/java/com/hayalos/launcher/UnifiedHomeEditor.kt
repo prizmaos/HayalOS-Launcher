@@ -648,6 +648,43 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
                                 val prev = c.motionSpeed.intValue
                                 pushUndo("Hareket hızı") { c.setInt("motionSpeed", c.motionSpeed, prev) }; c.cycle("motionSpeed", c.motionSpeed, 3)
                             }
+                            if(lockOwner){
+                                val settings=remember(theme.id,HomeMotionPrefs.revision){HomeMotionPrefs.read(context,theme.id)}
+                                if(settings!=null){
+                                    fun changeMotion(next:HomeMotionPolicy.Settings){
+                                        if(!sections.canEditLayout()||ui.store.guestMode)return
+                                        if(HomeMotionPrefs.save(context,theme.id,settings,next)){
+                                            revision++
+                                        }else Toast.makeText(context,"Hareket ayarı değişti veya kaydedilemedi.",Toast.LENGTH_SHORT).show()
+                                    }
+                                    fun <T> nextValue(values:List<T>,current:T)=values[(values.indexOf(current)+1).coerceAtLeast(0)%values.size]
+                                    Text("BU TEMAYA ÖZEL HAREKET",color=theme.hues.c,fontSize=11.sp,fontWeight=FontWeight.Bold)
+                                    EditorToggleRow(theme,"Odakla katmanlı paralaks",if(settings.parallaxDp==0)"Kapalı" else "${settings.parallaxDp} dp",settings.parallaxDp!=0){
+                                        changeMotion(settings.copy(parallaxDp=nextValue(HomeMotionPolicy.strengths,settings.parallaxDp)))
+                                    }
+                                    EditorToggleRow(theme,"Raf komşu kart dalgası",if(settings.wave)"Açık" else "Kapalı",settings.wave){changeMotion(settings.copy(wave=!settings.wave))}
+                                    EditorToggleRow(theme,"Kategori takip eden vurgusu",if(settings.indicator)"Açık" else "Kapalı",settings.indicator){changeMotion(settings.copy(indicator=!settings.indicator))}
+                                    EditorToggleRow(theme,"Dekorasyon geçiş süresi","${settings.duration} ms",true){
+                                        changeMotion(settings.copy(duration=nextValue(HomeMotionPolicy.durations,settings.duration)))
+                                    }
+                                    EditorToggleRow(theme,"Komşu kart gecikmesi","${settings.neighborDelay} ms",settings.wave){
+                                        changeMotion(settings.copy(neighborDelay=nextValue(HomeMotionPolicy.waveDelays,settings.neighborDelay)))
+                                    }
+                                    EditorToggleRow(theme,"Tema hareketini varsayılana döndür","Sıfırla",settings!=HomeMotionPolicy.Settings()){
+                                        changeMotion(HomeMotionPolicy.Settings())
+                                    }
+                                    Text("Dekorasyon odak boyutunu, oynatmayı ve kaydırma konumunu değiştirmez. Az hareket, hafif/güvenli mod ve arka planda kapalı.",color=homeMuted(theme),fontSize=11.sp)
+                                    if(!theme.isArtReferenceTheme()){
+                                        EditorToggleRow(theme,"Yatay üst menü",settings.menu.title,settings.menu!=HomeMotionPolicy.Menu.PINNED){
+                                            changeMotion(settings.copy(menu=nextValue(HomeMotionPolicy.Menu.entries.toList(),settings.menu)))
+                                        }
+                                        if(settings.menu==HomeMotionPolicy.Menu.AUTO)EditorToggleRow(theme,"Menü daraltma bekleme süresi","${settings.hideAfter} sn",true){
+                                            changeMotion(settings.copy(hideAfter=nextValue(HomeMotionPolicy.hideSeconds,settings.hideAfter)))
+                                        }
+                                        Text("Yan menülü temalar sabit kalır. Dar yatay menünün açma düğmesi her zaman erişilebilir; otomatik daraltma yalnız odağın içerikte olduğu doğrulanınca çalışır.",color=homeMuted(theme),fontSize=11.sp)
+                                    }
+                                }else Text("Tema hareket ayarı okunamadı.",color=homeMuted(theme),fontSize=11.sp)
+                            }
                         }
                         10 -> { // Kumanda odağı
                             val focusStyles = listOf("İnce çerçeve", "Yumuşak dolgu", "Alt vurgu")
