@@ -494,6 +494,7 @@ internal fun HayalCastPanel(
 
         Text(
             state.statusMessage,
+            lineHeight = themeBodyLineHeight(ThemeTypographyPolicy.Scope.CAST,17f,true),
             color = when {
                 state.statusIsError -> Color(0xFFFF9B9B)
                 state.isLoadingMedia -> accent
@@ -505,6 +506,7 @@ internal fun HayalCastPanel(
         if (!state.gmsAvailable) {
             Text(
                 "Alternatif olarak yukarıdaki HayCast yerel ağ ve röle bağlantısı kullanılabilir.",
+                lineHeight = themeBodyLineHeight(ThemeTypographyPolicy.Scope.CAST,16f,true),
                 color = muted,
                 fontSize = 11.sp
             )

@@ -233,7 +233,7 @@ internal fun DetailProgramDialog(
             ) {
                 Text("${dateFormat.format(Date(program.startMillis))} – ${dateFormat.format(Date(program.endMillis))}")
                 if (program.category.isNotBlank()) DetailTag(program.category)
-                Text(program.description.ifBlank { "Program açıklaması kaynakta bulunmuyor." })
+                Text(program.description.ifBlank { "Program açıklaması kaynakta bulunmuyor." },lineHeight=themeBodyLineHeight(ThemeTypographyPolicy.Scope.MEDIA,20f,true))
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Kapat") } }
@@ -255,7 +255,7 @@ internal fun DetailSynopsisDialog(
         },
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                Text(description, lineHeight = 20.sp)
+                Text(description, lineHeight = themeBodyLineHeight(ThemeTypographyPolicy.Scope.MEDIA,20f))
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Kapat") } }
@@ -385,7 +385,7 @@ internal fun DetailEpisodesDialog(
                                     Text("${e.number}. ${e.title}", color = homeInk(theme), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                     if (highlighted) Text("Seçili bölüm bilgisi", color = theme.hues.a, fontSize = 11.sp)
                                     if (e.description.isNotBlank()) {
-                                        Text(e.description, color = homeMuted(theme), maxLines = if (highlighted) 6 else 2, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
+                                        Text(e.description, color = homeMuted(theme), maxLines = if (highlighted) 6 else 2, overflow = TextOverflow.Ellipsis, fontSize = 12.sp,lineHeight=themeBodyLineHeight(ThemeTypographyPolicy.Scope.MEDIA,17f,true))
                                     }
                                 }
                             }
