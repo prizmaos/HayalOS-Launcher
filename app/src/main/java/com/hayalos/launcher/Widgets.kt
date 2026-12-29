@@ -114,6 +114,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -1245,6 +1246,7 @@ fun DockBar(ui: UiCtx, modifier: Modifier = Modifier, size: Dp = 38.dp, angledTi
     val dockPrefs = remember(context) { context.getSharedPreferences("hayalos_dock_appearance", Context.MODE_PRIVATE) }
     val dockPalette = listOf(Color(0xFFFFD36F), Color(0xFF75D8FF), Color(0xFFC5A2FF), Color(0xFF72DDAA), Color(0xFFFF9288), Color(0xFFFF6EAA), Color(0xFF8FA8FF), Color(0xFF65D6C4), Color(0xFFFFB86B), Color(0xFFE6EDF7))
     var showDockAppearance by remember { mutableStateOf(false) }
+    var showSnapGrid by remember { mutableStateOf(false) }
     var dockAppearanceRevision by remember { mutableIntStateOf(0) }
     val appearanceRevision = dockAppearanceRevision
     val iconShapeKind = if (angledTiles) 2 else dockPrefs.getInt("iconShape", if (t.isParchmentTheme()) 1 else 0).coerceIn(0, 4)
@@ -1364,7 +1366,43 @@ fun DockBar(ui: UiCtx, modifier: Modifier = Modifier, size: Dp = 38.dp, angledTi
             val rowWidth = maxWidth - (if(hasAll)if(referenceCompact)32.dp else 60.dp else 0.dp)
             return ((rowWidth - itemGap * (count - 1)) / count).coerceAtLeast(if (referenceCompact) 30.dp else 82.dp)
         }
-        if (dockRows == 1) {
+        val snapOwner=AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&!ui.store.guestMode
+        val grid=remember(t.id,snapOwner,DockSnapGridPrefs.revision){if(snapOwner)DockSnapGridPrefs.read(context,t.id)else null}
+        val gridRows=dockRows.coerceIn(1,3)
+        val snapped=if(grid?.enabled==true&&!angledTiles&&maxHeight>=32.dp*gridRows)
+            DockSnapGridPolicy.layout(grid,gridRows,uniqueDockItems.map{it.pkg})else null
+        if(snapped!=null&&uniqueDockItems.isNotEmpty()){
+            val allById=uniqueDockItems.associateBy{it.pkg}
+            val cellHeight=((dockViewportHeight-(gridRows-1).dp)/gridRows).coerceAtLeast(32.dp)
+            val cellWidth=(if(referenceCompact)64.dp else maxOf(82.dp,dockIconSize+28.dp))
+            val state=rememberHayalLazyListState("dock_snap_grid",itemCount=snapped.columns+moduleTiles.size)
+            CompositionLocalProvider(LocalFocusSection provides "dock"){
+                Row(Modifier.fillMaxSize(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)){
+                    LazyRow(state=state,modifier=Modifier.weight(1f).fillMaxHeight().focusGroup(),
+                        horizontalArrangement=Arrangement.spacedBy(itemGap.coerceAtLeast(2.dp))){
+                        items(snapped.columns,key={column->"grid-column-$column"}){column->
+                            Column(Modifier.width(cellWidth).fillMaxHeight(),verticalArrangement=Arrangement.spacedBy(1.dp)){
+                                repeat(gridRows){row->
+                                    val index=snapped.index(column,row)
+                                    val app=snapped.cells[index]?.let(allById::get)
+                                    Box(Modifier.width(cellWidth).height(cellHeight).clipToBounds(),contentAlignment=Alignment.Center){
+                                        if(app!=null)androidx.compose.runtime.key(app.pkg){
+                                            AppTile(app,ui,dockIconSize.coerceAtMost((cellHeight-8.dp).coerceAtLeast(18.dp)),
+                                                label=showLabels,focusScaleFactor=focusScaleFactor,shapeKind=iconShapeKind,showIconRing=showIconRing,
+                                                labelSize=dockLabelSize,labelColorOverride=dockLabelColor,
+                                                tileAccentOverride=remember(app.pkg,app.icon,dockTileColor,colorfulTiles){accentFor(index,app)},
+                                                dockTileWidth=cellWidth,dockTileHeight=cellHeight,onLongClick={ui.sheet(app)})
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        moduleTiles.forEach{(route,title,icon)->item(key="html-module-$route"){moduleTile(route,title,icon,cellWidth)}}
+                    }
+                    if(showAllButton)DockAllAppsButton(onLongClick={showDockAppearance=true},compact=referenceCompact){ui.goApps("Tümü")}
+                }
+            }
+        } else if (dockRows == 1) {
             val dockListState = rememberHayalLazyListState("dock_row", itemCount = uniqueDockItems.size+moduleTiles.size)
             androidx.compose.runtime.CompositionLocalProvider(LocalFocusSection provides "dock") {
                 Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1408,7 +1446,9 @@ fun DockBar(ui: UiCtx, modifier: Modifier = Modifier, size: Dp = 38.dp, angledTi
             }
         }
     }
-    if (showDockAppearance) DockAppearanceDialog(onDismiss = { showDockAppearance = false }, onChanged = { dockAppearanceRevision++ })
+    if(showSnapGrid)DockSnapGridDialog(t,dockItems.distinctBy{it.pkg},dockRows.coerceIn(1,3),ui.store.guestMode){showSnapGrid=false}
+    if (showDockAppearance) DockAppearanceDialog(onDismiss = { showDockAppearance = false }, onChanged = { dockAppearanceRevision++ },
+        onGrid=if(!angledTiles&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&!ui.store.guestMode){ {showDockAppearance=false;showSnapGrid=true} }else null)
 }
 
 /** Dikey dock (Midnight Ocean). */
@@ -1655,7 +1695,7 @@ fun TimerPanel(ui: UiCtx, modifier: Modifier = Modifier, fullDetail: Boolean = f
 
 
 @Composable
-private fun DockAppearanceDialog(onDismiss: () -> Unit, onChanged: () -> Unit) {
+private fun DockAppearanceDialog(onDismiss: () -> Unit, onChanged: () -> Unit, onGrid:(()->Unit)?=null) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("hayalos_dock_appearance", Context.MODE_PRIVATE) }
     var revision by remember { mutableIntStateOf(0) }
@@ -1690,6 +1730,7 @@ private fun DockAppearanceDialog(onDismiss: () -> Unit, onChanged: () -> Unit) {
         CompositionLocalProvider(LocalFocusSection provides "dock_appearance_dialog") {
         Column(Modifier.fillMaxWidth(.94f).widthIn(max = 650.dp).heightIn(max = 660.dp).verticalScroll(rememberHayalScrollState("dock_appearance_group_$dockGroup")).clip(RoundedCornerShape(18.dp)).background(Color(0xF0141D2C)).border(1.dp, Color(0x6675CFFF), RoundedCornerShape(18.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Dock görünüm ayarları",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
+            if(onGrid!=null)GlassButton("Hücreli dock yerleşimi",Icons.Rounded.Apps){onGrid()}
             listOf("Hazır tasarım","Boyut / köşeler","Renkler","İkon / yazı","İçerik").withIndex().toList().chunked(3).forEach{row->
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                     row.forEach{(i,name)->FocusBox(Modifier.weight(1f).height(36.dp),RoundedCornerShape(7.dp),selected=dockGroup==i,onClick={dockGroup=i}){Text(name,color=Color.White,fontSize=11.sp)}}
