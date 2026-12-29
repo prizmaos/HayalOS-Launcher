@@ -15,5 +15,17 @@ internal object WallpaperCreditPolicy {
         val page=URI("https","commons.wikimedia.org","/wiki/"+t.replace(' ','_'),null).toASCIIString()
         WallpaperCredit(t,l,a,page)
     }.getOrNull()
+    fun licensePage(c:WallpaperCredit):String? {
+        if(!valid(c))return null
+        return when(c.license){
+            "CC0","CC0 1.0" -> "https://creativecommons.org/publicdomain/zero/1.0/"
+            "PDM","PDM 1.0","Public domain" -> "https://creativecommons.org/publicdomain/mark/1.0/"
+            else -> {
+                val version=c.license.substringAfterLast(' ')
+                val code=if(c.license.startsWith("CC BY-SA"))"by-sa"else"by"
+                "https://creativecommons.org/licenses/$code/$version/"
+            }
+        }
+    }
     fun valid(c:WallpaperCredit)=fromMetadata(c.title,c.license,c.artist)==c
 }

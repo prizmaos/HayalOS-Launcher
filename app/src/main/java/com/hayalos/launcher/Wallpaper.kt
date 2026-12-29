@@ -117,8 +117,9 @@ object WallpaperState {
                     return@withContext
                 }
                 val localUri = Uri.fromFile(cached).toString()
-                val editor = context.getSharedPreferences("hayalos_advanced", Context.MODE_PRIVATE).edit()
-                    .putString("wallpaper_uri", localUri)
+                val prefs=context.getSharedPreferences("hayalos_advanced", Context.MODE_PRIVATE)
+                val editor = prefs.edit().putString("wallpaper_uri", localUri)
+                WallpaperCreditPrefs.recordSelection(prefs,editor,item.credit,System.currentTimeMillis())
                 if (!WallpaperCreditPrefs.write(editor, localUri, item.credit).commit()) {
                     remoteStatus = "Arka plan bilgileri kaydedilemedi."
                     return@withContext
@@ -269,6 +270,7 @@ fun WallpaperCenterPage(ui: UiCtx, onBack: () -> Unit) {
     var selectedCredit by remember { mutableStateOf("") }
     var retry by remember { mutableIntStateOf(0) }
     var showWallpaperSchedule by remember { mutableStateOf(false) }
+    var showWallpaperSources by remember { mutableStateOf(false) }
     var showSectionWallpapers by remember { mutableStateOf(false) }
     var showAtmosphere by remember { mutableStateOf(false) }
     var showSmartBackdrop by remember { mutableStateOf(false) }
@@ -419,6 +421,7 @@ fun WallpaperCenterPage(ui: UiCtx, onBack: () -> Unit) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassButton("Yerel sanat", Icons.Rounded.Image) { ui.go("ambient_gallery") }
                 if (AdvancedPrefs.get(ctx).profile == HayalProfile.MAIN && !ui.store.guestMode) {
+                    GlassButton("Kaynak ve lisans", Icons.Rounded.Image) { showWallpaperSources=true }
                     GlassButton("Zamanlama", Icons.Rounded.Image) { showWallpaperSchedule = true }
                     GlassButton("Bölüm arka planları", Icons.Rounded.Image) { showSectionWallpapers = true }
                     GlassButton("Canlı atmosfer", Icons.Rounded.Image) { showAtmosphere = true }
@@ -458,6 +461,8 @@ fun WallpaperCenterPage(ui: UiCtx, onBack: () -> Unit) {
                 pendingPaletteUndo=null;paletteRevision++
             }){Text("Geri al")}},dismissButton={androidx.compose.material3.TextButton(onClick={pendingPaletteUndo=null}){Text("Vazgeç")}})
     }
+    if(showWallpaperSources&&AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN&&!ui.store.guestMode)
+        WallpaperSourceLicenseDialog(onClose={showWallpaperSources=false})
     if (showWallpaperSchedule) WallpaperScheduleDialog { showWallpaperSchedule = false }
     if (showSectionWallpapers) SectionWallpaperDialog { showSectionWallpapers = false }
     if (showAtmosphere) SceneAtmosphereDialog { showAtmosphere = false }
