@@ -136,12 +136,14 @@ internal object HayTvPhoneRemote {
         @Volatile var mediaResumeGrant:MediaResumeGrant?=null
         @Volatile var watchQueueGrant:HayCastWatchGrant?=null
         @Volatile var pointerGrant:HayCastPointerPolicy.State?=null
+        @Volatile var bookControlGrant:Any?=null
         fun closeLive() {
             notificationReadLease.clear()
             revokeLayoutGrant(this)
             mediaResumeGrant=null
             revokeWatchQueueGrant(this)
             revokePointerGrant(this)
+            revokeBookControlGrant(this)
             if (isRelay) return
             signals.clear()
             publishRelaySignal(JSONObject().put("phoneHash", liveId).put("kind", "ice")
@@ -168,6 +170,10 @@ internal object HayTvPhoneRemote {
     @Synchronized private fun revokePointerGrant(device:BrowserDeviceSession){
         device.pointerGrant?.let{grant->grant.clear();HayalRemoteAccessibilityService.hideHayCastPointer(grant)}
         device.pointerGrant=null
+    }
+    private fun revokeBookControlGrant(device:BrowserDeviceSession){
+        device.bookControlGrant=null
+        HayCastBookControl.revoke(device)
     }
     @Synchronized fun setPointerOverlayEnabled(context:Context,enabled:Boolean):Boolean{
         if(!layoutOwnerMode||AdvancedPrefs.get(context).profile!=HayalProfile.MAIN||!HayalSections.enabled(context,"cast"))return false
@@ -213,7 +219,8 @@ internal object HayTvPhoneRemote {
                 device.mediaResumeGrant=null
                 revokeWatchQueueGrant(device)
                 revokePointerGrant(device)
-                device.scopes=device.scopes-setOf(SCOPE_LAYOUT_PROPOSAL,SCOPE_MEDIA_RESUME)
+                revokeBookControlGrant(device)
+                device.scopes=device.scopes-setOf(SCOPE_LAYOUT_PROPOSAL,SCOPE_MEDIA_RESUME,SCOPE_BOOK_CONTROL)
             }
             layoutQueue.clear()
             watchQueue.clear()
@@ -914,6 +921,35 @@ internal object HayTvPhoneRemote {
                             }
                         }
                     }
+                    path == "/book_control" && session.method == Method.POST -> {
+                        fun reply(status:Response.Status,ok:Boolean)=newFixedLengthResponse(status,"application/json",JSONObject().put("ok",ok).toString()).apply{addHeader("Cache-Control","no-store")}
+                        val app=context?.applicationContext;val device=browserDeviceSession(session);val grant=device?.bookControlGrant
+                        fun authorized()=app!=null&&device!=null&&grant!=null&&device.bookControlGrant===grant&&!device.isRelay&&device.guestMinutes==0&&layoutOwnerMode&&server!=null&&
+                            deviceSessions[device.id]===device&&browserDeviceSession(session)===device&&
+                            launcherStatus.page=="haybook"&&launcherStatus.bookEnabled&&AdvancedPrefs.get(app).profile==HayalProfile.MAIN&&
+                            HayalSections.enabled(app,"cast")&&HayalSections.enabled(app,"book")&&isExpectedHost(session)&&isSameOrigin(session)&&
+                            isAuthorized(session,SCOPE_REMOTE)&&isAuthorized(session,SCOPE_BOOK_CONTROL)
+                        if(device==null||!authorized())reply(Response.Status.FORBIDDEN,false)
+                        else if(!allowCommand())reply(Response.Status.SERVICE_UNAVAILABLE,false)
+                        else{
+                            val request=runCatching{
+                                require((session.headers["content-length"]?.toLongOrNull()?:0L) in 1L..320L&&session.headers["content-type"]?.substringBefore(';')?.trim()?.equals("application/json",true)==true)
+                                val fields=HashMap<String,String>();session.parseBody(fields);val body=JSONObject(fields["postData"].orEmpty())
+                                require(body.keys().asSequence().toSet()==setOf("generation","kind","x","y")&&body.opt("generation") is String&&body.opt("kind") is String&&body.opt("x") is Number&&body.opt("y") is Number)
+                                val g=body.getString("generation");require(g.matches(Regex("[0-9a-f-]{36}")))
+                                val x=body.getDouble("x");val y=body.getDouble("y");require(x in 0.0..1.0&&y in 0.0..1.0)
+                                val cmd=HayCastBookControl.Command(body.getString("kind"),x.toFloat(),y.toFloat())
+                                require(HayCastBookControl.valid(cmd));g to cmd
+                            }.getOrNull()
+                            if(request==null)reply(Response.Status.BAD_REQUEST,false)
+                            else{
+                                val ok=HayCastBookControl.request(device,request.first,request.second,::authorized)
+                                if(!authorized()){HayCastBookControl.revoke(device);reply(Response.Status.FORBIDDEN,false)}
+                                else if(!ok)reply(Response.Status.SERVICE_UNAVAILABLE,false)
+                                else reply(Response.Status.OK,true)
+                            }
+                        }
+                    }
                     path == "/tap" && session.method == Method.POST -> {
                         if (!isExpectedHost(session) || !isSameOrigin(session) || !isAuthorized(session, SCOPE_REMOTE)) {
                             newFixedLengthResponse(Response.Status.FORBIDDEN, "application/json", JSONObject().put("ok", false).toString())
@@ -1257,6 +1293,8 @@ internal object HayTvPhoneRemote {
                             }
                             if(canRemote&&ui.page=="haybook"&&ui.bookEnabled&&context?.let{AdvancedPrefs.get(it).profile==HayalProfile.MAIN}==true){
                                 bookStatus?.let{snapshot.put("book",JSONObject().put("kind","pdf").put("page",it.page).put("total",it.total))}
+                                val bookDevice=browserDeviceSession(session)
+                                if(bookDevice!=null&&!bookDevice.isRelay&&bookDevice.guestMinutes==0&&layoutOwnerMode&&bookDevice.bookControlGrant!=null&&isAuthorized(session,SCOPE_BOOK_CONTROL))HayCastBookControl.snapshot()?.let{b->snapshot.put("bookControl",JSONObject().put("generation",b.generation).put("page",b.page).put("total",b.total).put("zoom",b.zoom))}
                             }
                             newFixedLengthResponse(Response.Status.OK, "application/json", snapshot.toString()).apply {
                                 addHeader("Cache-Control", "no-store")
@@ -1524,7 +1562,7 @@ internal object HayTvPhoneRemote {
             "haytv", "haybook", "haycast", "apps", "settings", "home" -> page
             else -> "other"
         }
-        if(safePage!="haybook"||!bookEnabled)bookStatus=null
+        if(safePage!="haybook"||!bookEnabled){bookStatus=null;HayCastBookControl.revoke()}
         if(launcherStatus.page!=safePage)publicFocus=null
         launcherStatus = HayCastLauncherStatus(safePage, themeId.take(48), playerEnabled, bookEnabled)
     }
@@ -1725,6 +1763,7 @@ internal object HayTvPhoneRemote {
                 device.approved = device.scopes.isNotEmpty()
                 if(device.approved&&SCOPE_LAYOUT_PROPOSAL in device.scopes&&!device.isRelay)device.layoutGrant=HayCastLayoutGrant()
                 if(device.approved&&!device.isRelay&&SCOPE_MEDIA_RESUME in device.scopes&&SCOPE_MEDIA in device.scopes)device.mediaResumeGrant=MediaResumeGrant()
+                if(device.approved&&!device.isRelay&&SCOPE_BOOK_CONTROL in device.scopes&&SCOPE_REMOTE in device.scopes)device.bookControlGrant=Any()
             }
         }
     }
@@ -1819,7 +1858,7 @@ internal object HayTvPhoneRemote {
             val scopesJson = item.optJSONArray("scopes") ?: JSONArray()
             val scopes = buildSet {
                 for (scopeIndex in 0 until scopesJson.length()) {
-                    scopesJson.optString(scopeIndex).takeIf { it in ALL_SCOPES&&it!=SCOPE_NOTIFICATION_READ&&it!=SCOPE_LAYOUT_PROPOSAL&&it!=SCOPE_MEDIA_RESUME }?.let { add(it) }
+                    scopesJson.optString(scopeIndex).takeIf { it in ALL_SCOPES&&it!=SCOPE_NOTIFICATION_READ&&it!=SCOPE_LAYOUT_PROPOSAL&&it!=SCOPE_MEDIA_RESUME&&it!=SCOPE_BOOK_CONTROL }?.let { add(it) }
                 }
             }
             val guestMinutes = item.optInt("guestMinutes", 0)
@@ -1861,7 +1900,7 @@ internal object HayTvPhoneRemote {
     @Synchronized fun removeRevokedRelayDevice(hash: String) {
         if (!hash.matches(Regex("[a-f0-9]{64}"))) return
         deviceSessions.values.filter { it.isRelay && it.relayTokenHash == hash }
-            .forEach { if(deviceSessions.remove(it.id,it)){revokeWatchQueueGrant(it);revokePointerGrant(it)} }
+            .forEach { if(deviceSessions.remove(it.id,it)){revokeWatchQueueGrant(it);revokePointerGrant(it);revokeBookControlGrant(it)} }
         // Authorization revocation also terminates an already-established peer-to-peer stream.
         publishRelaySignal(JSONObject().put("phoneHash", hash).put("kind", "ice")
             .put("signal", JSONObject().put("type", "viewer_disconnected")))
@@ -1894,6 +1933,7 @@ internal object HayTvPhoneRemote {
         device.mediaResumeGrant=null
         revokeWatchQueueGrant(device)
         revokePointerGrant(device)
+        revokeBookControlGrant(device)
         device.scopes = cleanScopes
         if (removedScreen) {
             device.closeLive()
@@ -1904,6 +1944,7 @@ internal object HayTvPhoneRemote {
         }
         if(!device.isRelay&&device.approved&&SCOPE_LAYOUT_PROPOSAL in cleanScopes)device.layoutGrant=HayCastLayoutGrant()
         if(!device.isRelay&&device.approved&&SCOPE_MEDIA_RESUME in cleanScopes&&SCOPE_MEDIA in cleanScopes)device.mediaResumeGrant=MediaResumeGrant()
+        if(!device.isRelay&&device.approved&&SCOPE_BOOK_CONTROL in cleanScopes&&SCOPE_REMOTE in cleanScopes)device.bookControlGrant=Any()
         return true
     }
 
@@ -2052,13 +2093,15 @@ internal object HayTvPhoneRemote {
     private const val SCOPE_NOTIFICATION_READ = "notifications_read"
     private const val SCOPE_LAYOUT_PROPOSAL = HayCastLayoutProposalPolicy.SCOPE
     private const val SCOPE_MEDIA_RESUME = "media_resume"
-    private val ALL_SCOPES = setOf(SCOPE_REMOTE, SCOPE_SCREEN, SCOPE_APPS, SCOPE_PLAYER, SCOPE_CONTENT, SCOPE_MEDIA, SCOPE_NOTIFICATIONS,SCOPE_NOTIFICATION_READ,SCOPE_LAYOUT_PROPOSAL,SCOPE_MEDIA_RESUME)
+    private const val SCOPE_BOOK_CONTROL = "book_control"
+    private val ALL_SCOPES = setOf(SCOPE_REMOTE, SCOPE_SCREEN, SCOPE_APPS, SCOPE_PLAYER, SCOPE_CONTENT, SCOPE_MEDIA, SCOPE_NOTIFICATIONS,SCOPE_NOTIFICATION_READ,SCOPE_LAYOUT_PROPOSAL,SCOPE_MEDIA_RESUME,SCOPE_BOOK_CONTROL)
     private fun localReadScopes(device:BrowserDeviceSession,scopes:Set<String>,context:Context?):Set<String>{
         val clean=sanitizeApprovedScopes(scopes)
         val owner=context!=null&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&HayalSections.enabled(context,"cast")
         val reads=if(NotificationPhoneLease.grantAllowed(owner,!device.isRelay,device.guestMinutes>0,SCOPE_NOTIFICATION_READ in clean))clean else clean-SCOPE_NOTIFICATION_READ
         val layout=if(context!=null&&owner&&!device.isRelay&&device.guestMinutes==0&&layoutOwnerAllowed(context))reads else reads-SCOPE_LAYOUT_PROPOSAL
-        return if(context!=null&&owner&&layoutOwnerMode&&!device.isRelay&&device.guestMinutes==0&&SCOPE_MEDIA in layout&&HayalSections.enabled(context,"player"))layout else layout-SCOPE_MEDIA_RESUME
+        val media=if(context!=null&&owner&&layoutOwnerMode&&!device.isRelay&&device.guestMinutes==0&&SCOPE_MEDIA in layout&&HayalSections.enabled(context,"player"))layout else layout-SCOPE_MEDIA_RESUME
+        return if(context!=null&&owner&&layoutOwnerMode&&!device.isRelay&&device.guestMinutes==0&&SCOPE_REMOTE in media&&HayalSections.enabled(context,"book"))media else media-SCOPE_BOOK_CONTROL
     }
     private val APP_ACTIONS = setOf("apps", "recent", "open_hayapps", "open_haygame")
     private val PLAYER_ACTIONS = setOf("epg", "pip", "sources", "tools", "library", "settings", "search", "mute", "play_pause", "prev", "next", "channel_prev", "channel_next", "item_prev", "item_next", "seek_back", "seek_forward", "aspect", "subtitle_toggle", "audio_track", "sleep_timer", "speed", "quality", "lock_controls", "info", "favorite_toggle", "stop", "page_next", "page_prev")

@@ -688,6 +688,7 @@ html[data-remote-hand="right"] #pwaDrawer{inset:0 0 0 auto;padding-left:14px;pad
 <button type="button" data-jump="v8media">Medya</button>
 </nav>
 <div id="publicFocusBadge" hidden role="status" style="grid-column:1/-1;font-size:12px;padding:4px 7px;white-space:normal"></div>
+<div id="pdfPhoneControl" hidden style="grid-column:1/-1;padding:8px;border:1px solid currentColor;border-radius:10px"><strong id="pdfPhoneLabel">PDF sunumu</strong><div style="display:flex;flex-wrap:wrap;gap:6px;margin:7px 0"><button type="button" data-pdf-command="previous">Önceki</button><button type="button" data-pdf-command="next">Sonraki</button><button type="button" data-pdf-command="zoom_out">−</button><button type="button" data-pdf-command="zoom_reset">1×</button><button type="button" data-pdf-command="zoom_in">+</button></div><div id="pdfPhoneLaser" role="group" aria-label="PDF sayfa görünümünde lazer işaretçisi hareket alanı" style="height:92px;border:1px dashed currentColor;border-radius:8px;display:grid;place-items:center;touch-action:none">Lazer · dokun ve sürükle</div><small id="pdfPhoneResult" role="status"></small></div>
 <div id="contextRemote" hidden aria-label="TV ekranına uygun hızlı kumanda" style="grid-column:1/-1;min-width:0;padding:6px 0"><small id="contextRemoteLabel" style="display:block;margin-bottom:5px"></small><div id="contextRemoteKeys" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:4px"></div></div>
 </div>
 <section class="v8group v8system"><div class="v8label">SİSTEM</div><div class="remote-topkeys"><button id="powerKey" class="v8power">⏻<small>GÜÇ</small></button><button data-action="device_home">⇥<small>CİHAZ</small></button><button data-action="mute">♪<small>SESSİZ</small></button><button data-action="quick_settings">⚙<small>AYAR</small></button></div></section>
@@ -812,7 +813,7 @@ function newClientId(){return Array.from(crypto.getRandomValues(new Uint8Array(1
 function readStored(key){try{return localStorage.getItem(key)||''}catch{return ''}}
 function writeStored(key,value){try{localStorage.setItem(key,value)}catch{}}
 function removeStored(key){try{localStorage.removeItem(key)}catch{}}
-const pwaVersion='109';
+const pwaVersion='110';
 let notificationSummaryRequest=null, notificationSummarySequence=0;
 function clearNotificationSummary(message='Bildirim özeti kapalı.'){
  notificationSummarySequence++;notificationSummaryRequest?.abort();notificationSummaryRequest=null;
@@ -1302,7 +1303,7 @@ function guestRemainingLabel(now=performance.now()){
  return 'Misafir • '+Math.max(0,Math.ceil((guestSession.deadline-now)/60000))+' dk';
 }
 /* HAYCAST_GUEST_CLIENT_END */
-function applyGrantedScopes(){if(!approved||guestSession||!grantedScopes.has('remote')){paintPublicFocus(null);clearTvPointerMode(false)}else syncTvPointerButton();const watchButton=$('pwaWatchQueue');if(watchButton)watchButton.hidden=!watchPhoneAllowed();if(!watchPhoneAllowed())clearWatchPhoneState();const albumButton=$('pwaAlbum');if(albumButton)albumButton.hidden=!approved||!!guestSession||!grantedScopes.has('media');if(!approved||guestSession||!grantedScopes.has('media'))clearAlbumEditor();if(!mediaResumeAllowed())clearResumeEditor();const proposalButton=$('pwaLayoutProposal');if(proposalButton)proposalButton.hidden=!layoutPhoneAllowed();if(!layoutPhoneAllowed())clearLayoutPhoneSession();if(!notificationReadAllowed())clearNotificationReadState('Yerel eşleşme ve ayrı TV izni gerekli.');else if($('pwaReadStateLoad')&&!notificationReadAbort)$('pwaReadStateLoad').disabled=false;if(!approved||!grantedScopes.has('media'))invalidateMediaTransfer();if(!approved||!grantedScopes.has('notifications')){clearNotificationSummary('İzin yok. TV’de cihaz izinlerini kontrol edin.');disableNotificationWatch()}const pending=!approved;document.querySelectorAll('[data-action]').forEach(b=>{const a=b.dataset.action,required=commandScope(a);const moduleClosed=(!tvPlayerEnabled&&['open_haytv','epg','pip','sources','channel_prev','channel_next','favorite_toggle','lock_controls'].includes(a))||(!tvBookEnabled&&(a==='open_haybook'||a.startsWith('book_')));b.hidden=!pending&&(!grantedScopes.has(required)||moduleClosed||guestSession&&!guestActionAllowed(a))});const featureScopes={files:'media',record:'screen',control:'screen',cast:'media',apps:'apps',playercast:'media',content:'content',gamepad:'remote',other:'remote'};document.querySelectorAll('[data-open]').forEach(b=>{const scope=featureScopes[b.dataset.open];if(scope)b.hidden=!pending&&(!grantedScopes.has(scope)||!!guestSession)});const remote=pending||grantedScopes.has('remote'),fullRemote=remote&&!guestSession,screen=pending||grantedScopes.has('screen'),player=pending||grantedScopes.has('player'),apps=pending||grantedScopes.has('apps');$('haybookRemote').hidden=!fullRemote||!pending&&!tvBookEnabled;document.querySelector('.controlstage').hidden=!remote;document.querySelector('.navrow').hidden=![...document.querySelectorAll('.navrow button')].some(b=>!b.hidden);document.querySelector('.mediaRow').hidden=!player;$('numbers').hidden=!remote;$('keyboard').hidden=!fullRemote;$('shortcuts').hidden=!apps;$('remoteSnapshot').hidden=!screen;$('voice').hidden=!fullRemote;$('power').hidden=!fullRemote;$('powerKey').hidden=!fullRemote;$('voiceKey').hidden=!fullRemote;document.querySelector('.now').hidden=false;$('touchpad').hidden=!fullRemote;$('text').parentElement.hidden=!fullRemote;document.querySelector('.inputdesk').hidden=!fullRemote;$('inputToggle').hidden=!fullRemote;if(!fullRemote)setInputFold(false);document.querySelector('.v8input').hidden=!fullRemote;document.querySelector('.v8numbers').hidden=!remote;document.querySelector('.v8media').hidden=!player&&!remote&&!(apps&&document.querySelector('.remote-shell[data-reference-layout]'));document.querySelector('.v8main').hidden=!remote&&!apps&&!player;document.querySelector('.v8system').hidden=!remote&&!player;document.querySelector('.v8apps').hidden=!remote&&!apps;document.querySelector('.v8split').style.gridTemplateColumns=remote&&(remote||apps)?'':'1fr';const refShortcuts=document.querySelector('.reference-shortcuts');if(refShortcuts)refShortcuts.hidden=!apps;const refMode=$('referenceMosaicMode');if(refMode)refMode.hidden=!remote;updateJumps();paintContextRemote()}
+function applyGrantedScopes(){if(!pdfControlAllowed())paintPdfControl();if(!approved||guestSession||!grantedScopes.has('remote')){paintPublicFocus(null);clearTvPointerMode(false)}else syncTvPointerButton();const watchButton=$('pwaWatchQueue');if(watchButton)watchButton.hidden=!watchPhoneAllowed();if(!watchPhoneAllowed())clearWatchPhoneState();const albumButton=$('pwaAlbum');if(albumButton)albumButton.hidden=!approved||!!guestSession||!grantedScopes.has('media');if(!approved||guestSession||!grantedScopes.has('media'))clearAlbumEditor();if(!mediaResumeAllowed())clearResumeEditor();const proposalButton=$('pwaLayoutProposal');if(proposalButton)proposalButton.hidden=!layoutPhoneAllowed();if(!layoutPhoneAllowed())clearLayoutPhoneSession();if(!notificationReadAllowed())clearNotificationReadState('Yerel eşleşme ve ayrı TV izni gerekli.');else if($('pwaReadStateLoad')&&!notificationReadAbort)$('pwaReadStateLoad').disabled=false;if(!approved||!grantedScopes.has('media'))invalidateMediaTransfer();if(!approved||!grantedScopes.has('notifications')){clearNotificationSummary('İzin yok. TV’de cihaz izinlerini kontrol edin.');disableNotificationWatch()}const pending=!approved;document.querySelectorAll('[data-action]').forEach(b=>{const a=b.dataset.action,required=commandScope(a);const moduleClosed=(!tvPlayerEnabled&&['open_haytv','epg','pip','sources','channel_prev','channel_next','favorite_toggle','lock_controls'].includes(a))||(!tvBookEnabled&&(a==='open_haybook'||a.startsWith('book_')));b.hidden=!pending&&(!grantedScopes.has(required)||moduleClosed||guestSession&&!guestActionAllowed(a))});const featureScopes={files:'media',record:'screen',control:'screen',cast:'media',apps:'apps',playercast:'media',content:'content',gamepad:'remote',other:'remote'};document.querySelectorAll('[data-open]').forEach(b=>{const scope=featureScopes[b.dataset.open];if(scope)b.hidden=!pending&&(!grantedScopes.has(scope)||!!guestSession)});const remote=pending||grantedScopes.has('remote'),fullRemote=remote&&!guestSession,screen=pending||grantedScopes.has('screen'),player=pending||grantedScopes.has('player'),apps=pending||grantedScopes.has('apps');$('haybookRemote').hidden=!fullRemote||!pending&&!tvBookEnabled;document.querySelector('.controlstage').hidden=!remote;document.querySelector('.navrow').hidden=![...document.querySelectorAll('.navrow button')].some(b=>!b.hidden);document.querySelector('.mediaRow').hidden=!player;$('numbers').hidden=!remote;$('keyboard').hidden=!fullRemote;$('shortcuts').hidden=!apps;$('remoteSnapshot').hidden=!screen;$('voice').hidden=!fullRemote;$('power').hidden=!fullRemote;$('powerKey').hidden=!fullRemote;$('voiceKey').hidden=!fullRemote;document.querySelector('.now').hidden=false;$('touchpad').hidden=!fullRemote;$('text').parentElement.hidden=!fullRemote;document.querySelector('.inputdesk').hidden=!fullRemote;$('inputToggle').hidden=!fullRemote;if(!fullRemote)setInputFold(false);document.querySelector('.v8input').hidden=!fullRemote;document.querySelector('.v8numbers').hidden=!remote;document.querySelector('.v8media').hidden=!player&&!remote&&!(apps&&document.querySelector('.remote-shell[data-reference-layout]'));document.querySelector('.v8main').hidden=!remote&&!apps&&!player;document.querySelector('.v8system').hidden=!remote&&!player;document.querySelector('.v8apps').hidden=!remote&&!apps;document.querySelector('.v8split').style.gridTemplateColumns=remote&&(remote||apps)?'':'1fr';const refShortcuts=document.querySelector('.reference-shortcuts');if(refShortcuts)refShortcuts.hidden=!apps;const refMode=$('referenceMosaicMode');if(refMode)refMode.hidden=!remote;updateJumps();paintContextRemote()}
 const playerCommandScopes=new Set(['epg','pip','sources','tools','library','settings','search','mute','play_pause','prev','next','channel_prev','channel_next','item_prev','item_next','seek_back','seek_forward','aspect','subtitle_toggle','audio_track','sleep_timer','speed','quality','lock_controls','info','favorite_toggle','stop','page_next','page_prev']);
 function commandScope(action){return playerCommandScopes.has(action)?'player':['apps','recent','open_hayapps','open_haygame'].includes(action)?'apps':'remote'}
 function setInputFold(open){if(!open)clearTvPointerMode(true);const el=$('inputFold');if(!open&&el.contains(document.activeElement))$('inputToggle').focus({preventScroll:true});if(!open){document.documentElement.classList.remove('v8keyboardFull');$('v8Expand').textContent='⛶'}el.hidden=!open;el.inert=!open;$('inputToggle').setAttribute('aria-expanded',String(open));$('inputToggle').textContent='KLAVYE & TOUCHPAD　'+(open?'⌃':'⌄');if(open&&pwaPrefs.motion&&el.animate)el.animate([{opacity:0,transform:'translateY(-5px)'},{opacity:1,transform:'none'}],{duration:160});}
@@ -1471,7 +1472,7 @@ async function forgetConnection(){
  return confirmed;
 }
 $('endSession').onclick=()=>forgetConnection();
-function setDisconnected(message,diagnostic='connection'){cancelRemoteInput();shortcutEpoch++;liveContextState=null;paintPublicFocus(null);clearQualitySamples();invalidateMediaTransfer();cancelConnectionDiagnostic();referenceLastVolume=null;const meter=$('referenceVolumeMeter');if(meter)meter.hidden=true;const hadSession=approved;approved=false;guestSession=null;tvThemeId='';tvStyleHint='';tvPlayerEnabled=true;tvBookEnabled=true;applyPrefs();sessionHeader();grantedScopes.clear();shortcutApps=[];renderShortcuts();if(hadSession){stopConnectionStreams();triggerHaptic('disconnect')}applyGrantedScopes();setNow(message);commandFeedback(message,true,!hadSession,diagnostic)}
+function setDisconnected(message,diagnostic='connection'){paintPdfControl();cancelRemoteInput();shortcutEpoch++;liveContextState=null;paintPublicFocus(null);clearQualitySamples();invalidateMediaTransfer();cancelConnectionDiagnostic();referenceLastVolume=null;const meter=$('referenceVolumeMeter');if(meter)meter.hidden=true;const hadSession=approved;approved=false;guestSession=null;tvThemeId='';tvStyleHint='';tvPlayerEnabled=true;tvBookEnabled=true;applyPrefs();sessionHeader();grantedScopes.clear();shortcutApps=[];renderShortcuts();if(hadSession){stopConnectionStreams();triggerHaptic('disconnect')}applyGrantedScopes();setNow(message);commandFeedback(message,true,!hadSession,diagnostic)}
 function normalizeConnectionAddress(raw){
  const u=new URL(raw);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error('Geçerli HayCast bağlantı adresi girin');
  const relay=u.pathname.match(/^\/v1\/[^/]+/);
@@ -1558,6 +1559,42 @@ function bookPagePresentation(state,canRemote){
  return 'PDF • Sayfa '+b.page+' / '+b.total;
 }
 /* HAYCAST_PDF_STATUS_END */
+/* HAYCAST_BOOK_CONTROL_BEGIN */
+function validPdfControl(v){return v&&typeof v.generation==='string'&&/^[0-9a-f-]{36}$/.test(v.generation)&&Number.isInteger(v.page)&&Number.isInteger(v.total)&&v.total>=1&&v.total<=100000&&v.page>=1&&v.page<=v.total&&Number.isFinite(v.zoom)&&v.zoom>=1&&v.zoom<=4}
+function pdfControlAllowed(){return approved&&!guestSession&&!disconnecting&&!document.hidden&&grantedScopes.has('remote')&&grantedScopes.has('book_control')&&localMode()&&cookieMode()&&!token&&base===location.origin}
+let pdfControl=null,pdfBusy=false,pdfLastLaser=0,pdfController=null,pdfEpoch=0;
+function paintPdfControl(state=null){
+ const next=pdfControlAllowed()&&validPdfControl(state)?state:null;
+ if(pdfControl?.generation!==next?.generation){pdfEpoch++;pdfController?.abort();pdfController=null;pdfBusy=false}
+ pdfControl=next;const panel=$('pdfPhoneControl');if(!panel)return;panel.hidden=!next;
+ if(!next){$('pdfPhoneResult').textContent='';return}
+ $('pdfPhoneLabel').textContent='PDF • Sayfa '+next.page+' / '+next.total+' • '+Math.round(next.zoom*100)+'%';
+}
+async function sendPdfControl(kind,x=0,y=0){
+ if(!pdfControlAllowed()||!pdfControl||pdfBusy||!['previous','next','zoom_in','zoom_out','zoom_reset','laser','hide_laser'].includes(kind)||!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>1||y<0||y>1)return false;
+ const generation=pdfControl.generation,epoch=pdfEpoch,target=base;
+ const controller=new AbortController();pdfController=controller;pdfBusy=true;const timer=setTimeout(()=>controller.abort(),1800);
+ try{
+  const response=await api('/book_control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({generation,kind,x,y}),signal:controller.signal});
+  if(epoch!==pdfEpoch||target!==base||!pdfControlAllowed()||pdfControl?.generation!==generation||controller.signal.aborted)return false;
+  const result=response.ok?await response.json():null;
+  if(epoch!==pdfEpoch||target!==base||!pdfControlAllowed()||controller.signal.aborted)return false;
+  const ok=result?.ok===true;$('pdfPhoneResult').textContent=ok?'TV okuyucu onayladı.':'TV okuyucu komutu uygulamadı.';if(ok&&kind!=='laser'&&kind!=='hide_laser')refreshStatus();return ok;
+ }catch(_){if(epoch===pdfEpoch&&pdfControl)$('pdfPhoneResult').textContent='Okuyucu bağlantısı doğrulanamadı.';return false}
+ finally{clearTimeout(timer);if(pdfController===controller){pdfController=null;pdfBusy=false}}
+}
+document.querySelectorAll('[data-pdf-command]').forEach(button=>button.addEventListener('click',()=>sendPdfControl(button.dataset.pdfCommand)));
+const pdfPad=$('pdfPhoneLaser');
+if(pdfPad){
+ let pointer=null;
+ function move(e){if(pointer!==e.pointerId||!pdfControlAllowed()||!pdfControl)return;const now=performance.now();if(now-pdfLastLaser<140)return;const box=pdfPad.getBoundingClientRect();if(box.width<=0||box.height<=0)return;pdfLastLaser=now;sendPdfControl('laser',Math.max(0,Math.min(1,(e.clientX-box.left)/box.width)),Math.max(0,Math.min(1,(e.clientY-box.top)/box.height)))}
+ pdfPad.addEventListener('pointerdown',e=>{if(pointer!==null)return;pointer=e.pointerId;pdfPad.setPointerCapture?.(e.pointerId);pdfLastLaser=-Infinity;move(e)});
+ pdfPad.addEventListener('pointermove',move);
+ const stop=e=>{if(pointer===e.pointerId){pointer=null;sendPdfControl('hide_laser')}};
+ pdfPad.addEventListener('pointerup',stop);pdfPad.addEventListener('pointercancel',stop);pdfPad.addEventListener('lostpointercapture',stop);
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)paintPdfControl()});
+/* HAYCAST_BOOK_CONTROL_END */
 
 /* HAYCAST_PUBLIC_FOCUS_BEGIN */
 const publicFocusLabels=Object.freeze({nav_home:'Ana ekran',nav_player:'HayPlayer',nav_book:'HayBook',nav_cast:'HayCast',nav_apps:'Uygulamalar',nav_recent:'Son uygulamalar',nav_search:'Arama',nav_settings:'Ayarlar',home_layout:'Ana ekran düzeni',settings_option:'Ayar seçeneği',apps_group:'Uygulama grubu',apps_card:'Uygulama kartı',recent_card:'Son uygulama kartı',recent_open:'Son uygulamayı aç',recent_info:'Son uygulama bilgisi',recent_close:'Son uygulama kapatma',notifications_all:'Bildirimler',notifications_filter:'Bildirim filtresi',notifications_mark:'Görünenleri okundu say',notifications_group:'Bildirim gruplama',notifications_close:'Bildirim panelini kapat',weather_close:'Hava durumunu kapat',control_tile:'Kontrol merkezi tuşu',widget_close:'Widget kapat',shelf_movies:'Film rafı',shelf_series:'Dizi rafı',shelf_channels:'TV kanal rafı',shelf_radio:'Radyo rafı',shelf_favorite_tv:'Favori TV rafı',shelf_favorite_radio:'Favori radyo rafı',shelf_widgets:'Widget rafı'});
@@ -1571,7 +1608,7 @@ async function refreshStatus(){
   const r=await api('/status',{signal:controller.signal});
   if(target!==base||session!==token||qualityEpoch!==shortcutEpoch||!approved)return;
   if(r.status===503){setDisconnected('TV çevrimdışı • yeniden bağlanılıyor');return}
-  if(!r.ok){liveContextState=null;paintContextRemote();paintPublicFocus(null);if(grantedScopes.has('player'))setNow('TV bağlı • Player durumu alınamadı');return}
+  if(!r.ok){paintPdfControl();liveContextState=null;paintContextRemote();paintPublicFocus(null);if(grantedScopes.has('player'))setNow('TV bağlı • Player durumu alınamadı');return}
   const state=await r.json();
   if(target!==base||session!==token||qualityEpoch!==shortcutEpoch||!approved||(!grantedScopes.has('remote')&&!grantedScopes.has('player')))return;
   const theme=typeof state.themeId==='string'&&Object.prototype.hasOwnProperty.call(tvRemoteStyles,state.themeId)?state.themeId:'';
@@ -1598,9 +1635,10 @@ async function refreshStatus(){
   }
   const rtt=Math.max(1,Math.round(performance.now()-t0));recordQualitySample('status',rtt);
   if(typeof state.tvName==='string'&&state.tvName)sessionHeader(state.tvName.slice(0,80),rtt);
+  paintPdfControl(state.page==='haybook'?state.bookControl:null);
   const bookPage=bookPagePresentation(state,grantedScopes.has('remote'));
   setNow([page,...media,...(bookPage?[bookPage]:[]),rtt+' ms'].join(' • '));
- }catch(e){if(target===base&&session===token&&qualityEpoch===shortcutEpoch&&approved){liveContextState=null;paintContextRemote();paintPublicFocus(null);setNow('TV durum bilgisi alınamadı')}}
+ }catch(e){if(target===base&&session===token&&qualityEpoch===shortcutEpoch&&approved){paintPdfControl();liveContextState=null;paintContextRemote();paintPublicFocus(null);setNow('TV durum bilgisi alınamadı')}}
  finally{clearTimeout(timeout);statusBusy=false}
 }
 const shortcutDefaults=[['YouTube',/youtube/i],['Netflix',/netflix/i],['Prime Video',/prime video|amazon.*video/i],['Disney+',/disney/i],['Spotify',/spotify/i],['Stremio',/stremio/i],['Inat TV',/inat/i],['TVMate',/tivimate|tvmate/i],['CloudStream',/cloudstream/i]];

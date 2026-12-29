@@ -118,6 +118,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
     var albumQrMode by remember{mutableStateOf<String?>(null)}
     LaunchedEffect(layoutOwnerAllowed()){if(!layoutOwnerAllowed())albumQrMode=null}
     fun layoutOwner()=layoutOwnerAllowed()&&HayTvPhoneRemote.layoutOwnerAllowed(context)
+    fun bookControlOwner()=layoutOwnerAllowed()&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&HayalSections.enabled(context,"book")&&HayalSections.enabled(context,"cast")
     fun resumeOwner()=layoutOwnerAllowed()&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&HayalSections.enabled(context,"player")&&HayalSections.enabled(context,"cast")
     var confirmGuestStop by remember { mutableStateOf(false) }
     var guestStopBusy by remember { mutableStateOf(false) }
@@ -733,6 +734,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
         var allowNotificationRead by remember(device.id) { mutableStateOf("notifications_read" in device.scopes) }
         var allowLayoutProposal by remember(device.id){mutableStateOf("layout_proposal" in device.scopes)}
         var allowMediaResume by remember(device.id){mutableStateOf("media_resume" in device.scopes)}
+        var allowBookControl by remember(device.id){mutableStateOf("book_control" in device.scopes)}
         HayalDialogFocusGuard("haycast_edit_${device.id}")
         AlertDialog(
             onDismissRequest = { editingDevice = null },
@@ -783,6 +785,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                     if(!device.isRelay&&device.guestMinutes==0)NotificationReadGrantRow(allowNotificationRead){allowNotificationRead=it}
                     if(!device.isRelay&&device.guestMinutes==0&&layoutOwner())LayoutProposalGrantRow(allowLayoutProposal){allowLayoutProposal=it}
                     if(!device.isRelay&&device.guestMinutes==0&&allowMedia&&resumeOwner())MediaResumeGrantRow(allowMediaResume){allowMediaResume=it}
+                    if(!device.isRelay&&device.guestMinutes==0&&allowRemote&&bookControlOwner())BookControlGrantRow(allowBookControl){allowBookControl=it}
                 }
             },
             confirmButton = {
@@ -798,6 +801,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                         if(allowNotificationRead&&!device.isRelay&&device.guestMinutes==0) add("notifications_read")
                         if(allowLayoutProposal&&!device.isRelay&&device.guestMinutes==0&&layoutOwner())add("layout_proposal")
                         if(allowMediaResume&&allowMedia&&!device.isRelay&&device.guestMinutes==0&&resumeOwner())add("media_resume")
+                        if(allowBookControl&&allowRemote&&!device.isRelay&&device.guestMinutes==0&&bookControlOwner())add("book_control")
                     }
                     if (scopes.isEmpty()) {
                         Toast.makeText(context, "En az bir izin açık kalmalı. Cihazı tamamen kapatmak için iznini kaldır.", Toast.LENGTH_LONG).show()
@@ -837,6 +841,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
         var allowNotificationRead by remember(pairing.id) { mutableStateOf(false) }
         var allowLayoutProposal by remember(pairing.id){mutableStateOf(false)}
         var allowMediaResume by remember(pairing.id){mutableStateOf(false)}
+        var allowBookControl by remember(pairing.id){mutableStateOf(false)}
         HayalDialogFocusGuard("haycast_pair_${pairing.id}")
         AlertDialog(
             onDismissRequest = {
@@ -890,6 +895,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                     if(guestMinutes==0&&!pairing.isRelay)NotificationReadGrantRow(allowNotificationRead){allowNotificationRead=it}
                     if(guestMinutes==0&&!pairing.isRelay&&layoutOwner())LayoutProposalGrantRow(allowLayoutProposal){allowLayoutProposal=it}
                     if(guestMinutes==0&&!pairing.isRelay&&allowMedia&&resumeOwner())MediaResumeGrantRow(allowMediaResume){allowMediaResume=it}
+                    if(guestMinutes==0&&!pairing.isRelay&&allowRemote&&bookControlOwner())BookControlGrantRow(allowBookControl){allowBookControl=it}
                 }
             },
             confirmButton = {
@@ -919,6 +925,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                         if(allowNotificationRead&&!pairing.isRelay) add("notifications_read")
                         if(allowLayoutProposal&&!pairing.isRelay&&guestMinutes==0&&layoutOwner())add("layout_proposal")
                         if(allowMediaResume&&allowMedia&&!pairing.isRelay&&guestMinutes==0&&resumeOwner())add("media_resume")
+                        if(allowBookControl&&allowRemote&&!pairing.isRelay&&guestMinutes==0&&bookControlOwner())add("book_control")
                     }
                     if (scopes.isEmpty()) {
                         HayTvPhoneRemote.rejectPairing(pairing.id)
@@ -1219,3 +1226,16 @@ private fun albumPairingUrl(raw:String):String=runCatching{
     if(uri.scheme !in setOf("http","https")||uri.host.isNullOrBlank())return ""
     uri.buildUpon().appendQueryParameter("mode","album").build().toString()
 }.getOrDefault("")
+
+
+@Composable
+private fun BookControlGrantRow(checked:Boolean,onToggle:(Boolean)->Unit){
+    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(value=checked,role=Role.Checkbox,onValueChange=onToggle).padding(horizontal=4.dp),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        Checkbox(checked=checked,onCheckedChange=null)
+        Column(Modifier.weight(1f)){
+            Text("HayBook PDF sunumu · ayrı yerel izin",fontSize=12.sp)
+            Text("Yalnız TV'de açık PDF okuyucu: sayfa, yakınlaştırma ve geçici lazer işaretçisi. Kitap metni, dosya yolu ve görüntü telefona gönderilmez.",fontSize=10.sp)
+        }
+    }
+}
