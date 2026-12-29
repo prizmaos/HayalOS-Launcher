@@ -936,17 +936,18 @@ private fun HayTvPlayerSession.PlayerContent(
     var panelRevision by remember{mutableIntStateOf(0)}
     var sourceCardRevision by remember{mutableIntStateOf(0)}
     var quickControlRevision by remember{mutableIntStateOf(0)}
-    val quickControls=remember(panelTheme,mediaMode,quickControlRevision){HayTvQuickControlStore.read(context,panelTheme,mediaMode)}
+    val storedQuickControls=remember(panelTheme,mediaMode,quickControlRevision){HayTvQuickControlStore.read(context,panelTheme,mediaMode)}
+    var controlPreview by remember{mutableStateOf<HayTvControlPreviewPolicy.Preview?>(null)}
+    var controlPreviewSeconds by remember{mutableIntStateOf(0)}
+    val controlPreviewFocus=remember{FocusRequester()}
+    fun currentControlScope()=HayTvControlPreviewPolicy.Scope(panelTheme,mediaMode,channels.getOrNull(channelIndex)?.let{it.sourceId+"|"+it.id}.orEmpty(),AdvancedPrefs.get(context).profile.name)
+    val effectiveControlPreview=controlPreview?.takeIf{it.scope==currentControlScope()}
+    val quickControls=(effectiveControlPreview?.draft as? HayTvControlPreviewPolicy.Draft.Quick)?.next?:storedQuickControls
     val currentQuickMode=rememberUpdatedState(mediaMode)
     val sourceCardStyles=remember(sources,panelTheme,sourceCardRevision){sources.associate{it.id to HayTvSourceCardStyleStore.read(context,it,panelTheme)}}
-    val panelPlacements=remember(panelTheme,panelRevision){HayTvPanelStudioPolicy.panels.associateWith{HayTvPanelStudioStore.read(context,panelTheme,it)}}
+    val storedPanelPlacements=remember(panelTheme,panelRevision){HayTvPanelStudioPolicy.panels.associateWith{HayTvPanelStudioStore.read(context,panelTheme,it)}}
+    val panelPlacements=(effectiveControlPreview?.draft as? HayTvControlPreviewPolicy.Draft.Panel)?.let{storedPanelPlacements+(it.kind to it.next)}?:storedPanelPlacements
     val currentPanelTheme=rememberUpdatedState(panelTheme)
-    val savePanelPlacement:(String,HayTvPanelStudioPolicy.Placement,HayTvPanelStudioPolicy.Placement)->Boolean = save@{kind,expected,next->
-        if(currentPanelTheme.value!=panelTheme||!canManageHayTvSources(context))return@save false
-        val ok=HayTvPanelStudioStore.save(context,panelTheme,kind,expected,next)
-        if(ok)panelRevision++
-        ok
-    }
     var categoryAliases by remember(favoriteProfile){mutableStateOf(HayTvCategoryAliasStore.read(context))}
     var hiddenSourceGroups by remember(favoriteProfile){mutableStateOf(HayTvSourceGroupVisibilityStore.read(context))}
     val groupFingerprints=remember(sources){sources.associate{it.id to HayTvSourceProbeHistory.key(it.id,it.type,it.address)}}
@@ -1492,6 +1493,61 @@ private fun HayTvPlayerSession.PlayerContent(
             if(!controlsVisible)controlsVisible=true
             if(playerLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED).not()){cancelLayoutPreview();break}
             delay(200)
+        }
+    }
+    fun previewDrawerOpen(preview:HayTvControlPreviewPolicy.Preview)=when(val draft=preview.draft){
+        is HayTvControlPreviewPolicy.Draft.Panel->when(draft.kind){"epg"->epgDialog;"library"->libraryDialog;else->toolsDrawer}
+        is HayTvControlPreviewPolicy.Draft.Quick->toolsDrawer
+    }
+    fun controlBaseline(preview:HayTvControlPreviewPolicy.Preview)=when(val draft=preview.draft){
+        is HayTvControlPreviewPolicy.Draft.Panel->HayTvPanelStudioStore.read(context,preview.scope.theme,draft.kind)==draft.expected
+        is HayTvControlPreviewPolicy.Draft.Quick->HayTvQuickControlStore.read(context,preview.scope.theme,preview.scope.mode)==draft.expected
+    }
+    fun cancelControlPreview(reopen:Boolean=false){
+        val preview=controlPreview?:return
+        controlPreview=null;controlPreviewSeconds=0
+        when(val draft=preview.draft){
+            is HayTvControlPreviewPolicy.Draft.Panel->when(draft.kind){"epg"->epgDialog=false;"library"->libraryDialog=false;else->toolsDrawer=false}
+            is HayTvControlPreviewPolicy.Draft.Quick->toolsDrawer=false
+        }
+        if(reopen&&preview.scope==currentControlScope()&&canManageHayTvSources(context)&&!playerControlsLocked)settingsDialog=true
+    }
+    fun previewControlDraft(draft:HayTvControlPreviewPolicy.Draft):Boolean{
+        if(!canManageHayTvSources(context)||!settingsDialog||playerControlsLocked||layoutPreview!=null||controlPreview!=null||
+            recordingActive||recordingFinishing||multiViewDialog||!playerLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))return false
+        val pending=HayTvControlPreviewPolicy.begin(currentControlScope(),draft,android.os.SystemClock.elapsedRealtime())?:return false
+        if(!controlBaseline(pending))return false
+        controlPreview=pending;controlPreviewSeconds=15;settingsDialog=false;controlsVisible=true;adaptiveTray="none"
+        toolsDrawer=false;libraryDialog=false;epgDialog=false
+        when(draft){
+            is HayTvControlPreviewPolicy.Draft.Panel->when(draft.kind){"epg"->epgDialog=true;"library"->libraryDialog=true;else->toolsDrawer=true}
+            is HayTvControlPreviewPolicy.Draft.Quick->{adaptiveToolsTab=0;toolsDrawer=true}
+        }
+        return true
+    }
+    fun confirmControlPreview(){
+        val preview=controlPreview?:return
+        if(!HayTvControlPreviewPolicy.valid(preview,currentControlScope(),android.os.SystemClock.elapsedRealtime(),
+            canManageHayTvSources(context)&&!playerControlsLocked&&!recordingActive&&!recordingFinishing&&!multiViewDialog&&
+                playerLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),controlBaseline(preview))||
+            !previewDrawerOpen(preview)||playerModalOpen){cancelControlPreview(false);return}
+        val ok=when(val draft=preview.draft){
+            is HayTvControlPreviewPolicy.Draft.Panel->HayTvPanelStudioStore.save(context,preview.scope.theme,draft.kind,draft.expected,draft.next).also{if(it)panelRevision++}
+            is HayTvControlPreviewPolicy.Draft.Quick->HayTvQuickControlStore.save(context,preview.scope.theme,preview.scope.mode,draft.expected,draft.next).also{if(it)quickControlRevision++}
+        }
+        cancelControlPreview(true)
+        if(!ok)android.widget.Toast.makeText(context,"Ayar veya oturum değişti. Önceki düzen korundu.",android.widget.Toast.LENGTH_SHORT).show()
+    }
+    LaunchedEffect(controlPreview,entryPlaybackKey,historyProfile,panelTheme,mediaMode,playerModalOpen,playerControlsLocked){
+        val preview=controlPreview?:return@LaunchedEffect
+        while(controlPreview==preview){
+            if(!HayTvControlPreviewPolicy.valid(preview,currentControlScope(),android.os.SystemClock.elapsedRealtime(),
+                    canManageHayTvSources(context)&&!playerControlsLocked&&!recordingActive&&!recordingFinishing&&!multiViewDialog&&
+                        playerLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),controlBaseline(preview))||
+                !previewDrawerOpen(preview)||playerModalOpen){cancelControlPreview(false);break}
+            controlPreviewSeconds=((preview.deadline-android.os.SystemClock.elapsedRealtime()+999L)/1000L).toInt().coerceAtLeast(0)
+            if(!controlsVisible)controlsVisible=true
+            delay(200L)
         }
     }
     val youtubeVideoId = remember(visiblePlaybackUrl) {
@@ -2402,6 +2458,7 @@ private fun HayTvPlayerSession.PlayerContent(
     fun handlePlayerBack() {
         when {
             nextEpisodeOffer != null -> { nextEpisodeOffer = null; playbackRequested = false; controlsVisible = true }
+            controlPreview!=null -> cancelControlPreview(true)
             layoutPreview!=null -> cancelLayoutPreview()
             remoteTestMode -> remoteTestMode = false
             keyCaptureAction != null -> { keyCaptureAction = null; HayTvRemoteActionBus.capturingKey = false }
@@ -4265,6 +4322,19 @@ private fun HayTvPlayerSession.PlayerContent(
                 onMinimize={enterMiniPlayer()}
             )
         }
+        if(controlPreview!=null&&!playerModalOpen){
+            LaunchedEffect(controlPreview){withFrameNanos{};delay(160);runCatching{controlPreviewFocus.requestFocus()}}
+            Column(Modifier.align(Alignment.TopCenter).padding(top=playerSafeInsetY+8.dp).zIndex(24f).widthIn(max=350.dp)
+                .clip(RoundedCornerShape(14.dp)).background(Color(0xF0101722)).border(1.dp,playerAccent(),RoundedCornerShape(14.dp)).padding(10.dp),
+                horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
+                Text("Gerçek panel önizlemesi • $controlPreviewSeconds sn",color=Color.White,fontWeight=FontWeight.Bold,fontSize=12.sp)
+                Text("Kaydetmeden ayar değişmez. Geri / süre dolumu taslağı bırakır.",color=Color(0xFFCCD6E3),fontSize=10.sp)
+                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    HayTvTextButton(modifier=Modifier.focusRequester(controlPreviewFocus),onClick={confirmControlPreview()}){Text("Kaydet")}
+                    HayTvTextButton(onClick={cancelControlPreview(true)}){Text("Vazgeç")}
+                }
+            }
+        }
         if(layoutPreview!=null && !playerModalOpen) {
             LaunchedEffect(layoutPreview){withFrameNanos{};delay(120);runCatching{layoutPreviewFocus.requestFocus()}}
             Column(Modifier.align(Alignment.Center).zIndex(12f).widthIn(max=360.dp).clip(RoundedCornerShape(14.dp))
@@ -5025,7 +5095,7 @@ private fun HayTvPlayerSession.PlayerContent(
                         )
                         val timeShiftAction=if(canLocalTimeshift||localTimeshiftEnabled)listOf(ReferencePlayerAction(Icons.Rounded.History,"Zaman",selected=localTimeshiftEnabled,enabled=!recordingActive&&mayPlaySelectedEntry){if(localTimeshiftEnabled){localTimeshiftEnabled=false;localTimeshiftUrl=null}else localTimeshiftEnabled=true})else emptyList()
                         ReferencePlayerTvFooter(
-                            (if(contextLayout==HayTvAdaptiveLayout.PRISM)utilityActions+transportActions else transportActions+utilityActions)+timeShiftAction+displayActions,
+                            prioritizeReferenceUtilities((if(contextLayout==HayTvAdaptiveLayout.PRISM)utilityActions+transportActions else transportActions+utilityActions)+timeShiftAction+displayActions,storedQuickControls),
                             volume,muted,onVolume={adjustVolume(it-volume)},onFullscreen={if(hasPlayableContent){browseModeHold=false;controlsVisible=false}},layout=contextLayout, height=referenceFooterHeight
                         )
                     } else if(contextWide&&contentKind in setOf(HayTvAdaptiveKind.FILM,HayTvAdaptiveKind.SERIES)) {
@@ -5059,7 +5129,7 @@ private fun HayTvPlayerSession.PlayerContent(
                             ReferencePlayerAction(Icons.Rounded.Settings,"Araçlar"){adaptiveToolsTab=0;toolsDrawer=true;libraryDialog=false;epgDialog=false},
                             ReferencePlayerAction(Icons.Rounded.Fullscreen,"Tam ekran",enabled=hasPlayableContent){browseModeHold=false;controlsVisible=false}
                         )+(if(canVodRecord)listOf(ReferencePlayerAction(Icons.Rounded.FiberManualRecord,"Kaydet",enabled=canRecord&&!recordingActive&&mayPlaySelectedEntry&&entryPlaybackKey !in lockedChannelKeys){recordPlanMode="Hızlı";scheduleRights=false;recordTargetMode="Cihaz";recordTargetUri="";recordPlanDialog=true})else emptyList())
-                        ReferenceVodFooter(seriesFooter,position,duration,canSeekHere,lead,transport,following,
+                        ReferenceVodFooter(seriesFooter,position,duration,canSeekHere,prioritizeReferenceUtilities(lead,storedQuickControls),transport,prioritizeReferenceUtilities(following,storedQuickControls),
                             volume,muted,{seekBy((duration*it).toLong()-position)},{adjustVolume(it-volume)})
                     }else Column(Modifier.fillMaxWidth().then(if (contextLayout != null) Modifier.testTag("hayplayer_context_${contentKind.name.lowercase()}_controls") else Modifier)
                         .shadow(5.dp, RoundedCornerShape(13.dp)).clip(RoundedCornerShape(13.dp)).background(hayPlayerPanelBrush())
@@ -6188,8 +6258,8 @@ private fun HayTvPlayerSession.PlayerContent(
                         HayPlayerKey(Icons.Rounded.Close, "", 32.dp, Modifier.focusRequester(toolsFirstFocusRequester), description = "Kapat") { toolsDrawer = false }
                     }
                     Spacer(Modifier.height(8.dp))
-                    HayTvQuickControlPanel(quickControls,mediaMode,player.isCurrentMediaItemSeekable&&duration>0L,mayPlaySelectedEntry&&hasPlayableContent,playerControlsLocked){
-                        toolsDrawer=false;dispatchRemoteAction(it)
+                    HayTvQuickControlPanel(quickControls,mediaMode,player.isCurrentMediaItemSeekable&&duration>0L,mayPlaySelectedEntry&&hasPlayableContent,playerControlsLocked||controlPreview!=null){
+                        if(controlPreview==null){toolsDrawer=false;dispatchRemoteAction(it)}
                     }
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         listOf("Görüntü", "Yayın", "Kütüphane", "Sistem").forEachIndexed { index, title ->
@@ -7057,7 +7127,9 @@ private fun HayTvPlayerSession.PlayerContent(
                         }){Text(if(confirmLogoReset)"Yerel logoyu kaldırmayı onayla" else "Varsayılan logoya dön")}
                         if(logoMessage.isNotBlank())Text(logoMessage,fontSize=11.sp)
                     }
-                    HayTvPanelStudioEditor(context,panelTheme,panelPlacements,savePanelPlacement)
+                    HayTvPanelStudioEditor(context,panelTheme,storedPanelPlacements){kind,expected,next->
+                        previewControlDraft(HayTvControlPreviewPolicy.Draft.Panel(kind,expected,next))
+                    }
                     val cardSource=sources.firstOrNull{it.id==(currentChannel?.sourceId?:activeSourceId)}
                     if(cardSource!=null){
                         val cardStyle=sourceCardStyles[cardSource.id]?:HayTvSourceCardStylePolicy.Style()
@@ -7078,9 +7150,9 @@ private fun HayTvPlayerSession.PlayerContent(
                     HayTvModePresetPanel(mediaMode,modePreset.state,modePreset.current,modePreset.save)
                     if(!privateSaf)HayTvLocalResumePanel(localResume)
                     val modeAtEdit=mediaMode
-                    HayTvQuickControlEditor(panelTheme+"|"+modeAtEdit,quickControls){next->
+                    HayTvQuickControlEditor(panelTheme+"|"+modeAtEdit,storedQuickControls){next->
                         if(currentPanelTheme.value!=panelTheme||currentQuickMode.value!=modeAtEdit||!canManageHayTvSources(context))false
-                        else HayTvQuickControlStore.save(context,panelTheme,modeAtEdit,quickControls,next).also{if(it)quickControlRevision++}
+                        else previewControlDraft(HayTvControlPreviewPolicy.Draft.Quick(storedQuickControls,next))
                     }
                 }
                 HayPlayerSettingSwitch("Yeni içerikleri otomatik oynat","Katalog açıldığında ilk oynatılabilir içerik",autoPlayNewContent){autoPlayNewContent=it;IptvPreferences.setAutoPlay(context,it)}
@@ -8221,6 +8293,12 @@ private val LocalReferenceContentMode = compositionLocalOf { "live" }
 )
 
 private data class ReferencePlayerAction(val icon:ImageVector,val title:String,val enabled:Boolean=true,val selected:Boolean=false,val run:()->Unit)
+private fun prioritizeReferenceUtilities(actions:List<ReferencePlayerAction>,selected:List<String>):List<ReferencePlayerAction>{
+    val ids=actions.map{action->when(action.title){
+        "Sessiz"->"mute";"Oran"->"aspect";"Hız"->"speed";"Ses"->"audio_track";"Kalite","Görüntü"->"quality";"EPG"->"epg";else->null
+    }}
+    return HayTvQuickControlPolicy.utilityOrder(ids,selected).map(actions::get)
+}
 
 @Composable
 private fun ReferencePlayerHeader(modifier:Modifier,style:String,mode:String,category:String,height:androidx.compose.ui.unit.Dp,

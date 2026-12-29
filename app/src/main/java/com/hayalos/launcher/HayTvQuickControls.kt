@@ -30,6 +30,17 @@ internal object HayTvQuickControlPolicy{
             else->true
         }
     }
+    /** Reorder only recognized unique optional utility slots; mandatory transport and every unknown
+     * control stay in their original positions. No duplicate or hidden playback action. */
+    fun utilityOrder(ids:List<String?>,selected:List<String>):List<Int>{
+        if(!valid(selected)||selected.isEmpty())return ids.indices.toList()
+        val movable=setOf("mute","aspect","speed","audio_track","quality","epg")
+        val slots=ids.indices.filter{index->val id=ids[index]?:return@filter false;id in movable&&ids.count{it==id}==1}
+        val preferred=selected.mapNotNull{key->slots.firstOrNull{ids[it]==key}}
+        val ordered=preferred+slots.filterNot{it in preferred}
+        val bySlot=slots.zip(ordered).toMap()
+        return ids.indices.map{bySlot[it]?:it}
+    }
     fun key(theme:String,mode:String)=HayTvInfoModeStore.key(theme,mode)
     data class Zap(val entry:IptvEntry,val favorite:Boolean,val recent:Boolean)
     fun zap(entries:List<IptvEntry>,recentKeys:List<String>,favoriteKeys:List<String>):List<Zap>{
@@ -58,7 +69,7 @@ internal object HayTvQuickControlStore{
     var draft by remember(identity,saved){mutableStateOf(saved)}
     var message by remember(identity){mutableStateOf("")}
     Text("Kişisel hızlı kontrol paneli",fontWeight=FontWeight.Bold)
-    Text("Tema ve içerik türü başına 6 isteğe bağlı düğme. Zorunlu kumanda kontrolleri korunur.",fontSize=11.sp)
+    Text("Tema ve içerik türü başına 6 isteğe bağlı düğme. Gerçek araç panelinde önizleyip onaylayın. Uyumlu referans alt menülerinde seçili araçlara öncelik verilir; zorunlu kumanda kontrolleri korunur.",fontSize=11.sp)
     draft.forEachIndexed{index,action->key(action){
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
             Text(HayTvQuickControlPolicy.labels[action].orEmpty(),modifier=Modifier.weight(1f),fontSize=11.sp)
@@ -74,7 +85,7 @@ internal object HayTvQuickControlStore{
         }
     }
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-        HayTvTextButton(modifier=Modifier.weight(1f),enabled=draft!=saved,onClick={message=if(onSave(draft))"Hızlı kontrol paneli kaydedildi."else "Görünüm veya yetki değişti."}){Text("Kaydet")}
+        HayTvTextButton(modifier=Modifier.weight(1f),enabled=draft!=saved,onClick={message=if(onSave(draft))"Gerçek kontrol paneli önizlemesi başladı."else "Görünüm veya yetki değişti."}){Text("Önizle")}
         HayTvTextButton(modifier=Modifier.weight(1f),onClick={draft=emptyList()}){Text("Paneli boşalt")}
     }
     if(message.isNotBlank())Text(message,fontSize=11.sp)

@@ -48,19 +48,22 @@ internal object HayTvPanelStudioStore {
 @Composable internal fun HayTvPanelStudioEditor(context:Context,theme:String,placements:Map<String,HayTvPanelStudioPolicy.Placement>,onSave:(String,HayTvPanelStudioPolicy.Placement,HayTvPanelStudioPolicy.Placement)->Boolean){
     var message by remember(theme){mutableStateOf("")}
     Text("Yan panel stüdyosu • Bu tema",fontSize=13.sp)
-    Text("Yayın akışı, araçlar ve kütüphane ayrı ayrı. Varsayılan düzen değişmez; dar ekran genişliği korunur.",fontSize=11.sp)
+    Text("Yayın akışı, araçlar ve kütüphane ayrı ayrı. Önizlemeden ve onaydan önce hiçbir ayar değişmez. EPG önizlemesi yalnız TV modunda.",fontSize=11.sp)
     HayTvPanelStudioPolicy.panels.forEach{panel->key(panel){
         val saved=placements[panel]?:HayTvPanelStudioPolicy.Placement()
+        var draft by remember(theme,panel,saved){mutableStateOf(saved)}
         Text(when(panel){"epg"->"Yayın akışı";"tools"->"Player araçları";else->"Kütüphane"},fontSize=12.sp)
-        fun apply(next:HayTvPanelStudioPolicy.Placement){message=if(onSave(panel,saved,next))"Panel tercihi kaydedildi." else "Ayar değişmiş veya erişim kapalı."}
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-            HayTvTextButton(modifier=Modifier.weight(1f),onClick={apply(saved.copy(left=!saved.left))}){Text(if(saved.left)"Sol kenar" else "Sağ kenar",fontSize=11.sp)}
+            HayTvTextButton(modifier=Modifier.weight(1f),onClick={draft=draft.copy(left=!draft.left)}){Text(if(draft.left)"Sol kenar"else "Sağ kenar",fontSize=11.sp)}
             HayTvTextButton(modifier=Modifier.weight(1f),onClick={
-                val i=HayTvPanelStudioPolicy.widths.indexOf(saved.percent)
-                apply(saved.copy(percent=HayTvPanelStudioPolicy.widths[(i+1)%HayTvPanelStudioPolicy.widths.size]))
-            }){Text("Genişlik %${saved.percent}",fontSize=11.sp)}
-            HayTvTextButton(modifier=Modifier.weight(1f),enabled=saved!=HayTvPanelStudioPolicy.Placement(),onClick={apply(HayTvPanelStudioPolicy.Placement())}){Text("Sıfırla",fontSize=11.sp)}
+                val i=HayTvPanelStudioPolicy.widths.indexOf(draft.percent)
+                draft=draft.copy(percent=HayTvPanelStudioPolicy.widths[(i+1)%HayTvPanelStudioPolicy.widths.size])
+            }){Text("Genişlik %${draft.percent}",fontSize=11.sp)}
+            HayTvTextButton(modifier=Modifier.weight(1f),enabled=draft!=HayTvPanelStudioPolicy.Placement(),onClick={draft=HayTvPanelStudioPolicy.Placement()}){Text("Sıfırla",fontSize=11.sp)}
         }
+        if(draft!=saved)HayTvTextButton(modifier=Modifier.fillMaxWidth(),onClick={
+            message=if(onSave(panel,saved,draft))"Gerçek panel önizlemesi başladı; Kaydet ile onayla."else "Önizleme bu içerikte veya oturumda kullanılamıyor."
+        }){Text("Gerçek paneli önizle",fontSize=11.sp)}
     }}
     if(message.isNotBlank())Text(message,fontSize=11.sp)
 }
