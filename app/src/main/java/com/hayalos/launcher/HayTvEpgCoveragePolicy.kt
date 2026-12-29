@@ -32,18 +32,35 @@ internal object HayTvEpgCoveragePolicy {
         }
         return Coverage(visible.size,matched)
     }
+    fun current(sourceId:String,entries:List<IptvEntry>,programs:List<IptvProgram>,lockedKeys:Set<String>,now:Long):Coverage {
+        if(sourceId.isBlank())return Coverage(0,0)
+        fun key(value:String)=value.trim().lowercase(Locale.ROOT)
+        val active=programs.asSequence().filter{it.sourceId==sourceId&&it.startMillis<=now&&it.endMillis>now}.map{key(it.channelId)}.toSet()
+        val visible=entries.asSequence().filter{it.sourceId==sourceId&&it.kind=="live"&&it.id.isNotBlank()&&
+            !hayRadioKind(it.kind,it.group,it.sourceId,url=it.streamUrl)&&(it.sourceId+"|"+it.id) !in lockedKeys}.distinctBy{it.id}.toList()
+        return Coverage(visible.size,visible.count{key(it.epgId.ifBlank{it.id}) in active})
+    }
 }
 
-@Composable internal fun HayTvEpgCoveragePanel(sourceId:String,entries:List<IptvEntry>,programs:List<IptvProgram>,lockedKeys:Set<String>,loading:Boolean,failed:Boolean,manualTargets:Set<String> = emptySet()) {
+@Composable internal fun HayTvEpgCoveragePanel(sourceId:String,entries:List<IptvEntry>,programs:List<IptvProgram>,lockedKeys:Set<String>,loading:Boolean,failed:Boolean,manualTargets:Set<String> = emptySet(),reportMessage:String = "") {
     if(sourceId.isBlank())return
     var coverage by remember(sourceId,entries,programs,lockedKeys,manualTargets){mutableStateOf<HayTvEpgCoveragePolicy.Coverage?>(null)}
+    var current by remember(sourceId,entries,programs,lockedKeys){mutableStateOf<HayTvEpgCoveragePolicy.Coverage?>(null)}
     LaunchedEffect(sourceId,entries,programs,lockedKeys,manualTargets){
         coverage=withContext(Dispatchers.Default){HayTvEpgCoveragePolicy.summarize(sourceId,entries,programs,lockedKeys,manualTargets)}
+    }
+    LaunchedEffect(sourceId,entries,programs,lockedKeys){
+        while(true){
+            current=withContext(Dispatchers.Default){HayTvEpgCoveragePolicy.current(sourceId,entries,programs,lockedKeys,System.currentTimeMillis())}
+            kotlinx.coroutines.delay(60_000L)
+        }
     }
     val result=coverage?:return
     Column(verticalArrangement=Arrangement.spacedBy(2.dp)){
         Text("EPG eşleşme durumu",color=Color.White,fontSize=11.sp,fontWeight=FontWeight.SemiBold)
-        Text("${result.covered} / ${result.channels} kanal • ${result.missing} kanalda veri yok",color=Color(0xFFD0D1DA),fontSize=10.sp)
+        Text("${result.covered} / ${result.channels} kanal • ${result.missing} kanalda eşleşme yok",color=Color(0xFFD0D1DA),fontSize=10.sp)
+        current?.let{Text("Şu anı kapsayan program: ${it.covered} / ${it.channels} kanal",color=Color(0xFFD0D1DA),fontSize=10.sp)}
+        if(reportMessage.isNotBlank())Text(reportMessage,color=Color(0xFFD0D1DA),fontSize=10.sp)
         Text(when{
             loading->"Rehber yenileniyor; gösterilen sayılar son eldeki veridir."
             failed&&result.covered>0->"Son yenileme başarısız; eldeki eşleşmeler güncel olmayabilir."

@@ -501,12 +501,9 @@ internal object RadioBrowserCatalog {
  * Türkiye XMLTV yedeğinden birleştirilir.
  */
 internal object IptvNexusCatalog {
-    private const val EPG_FALLBACK_URL = "https://raw.githubusercontent.com/ahmethascelik/epghost/main/xmltv.xml"
     private const val CACHE_MS = 6L * 60L * 60L * 1000L
     @Volatile private var cachedAt = 0L
     @Volatile private var cachedEntries: List<IptvEntry> = emptyList()
-    private data class CachedEpg(val source:IptvSource,val address:String,val catalogKey:String,val at:Long,val programs:List<IptvProgram>)
-    @Volatile private var cachedEpg:CachedEpg?=null
 
     private fun categoryLabel(raw: String): String = when (raw.lowercase(Locale.ROOT)) {
         "news" -> "Haber"
@@ -582,12 +579,15 @@ internal object IptvNexusCatalog {
     }
 
 
-    internal fun parseMappedGuide(xml: String, entries: List<IptvEntry>, sourceId: String, matchByName: Boolean = false,
-                                  manualMappings:Map<String,String> = emptyMap()): List<IptvProgram> {
-        val parser = android.util.Xml.newPullParser()
-        parser.setInput(StringReader(xml))
+    internal fun parseMappedGuide(xml:String,entries:List<IptvEntry>,sourceId:String,matchByName:Boolean=false,
+                                  manualMappings:Map<String,String> = emptyMap()):List<IptvProgram> =
+        parseMappedReport(xml,entries,sourceId,matchByName,manualMappings).programs
+
+    internal fun parseMappedReport(xml: String, entries: List<IptvEntry>, sourceId: String, matchByName: Boolean = false,
+                                  manualMappings:Map<String,String> = emptyMap()): HayTvParsedGuide {
+        val parser = HayTvEpgReportPolicy.parser(xml)
         val names = linkedMapOf<String, MutableList<String>>()
-        val validEntries=entries.filter{it.sourceId.isBlank()||it.sourceId==sourceId}
+        val validEntries=entries.filter{(it.sourceId.isBlank()||it.sourceId==sourceId)&&it.kind=="live"&&!hayRadioKind(it.kind,it.group,it.sourceId,url=it.streamUrl)}
         val byId = validEntries.groupBy { it.epgId.ifBlank { it.id }.trim().lowercase(Locale.ROOT) }
         val byName = validEntries.groupBy { HayTvEpgSourcePolicy.name(it.name,matchByName) }
         val raw = ArrayList<IptvProgram>()
@@ -602,7 +602,7 @@ internal object IptvNexusCatalog {
         while (event != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
             when (event) {
                 org.xmlpull.v1.XmlPullParser.START_TAG -> when (parser.name.lowercase(Locale.ROOT)) {
-                    "channel" -> channel = parser.getAttributeValue(null, "id").orEmpty()
+                    "channel" -> channel = parser.getAttributeValue(null, "id").orEmpty().takeIf{it.length<=256}.orEmpty()
                     "display-name" -> if (channel.isNotBlank()) {
                         val displayName = parser.nextText().trim().take(300)
                         if (displayName.isNotBlank()) {
@@ -613,9 +613,9 @@ internal object IptvNexusCatalog {
                         }
                     }
                     "programme" -> {
-                        programmeChannel = parser.getAttributeValue(null, "channel").orEmpty()
-                        start = parser.getAttributeValue(null, "start").orEmpty()
-                        stop = parser.getAttributeValue(null, "stop").orEmpty()
+                        programmeChannel = parser.getAttributeValue(null, "channel").orEmpty().takeIf{it.length<=256}.orEmpty()
+                        start = parser.getAttributeValue(null, "start").orEmpty().takeIf{it.length<=64}.orEmpty()
+                        stop = parser.getAttributeValue(null, "stop").orEmpty().takeIf{it.length<=64}.orEmpty()
                         title = ""; description = ""; category = ""
                     }
                     "title" -> if (programmeChannel.isNotBlank()) title = parser.nextText().trim().take(500)
@@ -628,7 +628,7 @@ internal object IptvNexusCatalog {
                         val startMs=HayTvEpgSourcePolicy.date(start)
                         val endMs=HayTvEpgSourcePolicy.date(stop)
                         if(programmeChannel.isNotBlank()&&title.isNotBlank()&&startMs!=null&&endMs!=null&&endMs>startMs){
-                            require(raw.size<250000){"EPG program sınırı aşıldı."}
+                            if(raw.size>=HayTvEpgReportPolicy.MAX_RAW)throw HayTvGuideFailure(HayTvGuideCause.LIMIT)
                             raw.add(IptvProgram(programmeChannel,title,startMs,endMs,sourceId,description,category))
                         }
                         programmeChannel = ""
@@ -668,9 +668,9 @@ internal object IptvNexusCatalog {
             val manual=byManualProvider[id.trim().lowercase(Locale.ROOT)].orEmpty().singleOrNull()
             if(automatic!=null)mapped.add(programme.copy(channelId=automatic))
             if(manual!=null&&!manual.equals(automatic,ignoreCase=true))mapped.add(programme.copy(channelId=manual))
-            require(mapped.size<=250000){"EPG eşleşme sınırı aşıldı."}
+            if(mapped.size>HayTvEpgReportPolicy.MAX_RAW)throw HayTvGuideFailure(HayTvGuideCause.LIMIT)
         }
-        return mapped
+        return HayTvParsedGuide(mapped,raw.size)
     }
 
     /** Shared XMLTV matching seam for source-scoped EPG instrumentation tests. */
@@ -682,33 +682,33 @@ internal object IptvNexusCatalog {
         manualMappings:Map<String,String> = emptyMap()
     ): List<IptvProgram> = parseMappedGuide(xml, entries, sourceId, matchByName, manualMappings)
 
-    suspend fun loadEpg(source: IptvSource, currentEntries:List<IptvEntry> = emptyList(), force:Boolean=false,
-                        manualMappings:Map<String,String> = emptyMap()): List<IptvProgram> = withContext(Dispatchers.IO) {
-        val now = android.os.SystemClock.elapsedRealtime()
-        val epgAddress = source.epgUrl.ifBlank {
-            if (source.address.contains("/by-country/tr.json", true)) "https://dearbulut.github.io/iptv/epg/tr.xml"
-            else "https://dearbulut.github.io/iptv/epg/guide.xml"
+    suspend fun loadEpgReport(source:IptvSource,entries:List<IptvEntry>,manualMappings:Map<String,String>,
+                              allowFallback:Boolean=false):HayTvGuideReport=withContext(Dispatchers.IO){
+        val now=System.currentTimeMillis()
+        if(HayTvEpgReportPolicy.logicalIds(entries,source.id).isEmpty())
+            return@withContext HayTvEpgReportPolicy.failure(HayTvGuideCause.NO_CHANNELS)
+        // A custom Nexus source never inherits the packaged country or unrelated guide address.
+        val address=source.epgUrl.ifBlank{
+            HAYALOS_BUILTIN_IPTV_SOURCES.firstOrNull{it.id==source.id&&it.type==source.type&&it.address==source.address}?.epgUrl.orEmpty()
         }
-        val entries = currentEntries.ifEmpty{runCatching{load(source)}.getOrElse{if(it is kotlinx.coroutines.CancellationException)throw it;emptyList()}}
-        // Atomically bind mapped programmes to the exact source and current channel mapping.
-        val catalogKey=HayTvEpgSourcePolicy.catalogKey(entries,manualMappings)
-        val cached=cachedEpg
-        if(!force&&cached!=null&&cached.source==source&&cached.address==epgAddress&&cached.catalogKey==catalogKey&&(now-cached.at) in 0L until CACHE_MS)return@withContext cached.programs
-        val primary = runCatching {
-            val xml = IptvRepository.downloadEpgXml(epgAddress, source)
-            parseMappedGuide(xml, entries, source.id, matchByName = false,manualMappings=manualMappings)
-        }.getOrElse{if(it is kotlinx.coroutines.CancellationException)throw it;emptyList()}
-        val fallback = if(primary.isEmpty()&&source.address.contains("/by-country/tr.json",true))runCatching {
-            val xml = IptvRepository.downloadEpgXml(EPG_FALLBACK_URL)
-            parseMappedGuide(xml, entries, source.id, matchByName = true,manualMappings=manualMappings)
-        }.getOrElse{if(it is kotlinx.coroutines.CancellationException)throw it;emptyList()}else emptyList()
-        val merged = (primary + fallback).distinctBy { it.sourceId + "|" + it.channelId + "|" + it.startMillis + "|" + it.endMillis }
-        if (merged.isNotEmpty()) {
-            cachedEpg=CachedEpg(source,epgAddress,catalogKey,android.os.SystemClock.elapsedRealtime(),merged)
-        }
-        // Başka bir kaynağın son başarılı EPG verisini bu kaynağa sızdırma.
-        merged
+        if(address.isBlank())return@withContext HayTvEpgReportPolicy.failure(HayTvGuideCause.NO_ADDRESS)
+        fun attempt(url:String,provider:IptvSource?,byName:Boolean):HayTvGuideReport=try{
+            val xml=IptvRepository.downloadEpgXml(url,provider)
+            HayTvEpgReportPolicy.report(parseMappedReport(xml,entries,source.id,byName,manualMappings),source.id,now,System.currentTimeMillis())
+        }catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
+        catch(error:Exception){HayTvEpgReportPolicy.failure(HayTvEpgReportPolicy.cause(error))}
+        val primary=attempt(address,source,false)
+        if(!allowFallback||!HayTvEpgFallbackConsent.eligible(source)||
+            !HayTvEpgReportPolicy.needsFallback(primary,entries,source.id,now))return@withContext primary
+        // Separate explicit opt-in; never send account headers/credentials to this fallback.
+        val fallback=attempt(HayTvEpgFallbackConsent.URL,null,true)
+        HayTvEpgReportPolicy.merge(primary,fallback,source.id,now)
     }
+
+    suspend fun loadEpg(source:IptvSource,currentEntries:List<IptvEntry> = emptyList(),force:Boolean=false,
+                        manualMappings:Map<String,String> = emptyMap()):List<IptvProgram> =
+        loadEpgReport(source,currentEntries,manualMappings).programs
+
 }
 
 /** Ana ekran rafı için güvenli katalog özeti; yayın URL'leri ve hesap bilgileri burada tutulmaz. */
@@ -2245,43 +2245,63 @@ internal object IptvRepository {
             }
         }
 
-    suspend fun loadEpg(source: IptvSource, currentEntries:List<IptvEntry> = emptyList(),manualMappings:Map<String,String> = emptyMap()): List<IptvProgram> = withContext(Dispatchers.IO) {
-        val address = source.epgUrl.ifBlank {
-            if (source.type == "xtream" && source.username.isNotBlank() && source.password.isNotBlank()) {
-                source.address.trimEnd('/') + "/xmltv.php?username=" + Uri.encode(source.username) + "&password=" + Uri.encode(source.password)
-            } else if(source.type in setOf("m3u","url","txt"))discoverPlaylistEpg(source).orEmpty() else ""
-        }
-        if (address.isBlank()) {
-            if (source.type != "stalker") return@withContext emptyList()
-            val token = stalkerHandshake(source)
-            val response = portalOptional(source, token, mapOf("type" to "itv", "action" to "get_epg_info", "period" to "24")) ?: return@withContext emptyList()
-            val result = ArrayList<IptvProgram>()
-            val guide = response.optJSONObject("data") ?: response
-            val keys = guide.keys()
-            while (keys.hasNext()) {
-                val channel = keys.next()
-                val items = guide.optJSONArray(channel) ?: continue
-                for (i in 0 until items.length()) {
-                    val item = items.optJSONObject(i) ?: continue
-                    val title = item.optString("name").ifBlank { item.optString("title") }
-                    fun time(vararg fields: String): Long? = fields.firstNotNullOfOrNull { field ->
-                        item.optString(field).toLongOrNull()?.takeIf { it > 0L }?.let { if (it < 100_000_000_000L) it * 1000L else it }
-                    }
-                    val start = time("start_timestamp", "start_ts", "start") ?: continue
-                    val end = time("stop_timestamp", "end_timestamp", "stop_ts", "end", "stop") ?: continue
-                    if (title.isNotBlank() && end > start) result.add(IptvProgram(channel, title, start, end, source.id,item.optString("description").ifBlank{item.optString("descr")}.take(4000),item.optString("category").take(200)))
-                }
+    suspend fun loadEpgReport(source:IptvSource,currentEntries:List<IptvEntry>,manualMappings:Map<String,String>):HayTvGuideReport=withContext(Dispatchers.IO){
+        val now=System.currentTimeMillis()
+        if(HayTvEpgReportPolicy.logicalIds(currentEntries,source.id).isEmpty())
+            return@withContext HayTvEpgReportPolicy.failure(HayTvGuideCause.NO_CHANNELS)
+        try{
+            val address=source.epgUrl.ifBlank{
+                if(source.type=="xtream"&&source.username.isNotBlank()&&source.password.isNotBlank())
+                    source.address.trimEnd('/')+"/xmltv.php?username="+Uri.encode(source.username)+"&password="+Uri.encode(source.password)
+                else if(source.type in setOf("m3u","url","txt"))discoverPlaylistEpg(source).orEmpty() else ""
             }
-            return@withContext result
-        }
-        val xml=downloadEpgXml(address,source)
-        if(currentEntries.isEmpty())parseXmlTvPrograms(xml,source.id)
-        else IptvNexusCatalog.parseMappedGuide(xml,currentEntries,source.id,manualMappings=manualMappings)
+            if(address.isBlank()){
+                if(source.type!="stalker")return@withContext HayTvEpgReportPolicy.failure(HayTvGuideCause.NO_ADDRESS)
+                val token=stalkerHandshake(source)
+                val response=portalOptional(source,token,mapOf("type" to "itv","action" to "get_epg_info","period" to "24"))
+                    ?:return@withContext HayTvEpgReportPolicy.failure(HayTvGuideCause.UNKNOWN)
+                val result=ArrayList<IptvProgram>()
+                val guide=response.optJSONObject("data")?:response
+                val keys=guide.keys()
+                var rawCount=0
+                var visited=0
+                val candidates=currentEntries.filter{it.sourceId==source.id&&it.kind=="live"&&!hayRadioKind(it.kind,it.group,it.sourceId,url=it.streamUrl)}
+                val byId=candidates.flatMap{entry->listOf(entry.id,entry.epgId.ifBlank{entry.id}).distinct().map{it.trim().lowercase(Locale.ROOT) to entry.epgId.ifBlank{entry.id}}}
+                    .groupBy({it.first},{it.second}).mapValues{(_,targets)->targets.distinctBy{it.lowercase(Locale.ROOT)}.singleOrNull()}
+                while(keys.hasNext()){
+                    if(++visited>HayTvEpgReportPolicy.MAX_RAW)throw HayTvGuideFailure(HayTvGuideCause.LIMIT)
+                    val channel=keys.next()
+                    val items=guide.optJSONArray(channel)?:continue
+                    val target=byId[channel.trim().lowercase(Locale.ROOT)]
+                    for(i in 0 until items.length()){
+                        if(++visited>HayTvEpgReportPolicy.MAX_RAW)throw HayTvGuideFailure(HayTvGuideCause.LIMIT)
+                        val item=items.optJSONObject(i)?:continue
+                        val title=item.optString("name").ifBlank{item.optString("title")}.take(500)
+                        fun time(vararg fields:String):Long?=fields.firstNotNullOfOrNull{field->
+                            item.optString(field).toLongOrNull()?.takeIf{it>0L}?.let{if(it<100_000_000_000L)it*1000L else it}
+                        }
+                        val start=time("start_timestamp","start_ts","start")?:continue
+                        val end=time("stop_timestamp","end_timestamp","stop_ts","end","stop")?:continue
+                        if(title.isBlank()||end<=start)continue
+                        rawCount++
+                        if(target!=null)result.add(IptvProgram(target,title,start,end,source.id,
+                            item.optString("description").ifBlank{item.optString("descr")}.take(4000),item.optString("category").take(200)))
+                    }
+                }
+                return@withContext HayTvEpgReportPolicy.report(HayTvParsedGuide(result,rawCount),source.id,now,System.currentTimeMillis())
+            }
+            val xml=downloadEpgXml(address,source)
+            val parsed=IptvNexusCatalog.parseMappedReport(xml,currentEntries,source.id,manualMappings=manualMappings)
+            HayTvEpgReportPolicy.report(parsed,source.id,now,System.currentTimeMillis())
+        }catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
+        catch(error:Exception){HayTvEpgReportPolicy.failure(HayTvEpgReportPolicy.cause(error))}
     }
 
+    suspend fun loadEpg(source:IptvSource,currentEntries:List<IptvEntry> = emptyList(),manualMappings:Map<String,String> = emptyMap()):List<IptvProgram> =
+        loadEpgReport(source,currentEntries,manualMappings).programs
+
     internal fun parseXmlTvPrograms(xml: String, sourceId: String): List<IptvProgram> {
-        val parser = android.util.Xml.newPullParser()
-        parser.setInput(StringReader(xml))
+        val parser = HayTvEpgReportPolicy.parser(xml)
         val result = ArrayList<IptvProgram>()
         var channel = ""
         var title = ""
@@ -2294,12 +2314,12 @@ internal object IptvRepository {
             when (event) {
                 org.xmlpull.v1.XmlPullParser.START_TAG -> when (parser.name.lowercase(Locale.ROOT)) {
                     "programme" -> {
-                        channel = parser.getAttributeValue(null, "channel").orEmpty()
-                        start = parser.getAttributeValue(null, "start").orEmpty()
-                        stop = parser.getAttributeValue(null, "stop").orEmpty()
+                        channel = parser.getAttributeValue(null, "channel").orEmpty().takeIf{it.length<=256}.orEmpty()
+                        start = parser.getAttributeValue(null, "start").orEmpty().takeIf{it.length<=64}.orEmpty()
+                        stop = parser.getAttributeValue(null, "stop").orEmpty().takeIf{it.length<=64}.orEmpty()
                         title = ""; description = ""; category = ""
                     }
-                    "title" -> if (channel.isNotBlank()) title = parser.nextText().trim()
+                    "title" -> if (channel.isNotBlank()) title = parser.nextText().trim().take(500)
                     "desc" -> if (channel.isNotBlank()) description = parser.nextText().trim().take(4000)
                     "category" -> if (channel.isNotBlank()) category = parser.nextText().trim().take(200)
                 }
@@ -2307,6 +2327,7 @@ internal object IptvRepository {
                     val startMs = HayTvEpgSourcePolicy.date(start)
                     val endMs = HayTvEpgSourcePolicy.date(stop)
                     if (channel.isNotBlank() && title.isNotBlank() && startMs != null && endMs != null && endMs > startMs) {
+                        if(result.size>=HayTvEpgReportPolicy.MAX_RAW)throw HayTvGuideFailure(HayTvGuideCause.LIMIT)
                         result.add(IptvProgram(channel, title, startMs, endMs, sourceId, description, category))
                     }
                     channel = ""
@@ -2319,31 +2340,32 @@ internal object IptvRepository {
 
 
     /** Discover only a single HTTPS XMLTV URL explicitly advertised by the selected playlist. */
-    private fun discoverPlaylistEpg(source:IptvSource):String?=runCatching{
+    private fun discoverPlaylistEpg(source:IptvSource):String?{
         val url=URL(source.address)
-        if(url.protocol !in setOf("http","https")||url.userInfo!=null)return@runCatching null
+        if(url.protocol !in setOf("http","https")||url.userInfo!=null)return null
         val connection=url.openConnection() as HttpURLConnection
         try{
             val timeout=source.timeoutSeconds.coerceIn(5,30)*1000
             connection.connectTimeout=timeout;connection.readTimeout=timeout;connection.instanceFollowRedirects=false
             connection.setRequestProperty("User-Agent",source.userAgent.ifBlank{IPTV_DEFAULT_USER_AGENT})
             requestHeaders(source).forEach{(name,value)->connection.setRequestProperty(name,value)}
-            if(connection.responseCode !in 200..299)return@runCatching null
-            connection.inputStream.buffered().use{raw->
+            val status=connection.responseCode
+            if(status !in 200..299)throw HayTvGuideFailure(if(status==401||status==403)HayTvGuideCause.AUTH else HayTvGuideCause.HTTP)
+            return connection.inputStream.buffered().use{raw->
                 raw.mark(2);val a=raw.read();val b=raw.read();raw.reset()
                 val input=if(a==0x1f&&b==0x8b)java.util.zip.GZIPInputStream(raw) else raw
                 input.use{stream->
                     val out=ByteArrayOutputStream()
                     while(out.size()<8192){
                         val ch=stream.read()
-                        if(ch<0||ch==10||ch==13)return@runCatching HayTvEpgSourcePolicy.playlistGuide(out.toString("UTF-8"))
+                        if(ch<0||ch==10||ch==13)return HayTvEpgSourcePolicy.playlistGuide(out.toString("UTF-8"))
                         out.write(ch)
                     }
                     null
                 }
             }
         }finally{connection.disconnect()}
-    }.getOrNull()
+    }
 
     /** Bounded plain/gzip XMLTV; do not forward provider authorization to another origin. */
     internal fun downloadEpgXml(address:String,source:IptvSource?=null):String{
@@ -2351,8 +2373,9 @@ internal object IptvRepository {
             (if(a.port>=0)a.port else a.defaultPort)==(if(b.port>=0)b.port else b.defaultPort)
         val origin=source?.let{runCatching{URL(it.address)}.getOrNull()}
         var url=URL(address)
+        val credentialed=url.query!=null||source?.let{it.username.isNotBlank()||it.password.isNotBlank()||it.customHeaders.isNotBlank()||it.referer.isNotBlank()}==true
         repeat(5){
-            require(url.protocol in setOf("http","https")&&url.userInfo==null&&url.host.isNotBlank()){"Geçersiz EPG adresi."}
+            if(url.protocol !in setOf("http","https")||url.userInfo!=null||url.host.isBlank())throw HayTvGuideFailure(HayTvGuideCause.INVALID_XML)
             val connection=url.openConnection() as HttpURLConnection
             try{
                 val timeout=(source?.timeoutSeconds?:20).coerceIn(5,60)*1000
@@ -2365,27 +2388,26 @@ internal object IptvRepository {
                 }
                 val status=connection.responseCode
                 if(status in setOf(301,302,303,307,308)){
-                    val next=URL(url,connection.getHeaderField("Location")?:error("EPG yönlendirme adresi eksik."))
-                    require(next.protocol in setOf("http","https")&&(url.protocol!="https"||next.protocol=="https")){"Güvenli olmayan EPG yönlendirmesi."}
+                    val next=URL(url,connection.getHeaderField("Location")?:throw HayTvGuideFailure(HayTvGuideCause.HTTP))
+                    if(next.protocol !in setOf("http","https")||(url.protocol=="https"&&next.protocol!="https")||
+                        (!sameOrigin(url,next)&&(credentialed||source==null||next.query!=null)))throw HayTvGuideFailure(HayTvGuideCause.HTTP)
                     url=next
                 }else{
-                    require(status in 200..299){"EPG sunucusu HTTP $status yanıtı verdi."}
-                    val limit=50*1024*1024
+                    if(status !in 200..299)throw HayTvGuideFailure(if(status==401||status==403)HayTvGuideCause.AUTH else HayTvGuideCause.HTTP)
+                    val limit=HayTvEpgReportPolicy.MAX_XML
                     fun bounded(input:java.io.InputStream):ByteArray{
                         val out=ByteArrayOutputStream();val buffer=ByteArray(16*1024)
-                        while(true){val n=input.read(buffer);if(n<0)break;require(n>0&&out.size()+n<=limit){"EPG 50 MB sınırını aşıyor."};out.write(buffer,0,n)}
+                        while(true){val n=input.read(buffer);if(n<0)break;if(n<=0||out.size()+n>limit)throw HayTvGuideFailure(HayTvGuideCause.LIMIT);out.write(buffer,0,n)}
                         return out.toByteArray()
                     }
                     val bytes=connection.inputStream.use(::bounded)
-                    val xml=if(bytes.size>=2&&bytes[0]==0x1f.toByte()&&bytes[1]==0x8b.toByte())
-                        java.util.zip.GZIPInputStream(bytes.inputStream()).use(::bounded).toString(Charsets.UTF_8)
-                        else bytes.toString(Charsets.UTF_8)
-                    require(xml.trimStart().removePrefix("\uFEFF").take(4).startsWith("<")){"XMLTV biçimi alınamadı."}
-                    return xml
+                    val plain=if(bytes.size>=2&&bytes[0]==0x1f.toByte()&&bytes[1]==0x8b.toByte())
+                        java.util.zip.GZIPInputStream(bytes.inputStream()).use(::bounded) else bytes
+                    return HayTvEpgReportPolicy.decodeXml(plain)
                 }
             }finally{connection.disconnect()}
         }
-        error("EPG yönlendirme sınırı aşıldı.")
+        throw HayTvGuideFailure(HayTvGuideCause.HTTP)
     }
 
     fun downloadText(address: String, source: IptvSource? = null): String {
@@ -3678,10 +3700,30 @@ private object HayTvLogoCatalog {
 internal fun detectIptvStreamMimeType(address: String, source: IptvSource?): String? =
     IptvRepository.detectStreamMimeType(address, source)
 
-/** HayTv Player için XMLTV program rehberi yükleyicisi. */
+/** Legacy data seam: no implicit network fallback or six-hour pseudo-fresh cache. */
 internal suspend fun loadHayTvEpg(source: IptvSource,entries:List<IptvEntry> = emptyList(),force:Boolean=false,
                                  manualMappings:Map<String,String> = emptyMap()): List<IptvProgram> =
     if (source.type == "nexus") IptvNexusCatalog.loadEpg(source,entries,force,manualMappings) else IptvRepository.loadEpg(source,entries,manualMappings)
+
+/** Source-scoped guide report. Only failed refreshes may reuse a bounded, exact same-scope cache. */
+internal suspend fun loadHayTvEpgReport(context:Context,source:IptvSource,entries:List<IptvEntry>,force:Boolean=false,
+    manualMappings:Map<String,String> = emptyMap()):HayTvGuideReport=withContext(Dispatchers.IO){
+    val profile=AdvancedPrefs.get(context).profile
+    val allowFallback=HayTvEpgFallbackConsent.enabled(context,source)
+    fun allowed()=AdvancedPrefs.get(context).profile==profile&&HayalSections.enabled(context,"player")&&
+        (source.id !in HAYALOS_BUILTIN_IPTV_SOURCES.map{it.id}||HayTvSourceConsent.builtInAllowed(context,source))&&
+        HayTvEpgFallbackConsent.enabled(context,source)==allowFallback
+    if(!allowed())return@withContext HayTvEpgReportPolicy.failure(HayTvGuideCause.DENIED)
+    val scopedEntries=entries.filter{(it.sourceId.isBlank()||it.sourceId==source.id)&&it.kind=="live"&&
+        !hayRadioKind(it.kind,it.group,it.sourceId,url=it.streamUrl)}
+    val cacheKey=HayTvEpgReportMemory.Key(source,HayTvEpgSourcePolicy.catalogKey(scopedEntries,manualMappings),allowFallback)
+    val loaded=if(source.type=="nexus")IptvNexusCatalog.loadEpgReport(source,scopedEntries,manualMappings,allowFallback)
+        else IptvRepository.loadEpgReport(source,scopedEntries,manualMappings)
+    coroutineContext.ensureActive()
+    if(!allowed())return@withContext HayTvEpgReportPolicy.failure(HayTvGuideCause.DENIED)
+    // force refresh always reaches the selected provider; failure is labelled, not hidden as fresh.
+    if(profile==HayalProfile.MAIN)HayTvEpgReportMemory.complete(cacheKey,loaded) else loaded
+}
 
 /** HayTv Player için Xtream sezon/bölüm kataloğu. */
 internal suspend fun loadHayTvEpisodes(source: IptvSource, series: IptvEntry): List<IptvEntry> =
