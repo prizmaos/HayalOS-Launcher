@@ -74,6 +74,7 @@ internal val editorComponentTargets = listOf(
 
 @Composable
 internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHomeSections, initialTargetId: String = "all", onDismiss: () -> Unit) {
+    HomeLayoutEditorScheduleGuard()
     val context = LocalContext.current
     val lockOwner = AdvancedPrefs.get(context).profile == HayalProfile.MAIN && !ui.store.guestMode
     if (sections.layoutLocked()) {

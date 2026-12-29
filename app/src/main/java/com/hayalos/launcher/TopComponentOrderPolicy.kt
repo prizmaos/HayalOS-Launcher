@@ -3,7 +3,7 @@ package com.hayalos.launcher
 internal object TopComponentOrderPolicy{
     enum class Group(val label:String){STATUS("Bilgi şeridi"),NAV("Gezinme")}
     val status=listOf("weather","prayer","adhan","qr","clock","notifications","wifi","sound")
-    private val nav=setOf("home","movies","series","live","tv","radio","haybook","haycast","apps","list","recent","search","settings")
+    private val nav=setOf("home","movies","series","live","tv","radio","haybook","haycast","apps","list","recent","search","settings","games")
     fun valid(group:Group,ids:List<String>):Boolean=
         ids.size<=(if(group==Group.STATUS)status.size else nav.size)&&ids.distinct().size==ids.size&&
             ids.all{it in (if(group==Group.STATUS)status else nav)}
@@ -19,6 +19,8 @@ internal object TopComponentOrderPolicy{
         return ids.toMutableList().apply{add(target,removeAt(index))}
     }
     fun navigation(theme:String):List<String> = when(theme){
+        "gold-parchment"->listOf("home","tv","apps","games","settings","search","haybook","haycast")
+        "watercolor"->listOf("home","movies","series","live","apps","settings","haybook","haycast","search","recent")
         "skin-ivory-lounge"->listOf("home","live","haybook","apps","settings")
         "skin-mosaic-pro"->listOf("home","live","haybook","apps")
         "skin-aurora-glass","skin-obsidian-cinema","skin-solar-luxe"->listOf("home","tv","haybook","haycast","apps","settings")
@@ -34,7 +36,7 @@ internal object TopComponentOrderPolicy{
     fun label(id:String)=when(id){
         "home"->"Ana ekran";"movies"->"Filmler";"series"->"Diziler";"live"->"Canlı TV";"tv"->"HayPlayer"
         "radio"->"Radyo";"haybook"->"HayBook";"haycast"->"HayCast";"apps"->"Uygulamalar";"list"->"Listem"
-        "recent"->"Açıklar";"search"->"Arama";"settings"->"Ayarlar";"weather"->"Hava durumu";"prayer"->"Namaz"
+        "games"->"Oyunlar";"recent"->"Açıklar";"search"->"Arama";"settings"->"Ayarlar";"weather"->"Hava durumu";"prayer"->"Namaz"
         "adhan"->"Ezan";"qr"->"QR";"clock"->"Saat";"notifications"->"Bildirimler";"wifi"->"Wi-Fi";"sound"->"Ses";else->id
     }
 }

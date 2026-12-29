@@ -43,6 +43,7 @@ internal object DockSnapGridPrefs{
 }
 @Composable
 internal fun DockSnapGridDialog(theme:AppTheme,apps:List<TvApp>,rows:Int,guest:Boolean,onClose:()->Unit){
+    HomeLayoutEditorScheduleGuard()
     val context=LocalContext.current
     HayalDialogFocusGuard("dock_snap_grid")
     val allowed=!guest&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&UnifiedHomeSections(context,theme.id).canEditLayout()

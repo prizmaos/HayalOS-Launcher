@@ -48,22 +48,34 @@ internal fun TopComponentOrderEditor(theme:AppTheme,guest:Boolean){
     var group by remember(theme.id){mutableStateOf(TopComponentOrderPolicy.Group.STATUS)}
     var status by remember(theme.id){mutableStateOf("")}
     val saved=remember(theme.id,group,TopComponentOrderPrefs.revision){TopComponentOrderPrefs.read(context,theme.id,group)}
-    val defaults=if(group==TopComponentOrderPolicy.Group.STATUS)TopComponentOrderPolicy.status else TopComponentOrderPolicy.navigation(theme.id)
-    val rows=TopComponentOrderPolicy.reorder(defaults,saved.orEmpty()){it}
+    val defaults=when {
+        group==TopComponentOrderPolicy.Group.NAV->listOf(TopComponentOrderPolicy.navigation(theme.id))
+        theme.isSignatureTheme()->listOf(TopComponentOrderPolicy.status)
+        theme.isArtReferenceTheme()->listOf(listOf("clock","weather","wifi","sound","notifications"),listOf("prayer","adhan","qr"))
+        else->listOf(listOf("weather","prayer","clock","qr"))
+    }
+    val groupedRows=defaults.map{row->TopComponentOrderPolicy.reorder(row,saved.orEmpty()){it}}
+    val rows=groupedRows.flatten()
+    fun reorder(id:String,delta:Int):List<String>{
+        return groupedRows.flatMap{row->if(id in row)TopComponentOrderPolicy.move(row,id,delta)else row}
+    }
     Text("Kumanda ile bileşen sıralaması",color=homeInk(theme))
-    Text("Yalnız mevcut temanın gerçek bileşenleri yeniden sıralanır. Gizli veya izin dışı öğeler açılmaz; görünmeyenler etkinleşince kayıtlı konumunu alır.",color=homeMuted(theme))
+    Text("Yalnız mevcut temanın gerçek bileşenleri yeniden sıralanır. İki şeritli temalarda kendi şeridi içinde taşınır. Namaz/ezan veya QR/bildirim gibi birleşik kartlar ayrılmaz. Gizli veya izin dışı öğeler açılmaz.",color=homeMuted(theme))
     Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
         TopComponentOrderPolicy.Group.entries.forEach{item->GlassButton(item.label,Icons.Rounded.CheckCircle,selected=group==item){group=item}}
     }
     if(allowed&&saved!=null){
         rows.forEachIndexed{index,id->
+            val sub=groupedRows.first{ id in it }
+            val position=sub.indexOf(id)
+            if(position==0&&groupedRows.size>1)Text("Şerit ${groupedRows.indexOf(sub)+1}",color=homeMuted(theme))
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                 Text("${index+1}. ${TopComponentOrderPolicy.label(id)}",Modifier.weight(1f),color=homeInk(theme))
-                GlassButton("↑",Icons.Rounded.CheckCircle,enabled=index>0){
-                    status=if(TopComponentOrderPrefs.save(context,theme.id,group,saved,TopComponentOrderPolicy.move(rows,id,-1)))"Sıra kaydedildi."else"Sıra değişti."
+                GlassButton("↑",Icons.Rounded.CheckCircle,enabled=position>0){
+                    status=if(TopComponentOrderPrefs.save(context,theme.id,group,saved,reorder(id,-1)))"Sıra kaydedildi."else"Sıra değişti."
                 }
-                GlassButton("↓",Icons.Rounded.CheckCircle,enabled=index<rows.lastIndex){
-                    status=if(TopComponentOrderPrefs.save(context,theme.id,group,saved,TopComponentOrderPolicy.move(rows,id,1)))"Sıra kaydedildi."else"Sıra değişti."
+                GlassButton("↓",Icons.Rounded.CheckCircle,enabled=position<sub.lastIndex){
+                    status=if(TopComponentOrderPrefs.save(context,theme.id,group,saved,reorder(id,1)))"Sıra kaydedildi."else"Sıra değişti."
                 }
             }
         }

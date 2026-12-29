@@ -734,11 +734,19 @@ private fun CompactStatusStrip(ui: UiCtx, compact: Boolean, narrow: Boolean = fa
         Column(Modifier.width(statusWidth).height(52.dp), verticalArrangement=Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth().height(27.dp).then(if(gold) Modifier.artUtilitySurface(artTheme) else Modifier),
                 verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)) {
+                val statusOrder=TopComponentOrderPrefs.ordered(context,artTheme.id,TopComponentOrderPolicy.Group.STATUS,listOf("clock","weather","wifi","sound","notifications")){it}
+                statusOrder.forEach{statusKey->
+                    androidx.compose.runtime.key(statusKey){
+                        if(statusKey==statusOrder.firstOrNull{it in setOf("wifi","sound","notifications")})Spacer(Modifier.weight(1f))
+                        when(statusKey){
+                            "clock"->{
                 if(TopMenuButtonPrefs.visible(context,"clock") && widgetEnabled(ui.cfg,"clock")) {
                     FocusBox(Modifier.width(53.dp).fillMaxHeight(),RoundedCornerShape(6.dp),bareSurface=true,showFocusBorder=false,onClick={showClockAppearance=true},onLongClick={topButtonConfigKey="clock"}) { focused ->
                         ArtClockFace(artTheme,timeText,if(ui.cfg.showDate.value) dateText else null,false,Modifier.fillMaxSize().then(if(focused) Modifier.artUtilitySurface(artTheme,true) else Modifier))
                     }
                 }
+                            }
+                            "weather"->{
                 if(TopMenuButtonPrefs.visible(context,"weather") && widgetEnabled(ui.cfg,"weather")) {
                     FocusBox(Modifier.width(43.dp).fillMaxHeight(),RoundedCornerShape(6.dp),bareSurface=true,showFocusBorder=false,onClick={showWeatherForecast=true},onLongClick={topButtonConfigKey="weather"}) { focused ->
                         Row(Modifier.fillMaxSize().then(if(focused) Modifier.artUtilitySurface(artTheme,true) else Modifier),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
@@ -747,16 +755,29 @@ private fun CompactStatusStrip(ui: UiCtx, compact: Boolean, narrow: Boolean = fa
                         }
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                FocusBox(Modifier.size(18.dp),RoundedCornerShape(6.dp),bareSurface=true,onClick={showQuickSettings=true},onLongClick={topButtonConfigKey="wifi"}) { _ -> Icon(Icons.Rounded.Wifi,"Wi-Fi",tint=homeInk(artTheme),modifier=Modifier.align(Alignment.Center).size(13.dp)) }
-                FocusBox(Modifier.size(18.dp),RoundedCornerShape(6.dp),bareSurface=true,onClick={showQuickSettings=true},onLongClick={topButtonConfigKey="sound"}) { _ -> Icon(if(ui.live.muted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,"Ses",tint=homeInk(artTheme),modifier=Modifier.align(Alignment.Center).size(13.dp)) }
-                FocusBox(Modifier.size(19.dp),RoundedCornerShape(6.dp),bareSurface=true,onClick={showNotifications=true},onLongClick={topButtonConfigKey="notifications"}) { _ ->
+                            }
+                            "wifi"->{
+                if(TopMenuButtonPrefs.visible(context,"wifi"))FocusBox(Modifier.size(18.dp),RoundedCornerShape(6.dp),bareSurface=true,onClick={showQuickSettings=true},onLongClick={topButtonConfigKey="wifi"}) { _ -> Icon(Icons.Rounded.Wifi,"Wi-Fi",tint=homeInk(artTheme),modifier=Modifier.align(Alignment.Center).size(13.dp)) }
+                            }
+                            "sound"->{
+                if(TopMenuButtonPrefs.visible(context,"sound"))FocusBox(Modifier.size(18.dp),RoundedCornerShape(6.dp),bareSurface=true,onClick={showQuickSettings=true},onLongClick={topButtonConfigKey="sound"}) { _ -> Icon(if(ui.live.muted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,"Ses",tint=homeInk(artTheme),modifier=Modifier.align(Alignment.Center).size(13.dp)) }
+                            }
+                            "notifications"->{
+                if(TopMenuButtonPrefs.visible(context,"notifications"))FocusBox(Modifier.size(19.dp),RoundedCornerShape(6.dp),bareSurface=true,onClick={showNotifications=true},onLongClick={topButtonConfigKey="notifications"}) { _ ->
                     Icon(Icons.Rounded.Notifications,"Bildirimler",tint=homeInk(artTheme),modifier=Modifier.align(Alignment.Center).size(14.dp))
                     if(ui.live.notifCount>0) Box(Modifier.align(Alignment.TopEnd).size(5.dp).clip(RoundedCornerShape(50)).background(Color(0xFFBD6D38)))
+                }
+                            }
+                            else->Unit
+                        }
+                    }
                 }
                 ProfileAvatarButton(profileImage,profileName,20.dp,0) { hayCastPanelUrl=HayTvPhoneRemote.currentConnectionUrl(); showProfilePanel=true }
             }
             Row(Modifier.fillMaxWidth().height(23.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+                TopComponentOrderPrefs.ordered(context,artTheme.id,TopComponentOrderPolicy.Group.STATUS,listOf("prayer","adhan","qr")){it}.forEach{statusKey->
+                    androidx.compose.runtime.key(statusKey){when(statusKey){
+                        "prayer"->{
                 if(TopMenuButtonPrefs.visible(context,"prayer") && widgetEnabled(ui.cfg,"prayer")) {
                     FocusBox(Modifier.weight(1f).fillMaxHeight(),RoundedCornerShape(8.dp),bareSurface=true,showFocusBorder=false,onClick={ui.go("prayer_settings")},onLongClick={topButtonConfigKey="prayer"}) { focused ->
                         Row(Modifier.fillMaxSize().artUtilitySurface(artTheme,focused).padding(horizontal=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
@@ -768,7 +789,10 @@ private fun CompactStatusStrip(ui: UiCtx, compact: Boolean, narrow: Boolean = fa
                             }
                         }
                     }
-                    if(TopMenuButtonPrefs.visible(context,"adhan")) FocusBox(Modifier.size(23.dp),RoundedCornerShape(50),bareSurface=true,onLongClick={topButtonConfigKey="adhan"},onClick={
+                } else Spacer(Modifier.weight(1f))
+                        }
+                        "adhan"->{
+                    if(TopMenuButtonPrefs.visible(context,"prayer")&&widgetEnabled(ui.cfg,"prayer")&&TopMenuButtonPrefs.visible(context,"adhan")) FocusBox(Modifier.size(23.dp),RoundedCornerShape(50),bareSurface=true,onLongClick={topButtonConfigKey="adhan"},onClick={
                         val enabled=!PrayerPrefs.enabled(context); PrayerPrefs.setEnabled(context,enabled); adhanEnabled=enabled
                         if(!enabled && adhanPlaying) {
                             val stop=Intent(context,AdhanPlaybackService::class.java).apply{action=AdhanPlaybackService.ACTION_STOP}
@@ -779,9 +803,14 @@ private fun CompactStatusStrip(ui: UiCtx, compact: Boolean, narrow: Boolean = fa
                             Icon(if(adhanEnabled||adhanPlaying) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,if(adhanEnabled) "Ezanı kapat" else "Ezanı aç",tint=if(adhanEnabled) homeInk(artTheme) else homeMuted(artTheme),modifier=Modifier.size(12.dp))
                         }
                     }
-                } else Spacer(Modifier.weight(1f))
+                        }
+                        "qr"->{
                 if(TopMenuButtonPrefs.visible(context,"qr")) FocusBox(Modifier.width(30.dp).fillMaxHeight(),RoundedCornerShape(6.dp),bareSurface=true,onLongClick={topButtonConfigKey="qr"},onClick={ui.go("haycast")}) { focused ->
                     Box(Modifier.fillMaxSize().artUtilitySurface(artTheme,focused),contentAlignment=Alignment.Center) { Text("QR",color=homeInk(artTheme),fontFamily=artTitleFont(artTheme),fontSize=9.sp) }
+                }
+                        }
+                        else->Unit
+                    }}
                 }
             }
         }
@@ -798,12 +827,20 @@ private fun CompactStatusStrip(ui: UiCtx, compact: Boolean, narrow: Boolean = fa
     val equalExpansion = if (visibleTopButtons.isEmpty()) 0.dp else freedWidth / visibleTopButtons.size
     fun topButtonWidth(key: String) = topButtonWidths.getValue(key) + equalExpansion
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (ultraCompact) 2.dp else 4.dp)) {
+                val statusOrder=TopComponentOrderPrefs.ordered(context,artTheme.id,TopComponentOrderPolicy.Group.STATUS,topButtonKeys){it}
+                statusOrder.forEach{statusKey->
+                    androidx.compose.runtime.key(statusKey){
+                        
+                        when(statusKey){
+                            "weather"->{
         if (TopMenuButtonPrefs.visible(context, "weather") && widgetEnabled(ui.cfg, "weather")) CompactFiveDayWeatherStrip(
             ui,
             width = topButtonWidth("weather"),
             onClick = { showWeatherForecast = true },
             onLongClick = { topButtonConfigKey = "weather" }
         )
+                            }
+                            "prayer"->{
         if (TopMenuButtonPrefs.visible(context, "prayer") && widgetEnabled(ui.cfg, "prayer")) {
         val prayerAdvanced = ThemeElementAppearancePrefs.get(context, LocalTheme.current.id, "top.prayer")
         val prayerAppearance = TopIconAppearancePrefs.get(context, "prayer")
@@ -960,6 +997,8 @@ private fun CompactStatusStrip(ui: UiCtx, compact: Boolean, narrow: Boolean = fa
             }
         }
         }
+                            }
+                            "clock"->{
         val clockAdvanced = ThemeElementAppearancePrefs.get(context, LocalTheme.current.id, "top.clock")
         if (TopMenuButtonPrefs.visible(context, "clock") && widgetEnabled(ui.cfg, "clock")) FocusBox(Modifier.width(topButtonWidth("clock") * (0.85f + clockAdvanced.width * 0.075f))
             .height((if (ultraCompact && clockLook.style in 10..39) 36.dp else if (ultraCompact) 23.dp else 38.dp) * (0.85f + clockAdvanced.height * 0.075f)).then(themeElementMotion(clockAdvanced)), TopIconAppearancePrefs.shape(context, "clock"), showFocusBorder = !glassTheme, bareSurface = glassTheme,
@@ -978,6 +1017,8 @@ private fun CompactStatusStrip(ui: UiCtx, compact: Boolean, narrow: Boolean = fa
                 )
             }
         }
+                            }
+                            "qr"->{
         if (TopMenuButtonPrefs.visible(context, "qr")) HayCastHomeQrButton(
             ui, topButtonWidth("qr"), if (ultraCompact) 23.dp else if (narrow) 26.dp else 30.dp,
             notificationCount = HayalNotificationListener.unreadCount(),
@@ -985,6 +1026,11 @@ private fun CompactStatusStrip(ui: UiCtx, compact: Boolean, narrow: Boolean = fa
             hayCastPanelUrl = url
             showProfilePanel = true
         }
+                            }
+                            else->Unit
+                        }
+                    }
+                }
     }
 }
 
@@ -5470,7 +5516,7 @@ private fun ReferenceArtHeader(ui: UiCtx, theme: AppTheme, compact: Boolean, nar
             }
         }
         if (!gold && !tiny) {
-            listOf("Ana" to "home","Filmler" to "movies","Diziler" to "series","Kanallar" to "channels","Uygulamalar" to "apps").forEach { (title,target) ->
+            TopComponentOrderPrefs.ordered(context,theme.id,TopComponentOrderPolicy.Group.NAV,listOf("Ana" to "home","Filmler" to "movies","Diziler" to "series","Kanallar" to "channels","Uygulamalar" to "apps")){if(it.second=="channels")"live" else it.second}.forEach { (title,target) ->
                 FocusBox(Modifier.weight(1f).height(35.dp), RoundedCornerShape(5.dp), bareSurface = true, showFocusBorder = false,
                     onClick = { if(target == "apps") ui.goApps("Tümü") else onNavigate(target) }, onLongClick = onEdit) { focused ->
                     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -5523,7 +5569,7 @@ private fun ArtReferenceSidebar(ui: UiCtx, theme: AppTheme, modifier: Modifier =
         } else Spacer(Modifier.height(72.dp))
         Column(Modifier.fillMaxWidth().then(if(gold) Modifier.clip(shape).background(hayalSurfaceBrush(theme)).border(1.dp, homeCardOutline(theme), shape).artFrame(theme).padding(4.dp) else Modifier),
             verticalArrangement = Arrangement.spacedBy(if(gold) 2.dp else 4.dp), horizontalAlignment=Alignment.CenterHorizontally) {
-            entries.forEach { entry ->
+            TopComponentOrderPrefs.ordered(context,theme.id,TopComponentOrderPolicy.Group.NAV,entries){when(it.route){"haytv"->"tv";"channels"->"live";else->it.route}}.forEach { entry ->
                 val pref = when(entry.route) { "haytv" -> "tv"; "home","haybook","haycast","search" -> entry.route; else -> null }
                 if(!HayalSections.pageEnabled(context,entry.route)|| (entry.route in setOf("movies","series","channels")&&!HayalSections.enabled(context,"player")))return@forEach
                 if(pref != null && !TopNavButtonPrefs.visible(context,pref)) return@forEach

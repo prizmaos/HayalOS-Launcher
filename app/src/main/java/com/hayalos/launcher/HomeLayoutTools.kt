@@ -297,12 +297,81 @@ internal object HomeLayoutSceneStore {
         if(!HomeShelfSourcePrefs.allowed(c,theme)||clean.isBlank()||previous.size>=12||previous.any{it.name.equals(clean,true)}||section.themeId!=theme)return false
         return write(c,theme,previous+Scene(clean,section,widget,dock))
     }
+    data class Schedule(val sceneName:String,val hour:Int,val days:String,val groups:Set<String>)
+    private val groupKeys=setOf("sections","widgets","dock")
+    private fun scheduleKey(theme:String)="$theme::schedule"
+    private fun scheduleDayKey(theme:String)="$theme::schedule_last_day"
+    fun schedule(c:Context,theme:String):Schedule?{
+        if(AdvancedPrefs.get(c).profile!=HayalProfile.MAIN)return null
+        return runCatching{
+            val raw=prefs(c).getString(scheduleKey(theme),null)?:return@runCatching null
+            if(raw.length>1024)return@runCatching null
+            val j=org.json.JSONObject(raw)
+            val name=j.getString("scene")
+            val hour=j.getInt("hour")
+            val days=j.getString("days")
+            val groups=j.getString("groups").split(",").toSet()
+            Schedule(name,hour,days,groups).takeIf{hour in 0..23&&days in setOf("daily","weekdays","weekend")&&groups.isNotEmpty()&&groupKeys.containsAll(groups)&&scenes(c,theme).any{it.name==name}}
+        }.getOrNull()
+    }
+    fun configureSchedule(c:Context,theme:String,next:Schedule?):Boolean{
+        if(!HomeShelfSourcePrefs.allowed(c,theme))return false
+        val editor=prefs(c).edit().remove(scheduleDayKey(theme))
+        if(next==null)editor.remove(scheduleKey(theme))
+        else{
+            if(next.hour !in 0..23||next.days !in setOf("daily","weekdays","weekend")||next.groups.isEmpty()||!groupKeys.containsAll(next.groups)||scenes(c,theme).none{it.name==next.sceneName})return false
+            editor.putString(scheduleKey(theme),org.json.JSONObject().put("scene",next.sceneName).put("hour",next.hour)
+                .put("days",next.days).put("groups",next.groups.sorted().joinToString(",")).toString())
+        }
+        return editor.commit()
+    }
+    /** Foreground owner, bounded to one attempt per scheduled hour/day; groups use existing stale and lock checks. */
+    fun applySchedule(c:Context,theme:String):Boolean{
+        if(android.os.Looper.myLooper()!=android.os.Looper.getMainLooper()||!HomeShelfSourcePrefs.allowed(c,theme)||HomeLayoutScheduleGate.editing())return false
+        val rule=schedule(c,theme)?:return false
+        val now=java.util.Calendar.getInstance()
+        val today=now.get(java.util.Calendar.YEAR).toString()+"-"+now.get(java.util.Calendar.DAY_OF_YEAR)
+        if(!LauncherSceneStore.validDay(rule.days,now.get(java.util.Calendar.DAY_OF_WEEK))||
+            !LauncherSceneStore.shouldApply(rule.hour,now.get(java.util.Calendar.HOUR_OF_DAY),today,prefs(c).getString(scheduleDayKey(theme),null)))return false
+        val scene=scenes(c,theme).firstOrNull{it.name==rule.sceneName}?:return false
+        fun authorized()=HomeShelfSourcePrefs.allowed(c,theme)&&!HomeLayoutScheduleGate.editing()&&schedule(c,theme)==rule&&scene in scenes(c,theme)
+        if(!authorized()||!prefs(c).edit().putString(scheduleDayKey(theme),today).commit())return false
+        val sections=UnifiedHomeSections(c,theme,migrateOnInit=false)
+        val results=linkedMapOf<String,Boolean>()
+        if("sections" in rule.groups){
+            val before=sections.remoteLayoutSnapshot()
+            val fields=if(before!=null)OwnerPortableLayoutPolicy.sectionFields(scene.section,before)else emptyList()
+            val review=before?.let{OwnerPortableLayoutPolicy.sectionReview(scene.section,it,fields.map{f->f.key}.toSet(),known(),shelves())}
+            results["sections"]=authorized()&&before!=null&&(fields.isEmpty()||review!=null&&sections.compareAndSetRemoteLayout(review,::authorized))
+        }
+        if("widgets" in rule.groups){
+            val before=WidgetLayoutState.portableGeometrySnapshot(c,theme)
+            val source=scene.widget
+            val fields=if(before!=null&&source!=null)OwnerPortableLayoutPolicy.widgetFields(source,before,known(),widgets())else emptyList()
+            val review=if(before!=null&&source!=null)OwnerPortableLayoutPolicy.widgetReview(source,before,fields.map{f->f.key}.toSet(),known(),widgets())else null
+            results["widgets"]=authorized()&&before!=null&&source!=null&&(fields.isEmpty()||review!=null&&WidgetLayoutState.compareAndSetPortableGeometry(c,theme,review,::authorized))
+        }
+        if("dock" in rule.groups){
+            val before=DockSnapGridPrefs.read(c,theme)
+            val source=scene.dock
+            results["dock"]=authorized()&&before!=null&&source!=null&&(before==source||DockSnapGridPrefs.save(c,theme,before,source))
+        }
+        prefs(c).edit().putString("$theme::schedule_result",today+" • "+results.entries.joinToString(" / "){(key,ok)->
+            val label=when(key){"sections"->"Bölümler";"widgets"->"Widgetler";else->"Dock"}
+            label+(if(ok) " hazır" else " uygulanmadı")
+        }).commit()
+        return results.isNotEmpty()&&results.values.all{it}
+    }
+    fun scheduleResult(c:Context,theme:String):String=if(AdvancedPrefs.get(c).profile==HayalProfile.MAIN)prefs(c).getString("$theme::schedule_result","").orEmpty()else ""
     fun remove(c:Context,theme:String,scene:Scene):Boolean{
         val rows=scenes(c,theme)
-        return HomeShelfSourcePrefs.allowed(c,theme)&&scene in rows&&write(c,theme,rows-scene)
+        if(!HomeShelfSourcePrefs.allowed(c,theme)||scene !in rows)return false
+        if(schedule(c,theme)?.sceneName==scene.name&&!configureSchedule(c,theme,null))return false
+        return write(c,theme,rows-scene)
     }
 }
 @Composable internal fun HomeLayoutSceneDialog(theme:AppTheme,sections:UnifiedHomeSections,guest:Boolean,onClose:()->Unit){
+    HomeLayoutEditorScheduleGuard()
     val context=LocalContext.current
     val known=Themes.map{it.id}.toSet()
     val shelves=UnifiedHomeSections.defaultShelfOrder.toSet()
@@ -314,7 +383,11 @@ internal object HomeLayoutSceneStore {
     var beforeSection by remember{mutableStateOf<HayCastLayoutProposalPolicy.Snapshot?>(null)}
     var beforeWidget by remember{mutableStateOf<OwnerPortableLayoutPolicy.WidgetSnapshot?>(null)}
     var beforeDock by remember{mutableStateOf<DockSnapGridPolicy.Grid?>(null)}
+    var scheduleHour by remember{mutableIntStateOf(HomeLayoutSceneStore.schedule(context,theme.id)?.hour?:20)}
+    var scheduleDays by remember{mutableStateOf(HomeLayoutSceneStore.schedule(context,theme.id)?.days?:"daily")}
+    var scheduledGroups by remember{mutableStateOf(setOf("sections"))}
     val rows=remember(rev){HomeLayoutSceneStore.scenes(context,theme.id)}
+    val schedule=remember(rev){HomeLayoutSceneStore.schedule(context,theme.id)}
     val scene=chosen
     val bs=beforeSection
     val bw=beforeWidget
@@ -334,6 +407,13 @@ internal object HomeLayoutSceneStore {
                     rev++;name="";"Sahne kaydedildi."
                 }else"Sahne kaydedilemedi."
             }
+            schedule?.let{rule->
+                val dayLabel=when(rule.days){"weekdays"->"Hafta içi";"weekend"->"Hafta sonu";else->"Her gün"}
+                Text("Otomatik sahne: ${rule.sceneName} • ${rule.hour}:00 • $dayLabel")
+                GlassButton("Zamanlamayı kapat",Icons.Rounded.Settings,enabled=allowed()){if(HomeLayoutSceneStore.configureSchedule(context,theme.id,null)){rev++;status="Zamanlama kapatıldı."}}
+            }
+            HomeLayoutSceneStore.scheduleResult(context,theme.id).takeIf{it.isNotBlank()}?.let{Text(it)}
+            RestrictedProfileLayoutEditor(theme,guest)
             rows.forEach{row->GlassButton(row.name,Icons.Rounded.CheckCircle,selected=row==scene,enabled=allowed()){
                 chosen=row;beforeSection=sections.remoteLayoutSnapshot();beforeWidget=WidgetLayoutState.portableGeometrySnapshot(context,theme.id);beforeDock=DockSnapGridPrefs.read(context,theme.id);status=""
             }}
@@ -359,9 +439,72 @@ internal object HomeLayoutSceneStore {
                         beforeDock=DockSnapGridPrefs.read(context,theme.id);"Dock ızgarası uygulandı."
                     }else"Dock düzeni değişti; tekrar seç."
                 }
+                Text("Ön planda saatli otomatik uygulama • aynı tema ve ana kullanıcı")
+                Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    GlassButton("Saat −",Icons.Rounded.Settings){scheduleHour=(scheduleHour+23)%24}
+                    Text("$scheduleHour:00")
+                    GlassButton("Saat +",Icons.Rounded.Settings){scheduleHour=(scheduleHour+1)%24}
+                }
+                val days=listOf("daily" to "Her gün","weekdays" to "Hafta içi","weekend" to "Hafta sonu")
+                Row(horizontalArrangement=Arrangement.spacedBy(3.dp)){days.forEach{(id,label)->GlassButton(label,Icons.Rounded.CheckCircle,selected=scheduleDays==id){scheduleDays=id}}}
+                val options=listOf("sections" to "Bölümler","widgets" to "Widgetler","dock" to "Dock").filter{(id,_)->id=="sections"||id=="widgets"&&sw!=null||id=="dock"&&sd!=null}
+                options.forEach{(id,label)->GlassButton(label,Icons.Rounded.CheckCircle,selected=id in scheduledGroups){
+                    scheduledGroups=if(id in scheduledGroups)scheduledGroups-id else scheduledGroups+id
+                }}
+                GlassButton("Bu sahneyi zamanla",Icons.Rounded.CheckCircle,enabled=allowed()&&scheduledGroups.intersect(options.map{it.first}.toSet()).isNotEmpty()){
+                    val groups=scheduledGroups.intersect(options.map{it.first}.toSet())
+                    status=if(HomeLayoutSceneStore.configureSchedule(context,theme.id,HomeLayoutSceneStore.Schedule(scene.name,scheduleHour,scheduleDays,groups))){rev++;"Ön plan zamanlaması kaydedildi."}else"Zamanlama kaydedilemedi."
+                }
                 TextButton(onClick={if(HomeLayoutSceneStore.remove(context,theme.id,scene)){chosen=null;rev++}}){Text("Sahne kaydını kaldır")}
             }
             if(status.isNotBlank())Text(status)
         }
     },confirmButton={TextButton(onClick=onClose){Text("Kapat")}})
+}
+
+/** In-memory guard for user layout dialogs. No scheduling while the owner is editing geometry. */
+internal object HomeLayoutScheduleGate {
+    private var dialogs=0
+    fun enter(){dialogs++}
+    fun exit(){dialogs=(dialogs-1).coerceAtLeast(0)}
+    fun editing()=dialogs>0
+}
+@Composable internal fun HomeLayoutEditorScheduleGuard(){
+    DisposableEffect(Unit){HomeLayoutScheduleGate.enter();onDispose{HomeLayoutScheduleGate.exit()}}
+}
+/** Profile geometry never imports owner shelves, widget data, app labels, or manual dock package IDs. */
+internal object RestrictedProfileLayoutPrefs {
+    data class Layout(val tileWidth:Int=145,val tileHeight:Int=100,val iconSize:Int=45,val limit:Int=16,val gap:Int=9)
+    val presets=linkedMapOf("Dengeli" to Layout(),"Büyük kart" to Layout(175,120,52,12,12),"Kompakt" to Layout(120,88,36,24,7))
+    private const val FILE="hayalos_restricted_layout_v1"
+    var revision by mutableIntStateOf(0);private set
+    private fun key(theme:String,profile:HayalProfile)="$theme::${profile.name}"
+    fun selected(c:Context,theme:String,profile:HayalProfile):String{
+        if(profile==HayalProfile.MAIN)return "Dengeli"
+        return runCatching{c.getSharedPreferences(FILE,Context.MODE_PRIVATE).getString(key(theme,profile),"Dengeli").orEmpty().takeIf{it in presets}?:"Dengeli"}.getOrDefault("Dengeli")
+    }
+    fun layout(c:Context,theme:String,profile:HayalProfile)=presets.getValue(selected(c,theme,profile))
+    fun save(c:Context,theme:String,profile:HayalProfile,preset:String):Boolean{
+        if(!HomeShelfSourcePrefs.allowed(c,theme)||profile==HayalProfile.MAIN||preset !in presets)return false
+        val ok=c.getSharedPreferences(FILE,Context.MODE_PRIVATE).edit().putString(key(theme,profile),preset).commit()
+        if(ok)revision++
+        return ok
+    }
+}
+@Composable internal fun RestrictedProfileLayoutEditor(theme:AppTheme,guest:Boolean){
+    val context=LocalContext.current
+    val allowed=!guest&&HomeShelfSourcePrefs.allowed(context,theme.id)
+    RestrictedProfileLayoutPrefs.revision
+    Text("Çocuk ve misafir için bağımsız düzen",color=homeInk(theme))
+    Text("Yalnız izin verilmiş uygulama kartlarının ölçü ve dizilimi değişir. Ana kullanıcının rafları, kişisel verileri ve izinleri taşınmaz.",color=homeMuted(theme))
+    listOf(HayalProfile.CHILD,HayalProfile.GUEST).forEach{profile->
+        Text(profile.title)
+        Row(horizontalArrangement=Arrangement.spacedBy(3.dp)){
+            RestrictedProfileLayoutPrefs.presets.keys.forEach{name->
+                GlassButton(name,Icons.Rounded.CheckCircle,selected=RestrictedProfileLayoutPrefs.selected(context,theme.id,profile)==name,enabled=allowed){
+                    RestrictedProfileLayoutPrefs.save(context,theme.id,profile,name)
+                }
+            }
+        }
+    }
 }
