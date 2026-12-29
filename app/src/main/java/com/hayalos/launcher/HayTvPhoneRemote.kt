@@ -133,9 +133,11 @@ internal object HayTvPhoneRemote {
         val signals = java.util.concurrent.ArrayBlockingQueue<JSONObject>(128)
         val notificationReadLease=NotificationPhoneLease<HayalNotificationListener.Companion.Notice>()
         @Volatile var layoutGrant:HayCastLayoutGrant?=null
+        @Volatile var mediaResumeGrant:MediaResumeGrant?=null
         fun closeLive() {
             notificationReadLease.clear()
             revokeLayoutGrant(this)
+            mediaResumeGrant=null
             if (isRelay) return
             signals.clear()
             publishRelaySignal(JSONObject().put("phoneHash", liveId).put("kind", "ice")
@@ -156,6 +158,9 @@ internal object HayTvPhoneRemote {
         {android.os.SystemClock.elapsedRealtime()},{java.util.UUID.randomUUID().toString()},
         Themes.map{it.id}.toSet(),UnifiedHomeSections.defaultShelfOrder.toSet()) }
     @Volatile private var layoutOwnerMode=false
+    private data class MediaResumeLease(val id:String,val digest:String,val revision:String,val issuedAt:Long)
+    private class MediaResumeGrant { @Volatile var lease:MediaResumeLease?=null }
+    private const val MEDIA_RESUME_LEASE_MS=120_000L
 
     /** Launcher composition publishes its separate legacy guest guard. Leaving
      * the owner session destroys all existing layout grants, even if the
@@ -166,7 +171,8 @@ internal object HayTvPhoneRemote {
         if(!allowed){
             deviceSessions.values.forEach{device->
                 revokeLayoutGrant(device)
-                if(SCOPE_LAYOUT_PROPOSAL in device.scopes)device.scopes=device.scopes-SCOPE_LAYOUT_PROPOSAL
+                device.mediaResumeGrant=null
+                device.scopes=device.scopes-setOf(SCOPE_LAYOUT_PROPOSAL,SCOPE_MEDIA_RESUME)
             }
             layoutQueue.clear()
         }
@@ -914,6 +920,77 @@ internal object HayTvPhoneRemote {
                             }
                         }
                     }
+                    path in setOf("/resume/read","/resume/submit") -> {
+                        fun reply(status:Response.Status,body:JSONObject)=newFixedLengthResponse(status,"application/json",body.toString()).apply{addHeader("Cache-Control","no-store")}
+                        val denied=JSONObject().put("ok",false)
+                        val app=context?.applicationContext
+                        val device=browserDeviceSession(session)
+                        val grant=device?.mediaResumeGrant
+                        val owner=transferOwner(session)
+                        val files=transferStore
+                        fun authorized()=app!=null&&device!=null&&grant!=null&&files!=null&&transferStore===files&&
+                            layoutOwnerMode&&server!=null&&AdvancedPrefs.get(app).profile==HayalProfile.MAIN&&
+                            HayalSections.enabled(app,"cast")&&HayalSections.enabled(app,"player")&&
+                            deviceSessions[device.id]===device&&device.mediaResumeGrant===grant&&browserDeviceSession(session)===device&&
+                            device.approved&&!device.isRelay&&device.guestMinutes==0&&owner.isNotBlank()&&transferOwner(session)==owner&&
+                            isExpectedHost(session)&&isSameOrigin(session)&&session.headers["x-haycast-media-resume"]=="1"&&
+                            !session.parameters.containsKey("token")&&!session.parameters.containsKey("clientId")&&
+                            isAuthorized(session,SCOPE_MEDIA)&&isAuthorized(session,SCOPE_MEDIA_RESUME)
+                        if(session.method!=Method.POST||app==null||device==null||grant==null||files==null||!authorized())
+                            reply(Response.Status.FORBIDDEN,denied)
+                        else{
+                            val data=runCatching{
+                                require((session.headers["content-length"]?.toLongOrNull()?:0L) in 1L..1024L&&session.headers["content-type"]?.substringBefore(';')?.trim()?.equals("application/json",true)==true)
+                                val raw=HashMap<String,String>();session.parseBody(raw)
+                                JSONObject(raw["postData"].orEmpty()).also{obj->
+                                    val keys=if(path=="/resume/read")setOf("id","digest")else setOf("id","digest","revision","positionMs","durationMs")
+                                    require(obj.keys().asSequence().toSet()==keys&&obj.opt("id") is String&&obj.opt("digest") is String)
+                                    require(obj.getString("id").matches(Regex("[a-f0-9]{32}"))&&obj.getString("digest").matches(Regex("[a-f0-9]{64}")))
+                                    if(path=="/resume/submit"){
+                                        require(obj.opt("revision") is String&&obj.getString("revision").let{it=="0"||it.matches(Regex("[a-f0-9-]{36}"))})
+                                        require(obj.opt("positionMs").let{it is Int||it is Long}&&obj.opt("durationMs").let{it is Int||it is Long})
+                                        require(HayCastLocalResumePolicy.position(obj.getLong("positionMs"),obj.getLong("durationMs"))!=null)
+                                    }
+                                }
+                            }.getOrNull()
+                            if(data==null)reply(Response.Status.BAD_REQUEST,denied)
+                            else if(path=="/resume/read"){
+                                val id=data.getString("id");val digest=data.getString("digest")
+                                synchronized(HayTvPhoneRemote){if(authorized())grant.lease=null}
+                                val read=HayCastLocalResumeBridge.readPhone(app,files,owner,id,digest,::authorized)
+                                synchronized(HayTvPhoneRemote){
+                                    if(!authorized())reply(Response.Status.FORBIDDEN,denied)
+                                    else if(read==null)reply(Response.Status.BAD_REQUEST,denied)
+                                    else{
+                                        grant.lease=MediaResumeLease(id,digest,read.revision,android.os.SystemClock.elapsedRealtime())
+                                        val position=read.position?.let{JSONObject().put("positionMs",it.positionMs).put("durationMs",it.durationMs)}
+                                        reply(Response.Status.OK,JSONObject().put("ok",true).put("revision",read.revision)
+                                            .put("position",position?:JSONObject.NULL).put("leaseMs",MEDIA_RESUME_LEASE_MS))
+                                    }
+                                }
+                            }else{
+                                val id=data.getString("id");val digest=data.getString("digest");val revision=data.getString("revision")
+                                val lease=synchronized(HayTvPhoneRemote){grant.lease?.takeIf{authorized()&&it.id==id&&it.digest==digest&&it.revision==revision&&
+                                    android.os.SystemClock.elapsedRealtime()-it.issuedAt in 0L until MEDIA_RESUME_LEASE_MS}}
+                                fun leaseAuthorized()=lease!=null&&authorized()&&grant.lease===lease&&android.os.SystemClock.elapsedRealtime()-lease.issuedAt in 0L until MEDIA_RESUME_LEASE_MS
+                                if(lease==null||!leaseAuthorized())reply(Response.Status.BAD_REQUEST,denied)
+                                else{
+                                    val accepted=HayCastLocalResumeBridge.submitPhone(app,files,owner,id,digest,revision,data.getLong("positionMs"),data.getLong("durationMs"),
+                                        authorized=::leaseAuthorized,commitGuard={action->
+                                            synchronized(HayTvPhoneRemote){
+                                                if(!leaseAuthorized())false
+                                                else action().also{if(it)grant.lease=null}
+                                            }
+                                        })
+                                    synchronized(HayTvPhoneRemote){
+                                        if(!authorized())reply(Response.Status.FORBIDDEN,denied)
+                                        else if(accepted)reply(Response.Status.OK,JSONObject().put("ok",true).put("state","pending"))
+                                        else reply(Response.Status.BAD_REQUEST,denied)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     path in setOf("/layout/catalog","/layout/propose","/layout/status") -> {
                         fun reply(status:Response.Status,body:JSONObject)=newFixedLengthResponse(status,"application/json",body.toString()).apply{addHeader("Cache-Control","no-store")}
                         val denied=JSONObject().put("ok",false)
@@ -1504,6 +1581,7 @@ internal object HayTvPhoneRemote {
             } else {
                 device.approved = device.scopes.isNotEmpty()
                 if(device.approved&&SCOPE_LAYOUT_PROPOSAL in device.scopes&&!device.isRelay)device.layoutGrant=HayCastLayoutGrant()
+                if(device.approved&&!device.isRelay&&SCOPE_MEDIA_RESUME in device.scopes&&SCOPE_MEDIA in device.scopes)device.mediaResumeGrant=MediaResumeGrant()
             }
         }
     }
@@ -1598,7 +1676,7 @@ internal object HayTvPhoneRemote {
             val scopesJson = item.optJSONArray("scopes") ?: JSONArray()
             val scopes = buildSet {
                 for (scopeIndex in 0 until scopesJson.length()) {
-                    scopesJson.optString(scopeIndex).takeIf { it in ALL_SCOPES&&it!=SCOPE_NOTIFICATION_READ&&it!=SCOPE_LAYOUT_PROPOSAL }?.let { add(it) }
+                    scopesJson.optString(scopeIndex).takeIf { it in ALL_SCOPES&&it!=SCOPE_NOTIFICATION_READ&&it!=SCOPE_LAYOUT_PROPOSAL&&it!=SCOPE_MEDIA_RESUME }?.let { add(it) }
                 }
             }
             val guestMinutes = item.optInt("guestMinutes", 0)
@@ -1671,6 +1749,7 @@ internal object HayTvPhoneRemote {
         val removedScreen = SCOPE_SCREEN in device.scopes && SCOPE_SCREEN !in cleanScopes
         device.notificationReadLease.clear()
         revokeLayoutGrant(device)
+        device.mediaResumeGrant=null
         device.scopes = cleanScopes
         if (removedScreen) {
             device.closeLive()
@@ -1680,6 +1759,7 @@ internal object HayTvPhoneRemote {
             }
         }
         if(!device.isRelay&&device.approved&&SCOPE_LAYOUT_PROPOSAL in cleanScopes)device.layoutGrant=HayCastLayoutGrant()
+        if(!device.isRelay&&device.approved&&SCOPE_MEDIA_RESUME in cleanScopes&&SCOPE_MEDIA in cleanScopes)device.mediaResumeGrant=MediaResumeGrant()
         return true
     }
 
@@ -1827,12 +1907,14 @@ internal object HayTvPhoneRemote {
     private const val SCOPE_NOTIFICATIONS = "notifications"
     private const val SCOPE_NOTIFICATION_READ = "notifications_read"
     private const val SCOPE_LAYOUT_PROPOSAL = HayCastLayoutProposalPolicy.SCOPE
-    private val ALL_SCOPES = setOf(SCOPE_REMOTE, SCOPE_SCREEN, SCOPE_APPS, SCOPE_PLAYER, SCOPE_CONTENT, SCOPE_MEDIA, SCOPE_NOTIFICATIONS,SCOPE_NOTIFICATION_READ,SCOPE_LAYOUT_PROPOSAL)
+    private const val SCOPE_MEDIA_RESUME = "media_resume"
+    private val ALL_SCOPES = setOf(SCOPE_REMOTE, SCOPE_SCREEN, SCOPE_APPS, SCOPE_PLAYER, SCOPE_CONTENT, SCOPE_MEDIA, SCOPE_NOTIFICATIONS,SCOPE_NOTIFICATION_READ,SCOPE_LAYOUT_PROPOSAL,SCOPE_MEDIA_RESUME)
     private fun localReadScopes(device:BrowserDeviceSession,scopes:Set<String>,context:Context?):Set<String>{
         val clean=sanitizeApprovedScopes(scopes)
         val owner=context!=null&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&HayalSections.enabled(context,"cast")
         val reads=if(NotificationPhoneLease.grantAllowed(owner,!device.isRelay,device.guestMinutes>0,SCOPE_NOTIFICATION_READ in clean))clean else clean-SCOPE_NOTIFICATION_READ
-        return if(context!=null&&owner&&!device.isRelay&&device.guestMinutes==0&&layoutOwnerAllowed(context))reads else reads-SCOPE_LAYOUT_PROPOSAL
+        val layout=if(context!=null&&owner&&!device.isRelay&&device.guestMinutes==0&&layoutOwnerAllowed(context))reads else reads-SCOPE_LAYOUT_PROPOSAL
+        return if(context!=null&&owner&&layoutOwnerMode&&!device.isRelay&&device.guestMinutes==0&&SCOPE_MEDIA in layout&&HayalSections.enabled(context,"player"))layout else layout-SCOPE_MEDIA_RESUME
     }
     private val APP_ACTIONS = setOf("apps", "recent", "open_hayapps", "open_haygame")
     private val PLAYER_ACTIONS = setOf("epg", "pip", "sources", "tools", "library", "settings", "search", "mute", "play_pause", "prev", "next", "channel_prev", "channel_next", "item_prev", "item_next", "seek_back", "seek_forward", "aspect", "subtitle_toggle", "audio_track", "sleep_timer", "speed", "quality", "lock_controls", "info", "favorite_toggle", "stop", "page_next", "page_prev")
