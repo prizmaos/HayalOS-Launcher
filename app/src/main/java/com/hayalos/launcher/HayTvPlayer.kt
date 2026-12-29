@@ -5,6 +5,7 @@ package com.hayalos.launcher
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.pm.PackageManager
 import android.app.PictureInPictureParams
 import android.util.Rational

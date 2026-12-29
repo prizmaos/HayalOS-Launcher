@@ -68,7 +68,7 @@ internal fun HayCastLayoutReviewPanel(
                                 }
                             },modifier=Modifier.fillMaxWidth()) {
                                 val name=Themes.firstOrNull{it.id==row.patch.themeId}?.title.orEmpty()
-                                Text("Tema: $name • ${row.patch.visible.size+row.patch.size} değer"+if(row.patch.order!=null) " • Raf sırası" else "")
+                                Text("Tema: $name • ${row.patch.visible.size+row.patch.size.size} değer"+if(row.patch.order!=null) " • Raf sırası" else "")
                             }
                         }
                     }
