@@ -171,7 +171,8 @@ internal fun DetailSourcePickerDialog(
     sources: List<MosaicMediaEntry>,
     chosen: MosaicMediaEntry,
     onSelect: (MosaicMediaEntry) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    matchLabel: (MosaicMediaEntry)->String = { "Kaynağı kontrol et" }
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -187,7 +188,9 @@ internal fun DetailSourcePickerDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Text("Kaynak kimlikleri ayrı korunur. Başlık benzerliği doğrulanmış aynı yayın anlamına gelmez.",fontSize=11.sp)
                     sources.forEachIndexed { srcIdx, item ->
+                        Text(matchLabel(item),fontSize=11.sp)
                         DetailButton(
                             detailTurkishLabel(item.sourceName.ifBlank { item.subtitle.ifBlank { "Kaynak" } }),
                             if (detailSourceKey(item) == detailSourceKey(chosen)) Icons.Rounded.CheckCircle else Icons.Rounded.PlayArrow,

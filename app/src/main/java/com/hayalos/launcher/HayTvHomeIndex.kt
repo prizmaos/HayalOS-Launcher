@@ -211,21 +211,25 @@ internal class HayTvHomeIndex private constructor(context: Context) :
         }
     }
 
-    /** Search the full index, not the 500-card launcher preview. */
-    fun matchDetails(kind:String,titles:List<String>,year:String,imdb:String):List<IptvHomeItem>{
-        val result=mutableListOf<IptvHomeItem>()
-        val clean=titles.filter{it.isNotBlank()}.distinct()
+    /** Bounded evidence-ranked search across the full index; no automatic source merging. */
+    fun matchDetails(kind:String,titles:List<String>,year:String,imdb:String,
+                     allowedSources:Set<String>?=null,locked:Set<String> = emptySet()):List<IptvHomeItem>{
+        if(allowedSources?.isEmpty()==true)return emptyList()
+        val query=HayTvDetailIdentityPolicy.Query(kind,titles,year,imdb)
+        val buckets=HayTvDetailIdentityPolicy.Match.entries.associateWith { mutableListOf<IptvHomeItem>() }
         readableDatabase.query("catalog",
             arrayOf("item_id","source_id","source_name","title","group_name","logo","kind","description","genre","release_year","rating","imdb_id","cast_names"),
-            "kind=? AND source_id<>?",arrayOf(kind,"builtin-stremio-cinemeta"),null,null,"source_id, position").use{c->
+            "kind=? AND source_id<>?",arrayOf(kind,"builtin-stremio-cinemeta"),null,null,"source_id, position, item_id").use{c->
             while(c.moveToNext()){
-                val other=HayalMediaDetailMetadata.imdbId(c.getString(11).ifBlank{c.getString(0)})
-                val match=if(imdb.isNotBlank()&&other.isNotBlank())imdb==other else
-                    clean.any{HayalMediaDetailMetadata.sameTitle(it,c.getString(3))}&&HayalMediaDetailMetadata.compatibleYear(year,c.getString(9))
-                if(match)result.add(IptvHomeItem(c.getString(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getString(5),c.getString(6),c.getString(7),c.getString(8),c.getString(9),c.getString(10),c.getString(11),c.getString(12)))
+                val itemId=c.getString(0); val sourceId=c.getString(1)
+                if(allowedSources!=null&&sourceId !in allowedSources||"$sourceId|$itemId" in locked)continue
+                val evidence=query.match(c.getString(6),c.getString(3),c.getString(9),c.getString(11),itemId)?:continue
+                val bucket=buckets.getValue(evidence)
+                if(bucket.size>=evidence.limit)continue
+                bucket.add(IptvHomeItem(itemId,sourceId,c.getString(2),c.getString(3),c.getString(4),c.getString(5),c.getString(6),c.getString(7),c.getString(8),c.getString(9),c.getString(10),c.getString(11),c.getString(12)))
             }
         }
-        return result
+        return HayTvDetailIdentityPolicy.Match.entries.flatMap{buckets.getValue(it)}
     }
 
     fun selected(ids: Set<String>): List<IptvHomeItem> {

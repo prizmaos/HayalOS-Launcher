@@ -157,8 +157,12 @@ internal fun HayalMediaDetailDialog(
     var highlightedEpisode by remember(activeMedia.id) { mutableIntStateOf(-1) }
     var showCast by remember(activeMedia.id) { mutableStateOf(false) }
     var synopsis by remember(activeMedia.id) { mutableStateOf(false) }
-    var sources by remember(activeMedia.id) { mutableStateOf(listOf(activeMedia)) }
-    var chosen by remember(activeMedia.id) { mutableStateOf(activeMedia) }
+    val detailIdentityKey = detailSourceKey(activeMedia)
+    var sources by remember(activeMedia.id,detailIdentityKey,openingProfile) { mutableStateOf(listOf(activeMedia)) }
+    var chosen by remember(activeMedia.id,detailIdentityKey,openingProfile) { mutableStateOf(activeMedia) }
+    var alternateSourceSnapshot by remember(activeMedia.id,detailIdentityKey,openingProfile) {
+        mutableStateOf<Map<String,IptvSource>>(emptyMap())
+    }
     var similarItems by remember(activeMedia.id) { mutableStateOf<List<MosaicMediaEntry>>(emptyList()) }
 
     var channel by remember(activeMedia.id) { mutableStateOf<IptvEntry?>(null) }
@@ -534,18 +538,37 @@ internal fun HayalMediaDetailDialog(
         }
     }
 
-    var catalogScanning by remember(activeMedia.id) { mutableStateOf(false) }
-    var catalogScanRevision by remember(activeMedia.id) { mutableIntStateOf(0) }
-    LaunchedEffect(activeMedia.id, metadata?.imdb, metadata?.originalTitle, metadata?.turkishTitle, catalogScanRevision) {
-        val imdb = metadata?.imdb.orEmpty().ifBlank { HayalMediaDetailMetadata.imdbId(activeMedia.imdbId) }
-        val titles = listOf(activeMedia.title, metadata?.originalTitle.orEmpty(), metadata?.turkishTitle.orEmpty()).filter { it.isNotBlank() }
-        val year = metadata?.year.orEmpty().ifBlank { activeMedia.releaseYear }
-        suspend fun scan() = withContext(Dispatchers.IO) {
-            HayTvHomeIndex.get(ctx).matchDetails(activeMedia.kind, titles, year, imdb).filter { item ->
-                HAYALOS_BUILTIN_IPTV_SOURCES.firstOrNull { it.id == item.sourceId }?.let {
-                    HayTvSourceConsent.builtInAllowed(ctx, it)
-                } ?: true
-            }.map { item ->
+    fun approvedAlternateSources():Map<String,IptvSource>{
+        if(AdvancedPrefs.get(ctx).profile!=openingProfile||!canManageHayTvSources(ctx))return emptyMap()
+        val builtIns=(HAYALOS_BUILTIN_IPTV_SOURCES+HAYALOS_OPEN_FILMS).filter{HayTvSourceConsent.builtInAllowed(ctx,it)}
+        val saved=IptvVault.load(ctx).filter{HayTvSourceConsent.accepted(ctx,it.address,it.type)}
+        return (builtIns+saved).distinct().groupBy{it.id}.mapNotNull{(id,items)->
+            items.singleOrNull()?.let{id to it}
+        }.toMap()
+    }
+    fun detailLocks()=ctx.getSharedPreferences("haytv_player",Context.MODE_PRIVATE)
+        .getStringSet("locked_channels",emptySet()).orEmpty()
+    val identityImdb = HayTvDetailIdentityPolicy.identity(activeMedia.imdbId)
+        ?: HayTvDetailIdentityPolicy.identity(metadata?.imdb.orEmpty()).orEmpty()
+    val identityTitles = listOf(activeMedia.title, metadata?.originalTitle.orEmpty(), metadata?.turkishTitle.orEmpty()).filter{it.isNotBlank()}
+    val identityYear = activeMedia.releaseYear.ifBlank { metadata?.year.orEmpty() }
+    val identityQuery = HayTvDetailIdentityPolicy.Query(activeMedia.kind,identityTitles,identityYear,identityImdb)
+    fun matchLabel(item:MosaicMediaEntry):String =
+        if(detailSourceKey(item)==detailIdentityKey) "Mevcut kaynak"
+        else identityQuery.match(item.kind,item.title,item.releaseYear,item.imdbId,item.sourceItemId)?.label
+            ?: "Kaynağı kontrol et"
+
+    var catalogScanning by remember(activeMedia.id,detailIdentityKey) { mutableStateOf(false) }
+    var catalogScanRevision by remember(activeMedia.id,detailIdentityKey) { mutableIntStateOf(0) }
+    LaunchedEffect(activeMedia.id,detailIdentityKey,openingProfile,identityImdb,identityTitles,identityYear,catalogScanRevision) {
+        val initial = if (activeMedia.sourceId.isNotBlank() && activeMedia.sourceId != "builtin-stremio-cinemeta" && activeMedia.sourceItemId.isNotBlank()) {
+            listOf(activeMedia)
+        } else if (activeMedia.intentUri.isNotBlank() || activeMedia.packageName.isNotBlank()) {
+            listOf(activeMedia.copy(sourceId = "", sourceItemId = ""))
+        } else emptyList()
+        suspend fun scan():Pair<Map<String,IptvSource>,List<MosaicMediaEntry>> = withContext(Dispatchers.IO) {
+            val allowed=approvedAlternateSources()
+            val matches=HayTvHomeIndex.get(ctx).matchDetails(activeMedia.kind,identityTitles,identityYear,identityImdb,allowed.keys,detailLocks()).map { item ->
                 activeMedia.copy(
                     id = item.id, title = item.title, sourceId = item.sourceId, sourceItemId = item.id,
                     sourceName = item.sourceName, subtitle = item.group, artwork = item.logo,
@@ -554,26 +577,23 @@ internal fun HayalMediaDetailDialog(
                     packageName = "", intentUri = "", streamUrl = ""
                 )
             }
+            allowed to matches
         }
-        val initial = if (activeMedia.sourceId.isNotBlank() && activeMedia.sourceId != "builtin-stremio-cinemeta" && activeMedia.sourceItemId.isNotBlank()) {
-            listOf(activeMedia)
-        } else if (activeMedia.intentUri.isNotBlank() || activeMedia.packageName.isNotBlank()) {
-            listOf(activeMedia.copy(sourceId = "", sourceItemId = ""))
-        } else emptyList()
-        fun show(matches: List<MosaicMediaEntry>) {
-            sources = (initial + matches).distinctBy(::detailSourceKey).ifEmpty { listOf(activeMedia) }
-            if (sources.none { detailSourceKey(it) == detailSourceKey(chosen) }) chosen = sources.first()
+        fun show(result:Pair<Map<String,IptvSource>,List<MosaicMediaEntry>>) {
+            if(AdvancedPrefs.get(ctx).profile!=openingProfile)return
+            alternateSourceSnapshot=result.first
+            sources=(initial+result.second).distinctBy(::detailSourceKey).ifEmpty{listOf(activeMedia)}
+            // Do not silently select a look-alike or any alternate provider.
+            if(sources.none{detailSourceKey(it)==detailSourceKey(chosen)})chosen=initial.firstOrNull()?:activeMedia
         }
-        val local = scan()
+        val local=scan()
         show(local)
-        if (!live && (local.isEmpty() || catalogScanRevision > 0)) {
-            catalogScanning = true
-            try {
-                kotlinx.coroutines.withTimeoutOrNull(35000L) { IptvHomeContentRepository.refreshCatalogsIfStale(ctx) }
+        if(!live&&local.first.isNotEmpty()&&(local.second.isEmpty()||catalogScanRevision>0)){
+            catalogScanning=true
+            try{
+                kotlinx.coroutines.withTimeoutOrNull(35000L){IptvHomeContentRepository.refreshCatalogsIfStale(ctx)}
                 show(scan())
-            } finally {
-                catalogScanning = false
-            }
+            }finally{catalogScanning=false}
         }
     }
 
@@ -648,13 +668,29 @@ internal fun HayalMediaDetailDialog(
         .ifEmpty { activeMedia.cast.split(',').map { it.trim() }.filter { it.isNotBlank() }.map { DetailActor(it) } }
     val description = if(synopsisLanguage=="tr")synopsisSource else translatedSynopsis
 
+    fun isOriginalSource(item:MosaicMediaEntry)=detailSourceKey(item)==detailIdentityKey ||
+        (item.sourceId.isBlank()&&item.id==activeMedia.id&&item.intentUri==activeMedia.intentUri&&item.packageName==activeMedia.packageName)
     fun canOpen(item: MosaicMediaEntry): Boolean {
         val allowed = HAYALOS_BUILTIN_IPTV_SOURCES.firstOrNull { it.id == item.sourceId }?.let {
             HayTvSourceConsent.builtInAllowed(ctx, it)
         } ?: true
-        return allowed && MediaDetailPresentation.canOpen(
+        val scopeAllowed=AdvancedPrefs.get(ctx).profile==openingProfile&&
+            (isOriginalSource(item)||(canManageHayTvSources(ctx)&&item.sourceId in alternateSourceSnapshot))
+        return scopeAllowed&&allowed&&MediaDetailPresentation.canOpen(
             item.sourceId, item.sourceItemId, item.packageName, item.intentUri, item.streamUrl
         )
+    }
+    fun freshSource(item:MosaicMediaEntry):Boolean{
+        if(!canOpen(item))return false
+        if(isOriginalSource(item))return true
+        val approved=approvedAlternateSources()[item.sourceId]?:return false
+        return approved==alternateSourceSnapshot[item.sourceId]&&
+            "${item.sourceId}|${item.sourceItemId}" !in detailLocks()&&
+            sources.singleOrNull{detailSourceKey(it)==detailSourceKey(item)}==item
+    }
+    fun selectDetailSource(item:MosaicMediaEntry){
+        if(freshSource(item))chosen=item
+        else Toast.makeText(ctx,"Kaynak veya erişim değişti; yeniden tarayın.",Toast.LENGTH_SHORT).show()
     }
     val canOpenChosen = canOpen(chosen)
     val canRecordChosen = live && chosen.sourceId.isNotBlank() && chosen.sourceItemId.isNotBlank() && canOpenChosen
@@ -667,8 +703,13 @@ internal fun HayalMediaDetailDialog(
     fun play() {
         if (!canOpenChosen) {
             stopTrailer()
-            if (live) infoDialog = true
+            if(playableSources.isNotEmpty())sourceDialog=true
+            else if (live) infoDialog = true
             else openExternalSearch(ctx, title)
+            return
+        }
+        if(!freshSource(chosen)){
+            Toast.makeText(ctx,"Kaynak veya erişim değişti; yeniden tarayın.",Toast.LENGTH_SHORT).show()
             return
         }
         stopTrailer()
@@ -2004,14 +2045,14 @@ internal fun HayalMediaDetailDialog(
                                         if (!canOpen(item)) return@forEachIndexed
                                         val active = detailSourceKey(item) == detailSourceKey(chosen)
                                         DetailButton(
-                                            label = detailTurkishLabel(item.sourceName.ifBlank { item.subtitle.ifBlank { "Kaynak" } }),
+                                            label = detailTurkishLabel(item.sourceName.ifBlank { item.subtitle.ifBlank { "Kaynak" } }) + " • " + matchLabel(item),
                                             icon = if (active) Icons.Rounded.CheckCircle else Icons.Rounded.PlayArrow,
                                             modifier = Modifier.widthIn(min = 140.dp),
                                             selected = active,
                                             focusKey = "detail_source_$srcIdx",
                                             contentId = detailSourceKey(item),
                                             focusIndex = srcIdx
-                                        ) { chosen = item }
+                                        ) { selectDetailSource(item) }
                                     }
                                 }
                             }
@@ -2236,8 +2277,9 @@ internal fun HayalMediaDetailDialog(
             mediaId = activeMedia.id,
             sources = playableSources,
             chosen = chosen,
-            onSelect = { chosen = it },
-            onDismiss = { sourceDialog = false }
+            onSelect = { selectDetailSource(it) },
+            onDismiss = { sourceDialog = false },
+            matchLabel = ::matchLabel
         )
     }
     program?.let { p ->

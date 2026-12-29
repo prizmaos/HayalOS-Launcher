@@ -114,4 +114,24 @@ class HayTvHomeIndexTest {
             assertEquals("series-a", index.page(sourceId = id, kind = "series").single().id)
         } finally { index.removeSource(id) }
     }
+    @Test
+    fun detailMatchesRankEvidenceBeforeAmbiguousAndExcludeLockedOrUnapprovedSources() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val index=HayTvHomeIndex.get(context)
+        val suffix=java.util.UUID.randomUUID().toString()
+        val original="match-original-"+suffix
+        val second="match-second-"+suffix
+        val hidden="match-hidden-"+suffix
+        val title="Fixture "+suffix
+        fun source(id:String)=IptvSource(id,"Fixture","m3u","https://example.invalid/list")
+        fun row(id:String,name:String,year:String="",imdb:String="")=
+            IptvEntry(id,name,"",kind="movie",releaseYear=year,imdbId=imdb)
+        try {
+            index.replaceSource(source(original),sequenceOf(row("weak",title),row("confirmed","Alternate title","2020","tt987654321"),row("locked",title,"2020")))
+            index.replaceSource(source(second),sequenceOf(row("year",title,"2020"),row("wrong",title,"2020","tt1111111")))
+            index.replaceSource(source(hidden),sequenceOf(row("hide",title,"2020","tt987654321")))
+            val found=index.matchDetails("movie",listOf(title),"2020","tt987654321",setOf(original,second),setOf("$original|locked"))
+            assertEquals(listOf("confirmed","year","weak"),found.map{it.id})
+        } finally { listOf(original,second,hidden).forEach(index::removeSource) }
+    }
 }
