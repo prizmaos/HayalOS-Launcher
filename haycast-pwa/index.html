@@ -685,6 +685,7 @@ html[data-remote-hand="right"] #pwaDrawer{inset:0 0 0 auto;padding-left:14px;pad
 <button type="button" data-jump="v8input">Klavye / Pad</button>
 <button type="button" data-jump="v8media">Medya</button>
 </nav>
+<div id="contextRemote" hidden aria-label="TV ekranına uygun hızlı kumanda" style="grid-column:1/-1;min-width:0;padding:6px 0"><small id="contextRemoteLabel" style="display:block;margin-bottom:5px"></small><div id="contextRemoteKeys" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:4px"></div></div>
 </div>
 <section class="v8group v8system"><div class="v8label">SİSTEM</div><div class="remote-topkeys"><button id="powerKey" class="v8power">⏻<small>GÜÇ</small></button><button data-action="device_home">⇥<small>CİHAZ</small></button><button data-action="mute">♪<small>SESSİZ</small></button><button data-action="quick_settings">⚙<small>AYAR</small></button></div></section>
 <section class="v8group v8main"><div class="v8label">ANA KUMANDA</div><section class="controlstage"><div class="rocker"><button data-action="vol_up">+</button><span class="v8rocklabel">SES</span><button data-action="vol_down">−</button></div><div class="dpad" aria-label="Yön kontrolü"><button data-action="up">▲</button><button data-action="left">◂</button><button class="ok" data-action="ok">OK</button><button data-action="right">▸</button><button data-action="down">▼</button></div><div class="rocker channelRocker"><button data-action="channel_next">+</button><span class="v8rocklabel">KANAL</span><button data-action="channel_prev">−</button></div><button id="frostPadMode" type="button" hidden aria-pressed="false">Yön tuşlarına geç</button></section><section class="navrow"><button data-action="back">↶ GERİ</button><button class="v8gold" data-action="home">⌂ ANA</button><button data-action="menu">☰ MENÜ</button><button data-action="recent">▣ SON</button><button data-action="search">⌕ ARA</button><button id="voiceKey">SESLE</button><button data-action="apps">▦ TÜMÜ</button><button data-action="favorite_toggle">☆ FAVORİ</button></section></section>
@@ -735,7 +736,7 @@ function newClientId(){return Array.from(crypto.getRandomValues(new Uint8Array(1
 function readStored(key){try{return localStorage.getItem(key)||''}catch{return ''}}
 function writeStored(key,value){try{localStorage.setItem(key,value)}catch{}}
 function removeStored(key){try{localStorage.removeItem(key)}catch{}}
-const pwaVersion='97';
+const pwaVersion='98';
 let notificationSummaryRequest=null, notificationSummarySequence=0;
 function clearNotificationSummary(message='Bildirim özeti kapalı.'){
  notificationSummarySequence++;notificationSummaryRequest?.abort();notificationSummaryRequest=null;
@@ -1037,6 +1038,45 @@ function setMirrorQuality(profile){if(!['auto','low','medium','high'].includes(p
 async function openSignalSocket(){const targetBase=base,targetToken=token;if(!approved||!grantedScopes.has('screen')||nativePending)return;if(localMode())return connectLocal();if(!token)return;if(signalConnecting||(signalSocket&&(signalSocket.readyState===WebSocket.OPEN||signalSocket.readyState===WebSocket.CONNECTING)))return;signalConnecting=true;try{const ticketResponse=await api('/signal-ticket',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const ticketData=await ticketResponse.json();if(!ticketResponse.ok||!ticketData.ticket)throw Error(ticketData.error||'Canlı aktarım bileti alınamadı');if(Array.isArray(ticketData.iceServers)&&ticketData.iceServers.length)signalIceServers=ticketData.iceServers;const u=new URL(base);u.protocol=u.protocol==='https:'?'wss:':'ws:';u.search='';u.searchParams.set('role','phone');u.searchParams.set('ticket',ticketData.ticket);if(nativePending||!approved||targetBase!==base||targetToken!==token||!grantedScopes.has('screen')){signalConnecting=false;return}const ws=new WebSocket(u);signalSocket=ws;ws.onopen=()=>{if(signalSocket!==ws)return;signalConnecting=false;signalReady=true;window.dispatchEvent(new CustomEvent('haycast-webrtc-status',{detail:{connected:true}}));status('Güvenli canlı aktarım sinyal bağlantısı hazır')};ws.onmessage=e=>{if(signalSocket!==ws)return;let data;try{data=JSON.parse(e.data)}catch{return}if(data.type==='webrtc_signal'&&['offer','answer','ice'].includes(data.kind)&&data.signal&&typeof data.signal==='object'){window.dispatchEvent(new CustomEvent('haycast-webrtc-signal',{detail:data}))}else if(data.type==='webrtc_signal_status'&&data.status==='tv_offline'){status('TV canlı aktarım için çevrimdışı')}};ws.onerror=()=>{if(signalSocket===ws)signalReady=false};ws.onclose=event=>{if(signalSocket!==ws)return;signalSocket=null;signalConnecting=false;signalReady=false;window.dispatchEvent(new CustomEvent('haycast-webrtc-status',{detail:{connected:false}}));if(event.code===4003){stopMirror(false);stopPhoneScreenShare(false);status('TV ekran izni kaldırıldı.');return}if(approved&&grantedScopes.has('screen'))signalRetryTimer=setTimeout(openSignalSocket,3000)}}catch(e){signalConnecting=false;status('Canlı aktarım sinyali: '+(e.message||'bağlantı hatası'));if(approved&&grantedScopes.has('screen'))signalRetryTimer=setTimeout(openSignalSocket,3000)}}
 window.HayCastSignal={connect:openSignalSocket,close:closeSignalSocket,send:sendWebRtcSignal,get connected(){return signalReady}};
 
+/* HAYCAST_CONTEXT_POLICY_BEGIN */
+function contextRemoteActions(state,scopes,guest){
+ if(!state||guest)return [];
+ if(state.page==='haytv'&&state.playerEnabled===true&&scopes.has('player')){
+  if(['live','tv','channel'].includes(state.kind))return [['play_pause','Oynat / Duraklat'],['channel_prev','Önceki kanal'],['channel_next','Sonraki kanal'],['epg','Yayın akışı'],['info','Bilgi']];
+  if(['radio','audio','music'].includes(state.kind))return [['play_pause','Oynat / Duraklat'],['item_prev','Önceki'],['item_next','Sonraki'],['stop','Durdur'],['info','Bilgi']];
+  if(['movie','film','series','episode','vod','video'].includes(state.kind))return [['play_pause','Oynat / Duraklat'],['seek_back','Geri sar'],['seek_forward','İleri sar'],['audio_track','Ses'],['subtitle_toggle','Altyazı']];
+  return [['play_pause','Oynat / Duraklat'],['item_prev','Önceki'],['item_next','Sonraki'],['info','Bilgi']];
+ }
+ if(state.page==='haybook'&&state.bookEnabled===true&&scopes.has('remote'))return [['book_previous','Önceki sayfa'],['book_next','Sonraki sayfa'],['book_read','Sesli oku'],['book_pause','Duraklat'],['book_library','Kitaplık']];
+ if(state.page==='home'&&scopes.has('remote'))return [['open_haytv','HayPlayer'],['open_haybook','HayBook'],['open_notifications','Bildirimler']].filter(([action])=>action!=='open_haytv'||state.playerEnabled===true).filter(([action])=>action!=='open_haybook'||state.bookEnabled===true);
+ if(state.page==='apps'&&scopes.has('apps'))return [['recent','Son uygulamalar'],['apps','Tüm uygulamalar']];
+ return [];
+}
+function batteryPresentation(b){
+ if(!b||typeof b.level!=='number'||!Number.isFinite(b.level)||b.level<0||b.level>1||typeof b.charging!=='boolean')return 'Telefon pili okunamadı';
+ return 'Telefon pili %'+Math.round(b.level*100)+(b.charging?' • şarj oluyor':' • pilden çalışıyor');
+}
+/* HAYCAST_CONTEXT_POLICY_END */
+let liveContextState=null,contextRemoteKey='';
+function paintContextRemote(){
+ const panel=$('contextRemote'),keys=$('contextRemoteKeys'),label=$('contextRemoteLabel');
+ if(!panel||!keys||!label)return;
+ const state=approved&&!guestSession&&(grantedScopes.has('remote')||grantedScopes.has('player'))?liveContextState:null;
+ const items=contextRemoteActions(state,grantedScopes,!!guestSession);
+ const signature=JSON.stringify([state?.page,items]);
+ if(signature===contextRemoteKey)return;contextRemoteKey=signature;keys.replaceChildren();panel.hidden=!items.length;
+ if(!items.length)return;
+ label.textContent=({haytv:'HayPlayer',haybook:'HayBook',home:'Ana ekran',apps:'Uygulamalar'}[state.page]||'TV')+' • Ekrana uygun kontroller';
+ for(const [action,name] of items){const b=document.createElement('button');b.type='button';b.textContent=name;b.style.cssText='flex:0 0 auto;min-height:34px;white-space:nowrap';b.onclick=()=>{if(approved&&!guestSession&&contextRemoteActions(liveContextState,grantedScopes,false).some(([a])=>a===action))command(action)};keys.append(b)}
+}
+async function readPhoneBattery(){
+ const box=$('phoneBatteryStatus'),button=$('phoneBatteryRead');if(!box||!button)return;
+ if(typeof navigator.getBattery!=='function'){box.textContent='Bu tarayıcı telefon pil bilgisini sunmuyor.';return}
+ button.disabled=true;box.textContent='Telefon pil bilgisi okunuyor…';
+ try{const battery=await navigator.getBattery();if($('phoneBatteryStatus')===box)box.textContent=batteryPresentation(battery)}
+ catch{if($('phoneBatteryStatus')===box)box.textContent='Telefon pili okunamadı'}
+ finally{if($('phoneBatteryRead')===button)button.disabled=false}
+}
 const jumps = $('remoteJump').querySelectorAll('button');
 function updateJumps(){
  for(const button of jumps) button.hidden=document.querySelector('.remote-shell .'+button.dataset.jump).hidden;
@@ -1065,7 +1105,7 @@ function guestRemainingLabel(now=performance.now()){
  return 'Misafir • '+Math.max(0,Math.ceil((guestSession.deadline-now)/60000))+' dk';
 }
 /* HAYCAST_GUEST_CLIENT_END */
-function applyGrantedScopes(){if(!approved||!grantedScopes.has('media'))invalidateMediaTransfer();if(!approved||!grantedScopes.has('notifications')){clearNotificationSummary('İzin yok. TV’de cihaz izinlerini kontrol edin.');disableNotificationWatch()}const pending=!approved;document.querySelectorAll('[data-action]').forEach(b=>{const a=b.dataset.action,required=commandScope(a);const moduleClosed=(!tvPlayerEnabled&&['open_haytv','epg','pip','sources','channel_prev','channel_next','favorite_toggle','lock_controls'].includes(a))||(!tvBookEnabled&&(a==='open_haybook'||a.startsWith('book_')));b.hidden=!pending&&(!grantedScopes.has(required)||moduleClosed||guestSession&&!guestActionAllowed(a))});const featureScopes={files:'media',record:'screen',control:'screen',cast:'media',apps:'apps',playercast:'media',content:'content',gamepad:'remote',other:'remote'};document.querySelectorAll('[data-open]').forEach(b=>{const scope=featureScopes[b.dataset.open];if(scope)b.hidden=!pending&&(!grantedScopes.has(scope)||!!guestSession)});const remote=pending||grantedScopes.has('remote'),fullRemote=remote&&!guestSession,screen=pending||grantedScopes.has('screen'),player=pending||grantedScopes.has('player'),apps=pending||grantedScopes.has('apps');$('haybookRemote').hidden=!fullRemote||!pending&&!tvBookEnabled;document.querySelector('.controlstage').hidden=!remote;document.querySelector('.navrow').hidden=![...document.querySelectorAll('.navrow button')].some(b=>!b.hidden);document.querySelector('.mediaRow').hidden=!player;$('numbers').hidden=!remote;$('keyboard').hidden=!fullRemote;$('shortcuts').hidden=!apps;$('remoteSnapshot').hidden=!screen;$('voice').hidden=!fullRemote;$('power').hidden=!fullRemote;$('powerKey').hidden=!fullRemote;$('voiceKey').hidden=!fullRemote;document.querySelector('.now').hidden=false;$('touchpad').hidden=!fullRemote;$('text').parentElement.hidden=!fullRemote;document.querySelector('.inputdesk').hidden=!fullRemote;$('inputToggle').hidden=!fullRemote;if(!fullRemote)setInputFold(false);document.querySelector('.v8input').hidden=!fullRemote;document.querySelector('.v8numbers').hidden=!remote;document.querySelector('.v8media').hidden=!player&&!remote&&!(apps&&document.querySelector('.remote-shell[data-reference-layout]'));document.querySelector('.v8main').hidden=!remote&&!apps&&!player;document.querySelector('.v8system').hidden=!remote&&!player;document.querySelector('.v8apps').hidden=!remote&&!apps;document.querySelector('.v8split').style.gridTemplateColumns=remote&&(remote||apps)?'':'1fr';const refShortcuts=document.querySelector('.reference-shortcuts');if(refShortcuts)refShortcuts.hidden=!apps;const refMode=$('referenceMosaicMode');if(refMode)refMode.hidden=!remote;updateJumps()}
+function applyGrantedScopes(){if(!approved||!grantedScopes.has('media'))invalidateMediaTransfer();if(!approved||!grantedScopes.has('notifications')){clearNotificationSummary('İzin yok. TV’de cihaz izinlerini kontrol edin.');disableNotificationWatch()}const pending=!approved;document.querySelectorAll('[data-action]').forEach(b=>{const a=b.dataset.action,required=commandScope(a);const moduleClosed=(!tvPlayerEnabled&&['open_haytv','epg','pip','sources','channel_prev','channel_next','favorite_toggle','lock_controls'].includes(a))||(!tvBookEnabled&&(a==='open_haybook'||a.startsWith('book_')));b.hidden=!pending&&(!grantedScopes.has(required)||moduleClosed||guestSession&&!guestActionAllowed(a))});const featureScopes={files:'media',record:'screen',control:'screen',cast:'media',apps:'apps',playercast:'media',content:'content',gamepad:'remote',other:'remote'};document.querySelectorAll('[data-open]').forEach(b=>{const scope=featureScopes[b.dataset.open];if(scope)b.hidden=!pending&&(!grantedScopes.has(scope)||!!guestSession)});const remote=pending||grantedScopes.has('remote'),fullRemote=remote&&!guestSession,screen=pending||grantedScopes.has('screen'),player=pending||grantedScopes.has('player'),apps=pending||grantedScopes.has('apps');$('haybookRemote').hidden=!fullRemote||!pending&&!tvBookEnabled;document.querySelector('.controlstage').hidden=!remote;document.querySelector('.navrow').hidden=![...document.querySelectorAll('.navrow button')].some(b=>!b.hidden);document.querySelector('.mediaRow').hidden=!player;$('numbers').hidden=!remote;$('keyboard').hidden=!fullRemote;$('shortcuts').hidden=!apps;$('remoteSnapshot').hidden=!screen;$('voice').hidden=!fullRemote;$('power').hidden=!fullRemote;$('powerKey').hidden=!fullRemote;$('voiceKey').hidden=!fullRemote;document.querySelector('.now').hidden=false;$('touchpad').hidden=!fullRemote;$('text').parentElement.hidden=!fullRemote;document.querySelector('.inputdesk').hidden=!fullRemote;$('inputToggle').hidden=!fullRemote;if(!fullRemote)setInputFold(false);document.querySelector('.v8input').hidden=!fullRemote;document.querySelector('.v8numbers').hidden=!remote;document.querySelector('.v8media').hidden=!player&&!remote&&!(apps&&document.querySelector('.remote-shell[data-reference-layout]'));document.querySelector('.v8main').hidden=!remote&&!apps&&!player;document.querySelector('.v8system').hidden=!remote&&!player;document.querySelector('.v8apps').hidden=!remote&&!apps;document.querySelector('.v8split').style.gridTemplateColumns=remote&&(remote||apps)?'':'1fr';const refShortcuts=document.querySelector('.reference-shortcuts');if(refShortcuts)refShortcuts.hidden=!apps;const refMode=$('referenceMosaicMode');if(refMode)refMode.hidden=!remote;updateJumps();paintContextRemote()}
 const playerCommandScopes=new Set(['epg','pip','sources','tools','library','settings','search','mute','play_pause','prev','next','channel_prev','channel_next','item_prev','item_next','seek_back','seek_forward','aspect','subtitle_toggle','audio_track','sleep_timer','speed','quality','lock_controls','info','favorite_toggle','stop','page_next','page_prev']);
 function commandScope(action){return playerCommandScopes.has(action)?'player':['apps','recent','open_hayapps','open_haygame'].includes(action)?'apps':'remote'}
 function setInputFold(open){const el=$('inputFold');if(!open&&el.contains(document.activeElement))$('inputToggle').focus({preventScroll:true});if(!open){document.documentElement.classList.remove('v8keyboardFull');$('v8Expand').textContent='⛶'}el.hidden=!open;el.inert=!open;$('inputToggle').setAttribute('aria-expanded',String(open));$('inputToggle').textContent='KLAVYE & TOUCHPAD　'+(open?'⌃':'⌄');if(open&&pwaPrefs.motion&&el.animate)el.animate([{opacity:0,transform:'translateY(-5px)'},{opacity:1,transform:'none'}],{duration:160});}
@@ -1108,7 +1148,24 @@ function diagnosticWarningCode(code){
  return typeof code==='string'&&Object.prototype.hasOwnProperty.call(diagnosticWarningLabels,code)?code:'other';
 }
 function diagnosticWarningLabel(code){return diagnosticWarningLabels[diagnosticWarningCode(code)]}
+/* HAYCAST_DIAG_ARCHIVE_BEGIN */
+const diagArchiveOptKey='haycast_diag_archive_enabled_v1',diagArchiveKey='haycast_diag_archive_v1',diagArchiveLimit=40,diagArchiveTtl=7*86400000;
+function parseDiagArchive(raw,now){
+ if(typeof raw!=='string'||raw.length>16000||!Number.isSafeInteger(now))return [];
+ try{const rows=JSON.parse(raw);if(!Array.isArray(rows)||rows.length>diagArchiveLimit)return [];
+ return rows.filter(row=>row&&typeof row==='object'&&Object.keys(row).sort().join(',')==='at,code,count'&&Object.prototype.hasOwnProperty.call(diagnosticWarningLabels,row.code)&&Number.isSafeInteger(row.at)&&row.at<=now&&row.at>=now-diagArchiveTtl&&Number.isInteger(row.count)&&row.count>=1&&row.count<=9999).map(({code,at,count})=>({code,at,count})).sort((a,b)=>b.at-a.at)}catch{return []}
+}
+function updateDiagArchive(rows,code,now){
+ const next=parseDiagArchive(JSON.stringify(rows),now);const safe=diagnosticWarningCode(code);
+ if(next[0]?.code===safe){next[0].count=Math.min(9999,next[0].count+1);next[0].at=now}
+ else next.unshift({code:safe,at:now,count:1});
+ return next.slice(0,diagArchiveLimit);
+}
+/* HAYCAST_DIAG_ARCHIVE_END */
+function archiveDiagEnabled(){return typeof readStored==='function'&&readStored(diagArchiveOptKey)==='1'}
+function recordDiagArchive(code){if(!archiveDiagEnabled())return;const now=Date.now();writeStored(diagArchiveKey,JSON.stringify(updateDiagArchive(parseDiagArchive(readStored(diagArchiveKey),now),code,now)))}
 function recordDiagError(code){
+ recordDiagArchive(code);
  const safeCode=diagnosticWarningCode(code);
  const t=new Date();const stamp=String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0')+':'+String(t.getSeconds()).padStart(2,'0');
  if(remoteErrorLog.length&&remoteErrorLog[0].code===safeCode){remoteErrorLog[0].count=Math.min(9999,remoteErrorLog[0].count+1);remoteErrorLog[0].time=stamp;return}
@@ -1213,7 +1270,7 @@ async function forgetConnection(){
  return confirmed;
 }
 $('endSession').onclick=()=>forgetConnection();
-function setDisconnected(message,diagnostic='connection'){cancelRemoteInput();shortcutEpoch++;clearQualitySamples();invalidateMediaTransfer();cancelConnectionDiagnostic();referenceLastVolume=null;const meter=$('referenceVolumeMeter');if(meter)meter.hidden=true;const hadSession=approved;approved=false;guestSession=null;tvThemeId='';tvStyleHint='';tvPlayerEnabled=true;tvBookEnabled=true;applyPrefs();sessionHeader();grantedScopes.clear();shortcutApps=[];renderShortcuts();if(hadSession){stopConnectionStreams();triggerHaptic('disconnect')}applyGrantedScopes();setNow(message);commandFeedback(message,true,!hadSession,diagnostic)}
+function setDisconnected(message,diagnostic='connection'){cancelRemoteInput();shortcutEpoch++;liveContextState=null;clearQualitySamples();invalidateMediaTransfer();cancelConnectionDiagnostic();referenceLastVolume=null;const meter=$('referenceVolumeMeter');if(meter)meter.hidden=true;const hadSession=approved;approved=false;guestSession=null;tvThemeId='';tvStyleHint='';tvPlayerEnabled=true;tvBookEnabled=true;applyPrefs();sessionHeader();grantedScopes.clear();shortcutApps=[];renderShortcuts();if(hadSession){stopConnectionStreams();triggerHaptic('disconnect')}applyGrantedScopes();setNow(message);commandFeedback(message,true,!hadSession,diagnostic)}
 function normalizeConnectionAddress(raw){
  const u=new URL(raw);if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw Error('Geçerli HayCast bağlantı adresi girin');
  const relay=u.pathname.match(/^\/v1\/[^/]+/);
@@ -1307,13 +1364,14 @@ async function refreshStatus(){
   const r=await api('/status',{signal:controller.signal});
   if(target!==base||session!==token||qualityEpoch!==shortcutEpoch||!approved)return;
   if(r.status===503){setDisconnected('TV çevrimdışı • yeniden bağlanılıyor');return}
-  if(!r.ok){if(grantedScopes.has('player'))setNow('TV bağlı • Player durumu alınamadı');return}
+  if(!r.ok){liveContextState=null;paintContextRemote();if(grantedScopes.has('player'))setNow('TV bağlı • Player durumu alınamadı');return}
   const state=await r.json();
   if(target!==base||session!==token||qualityEpoch!==shortcutEpoch||!approved||(!grantedScopes.has('remote')&&!grantedScopes.has('player')))return;
   const theme=typeof state.themeId==='string'&&Object.prototype.hasOwnProperty.call(tvRemoteStyles,state.themeId)?state.themeId:'';
   if(tvThemeId!==theme||theme&&tvStyleHint){tvThemeId=theme;if(theme)tvStyleHint='';applyPrefs();applyGrantedScopes()}
   const playerEnabled=state.playerEnabled!==false,bookEnabled=state.bookEnabled!==false;
   if(playerEnabled!==tvPlayerEnabled||bookEnabled!==tvBookEnabled){tvPlayerEnabled=playerEnabled;tvBookEnabled=bookEnabled;applyGrantedScopes()}
+  liveContextState={page:state.page,kind:grantedScopes.has('player')?state.kind:'',playerEnabled:state.playerEnabled===true,bookEnabled:state.bookEnabled===true};paintContextRemote();
   const labels={home:'Ana ekran',haytv:'HayPlayer',haybook:'HayBook',haycast:'HayCast',apps:'Uygulamalar',settings:'Ayarlar',other:'HayalOS'};
   const page=labels[state.page]||'HayalOS';
   const canPlayer=grantedScopes.has('player');
@@ -1334,7 +1392,7 @@ async function refreshStatus(){
   if(typeof state.tvName==='string'&&state.tvName)sessionHeader(state.tvName.slice(0,80),rtt);
   const bookPage=bookPagePresentation(state,grantedScopes.has('remote'));
   setNow([page,...media,...(bookPage?[bookPage]:[]),rtt+' ms'].join(' • '));
- }catch(e){if(target===base&&session===token&&qualityEpoch===shortcutEpoch&&approved)setNow('TV durum bilgisi alınamadı');}
+ }catch(e){if(target===base&&session===token&&qualityEpoch===shortcutEpoch&&approved){liveContextState=null;paintContextRemote();setNow('TV durum bilgisi alınamadı')}}
  finally{clearTimeout(timeout);statusBusy=false}
 }
 const shortcutDefaults=[['YouTube',/youtube/i],['Netflix',/netflix/i],['Prime Video',/prime video|amazon.*video/i],['Disney+',/disney/i],['Spotify',/spotify/i],['Stremio',/stremio/i],['Inat TV',/inat/i],['TVMate',/tivimate|tvmate/i],['CloudStream',/cloudstream/i]];
@@ -1556,7 +1614,7 @@ function buildDiagSummary(){
  return lines.join('\n');
 }
 function showConnectionDiagnostics(){
- openBound('BAĞLANTI TANISI','<div class="dialogGrid"><div id="connectionDiagnosticRoute" class="wide v8card"></div><div id="connectionQualityGraph" class="wide v8card" aria-label="Son bağlantı ölçümleri"></div><div id="connectionDiagnosticResult" class="wide v8card" role="status" aria-live="polite">Test başlatılmadı. TV’ye kontrol komutu gönderilmez.</div><div id="connectionErrorHistory" class="wide v8card" aria-label="Son bağlantı ve komut uyarıları"></div><button class="wide" id="startConnectionDiagnostic">BAĞLANTIYI TEST ET</button><button class="wide" id="copyDiagSummary">TANILAMA ÖZETİNİ KOPYALA</button><button class="wide" id="clearDiagErrors">UYARI KAYDINI TEMİZLE</button><button class="wide" id="returnConnectionDiagnostic">BAĞLANTIYA DÖN</button></div><p class="muted">Grafik mevcut eşleşme ve TV durum HTTP yanıtlarını ayrı gösterir; otomatik ek ağ sorgusu yapmaz, bağlantı kesilince silinir. Uyarı kaydı yalnız bellekte sabit hata kategorileri ve saat/sayı olarak tutulur; ham hata metni, adres, IP, kod ve token kayda alınmaz. Elle test en fazla üç sorgu yapar. Bu değerler video gecikmesi veya internet hızı değildir.</p>');
+ openBound('BAĞLANTI TANISI','<div class="dialogGrid"><div id="connectionDiagnosticRoute" class="wide v8card"></div><div id="connectionQualityGraph" class="wide v8card" aria-label="Son bağlantı ölçümleri"></div><div id="connectionDiagnosticResult" class="wide v8card" role="status" aria-live="polite">Test başlatılmadı. TV’ye kontrol komutu gönderilmez.</div><div id="connectionErrorHistory" class="wide v8card" aria-label="Son bağlantı ve komut uyarıları"></div><button class="wide" id="startConnectionDiagnostic">BAĞLANTIYI TEST ET</button><button class="wide" id="copyDiagSummary">TANILAMA ÖZETİNİ KOPYALA</button><button class="wide" id="clearDiagErrors">UYARI KAYDINI TEMİZLE</button><div class="wide v8card"><label><input type="checkbox" id="diagArchiveOpt"> 7 günlük yerel uyarı geçmişi</label><p class="muted">İsteğe bağlı • en fazla 40 kayıt • sadece kategori, tarih ve tekrar sayısı.</p><label for="diagArchiveFilter">Kategori</label><select id="diagArchiveFilter"></select><div id="diagArchiveRows"></div></div><button class="wide" id="returnConnectionDiagnostic">BAĞLANTIYA DÖN</button></div><p class="muted">Grafik mevcut eşleşme ve TV durum HTTP yanıtlarını ayrı gösterir; otomatik ek ağ sorgusu yapmaz, bağlantı kesilince silinir. Anlık uyarı kaydı bellekte tutulur. İsteğe bağlı geçmiş yalnız sabit kategori, tarih ve sayı olarak bu cihazda saklanır; ham hata metni, adres, IP, kod ve token kayda alınmaz. Elle test en fazla üç sorgu yapar. Bu değerler video gecikmesi veya internet hızı değildir.</p>');
  const label=$('connectionDiagnosticRoute'),result=$('connectionDiagnosticResult'),button=$('startConnectionDiagnostic');
  const route=()=>{
   if(!base)return 'TV adresi yok';
@@ -1569,7 +1627,13 @@ function showConnectionDiagnostics(){
   try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);status('Gizlilik filtreli tanılama özeti kopyalandı.');return}}catch{}
   result.style.whiteSpace='pre-line';result.textContent=text;status('Pano kullanılamıyor; özet yukarıdaki alana yazıldı.');
  };
- $('clearDiagErrors').onclick=()=>{remoteErrorLog.length=0;paintDiagErrors();status('Uyarı kaydı temizlendi.')};
+ const archiveOpt=$('diagArchiveOpt'),archiveFilter=$('diagArchiveFilter'),archiveRows=$('diagArchiveRows');
+ archiveOpt.checked=archiveDiagEnabled();
+ for(const [value,name] of [['all','Tüm kategoriler'],...Object.entries(diagnosticWarningLabels)]){const option=document.createElement('option');option.value=value;option.textContent=name;archiveFilter.append(option)}
+ function paintArchive(){archiveRows.replaceChildren();archiveFilter.disabled=!archiveOpt.checked;if(!archiveOpt.checked){archiveRows.textContent='Yerel geçmiş kapalı.';return}const rows=parseDiagArchive(readStored(diagArchiveKey),Date.now());writeStored(diagArchiveKey,JSON.stringify(rows));const visible=rows.filter(row=>archiveFilter.value==='all'||row.code===archiveFilter.value);if(!visible.length){archiveRows.textContent='Kayıt bulunamadı.';return}for(const row of visible){const el=document.createElement('p');el.textContent=new Date(row.at).toLocaleString('tr-TR')+' • '+diagnosticWarningLabel(row.code)+(row.count>1?' (×'+row.count+')':'');archiveRows.append(el)}}
+ archiveOpt.onchange=()=>{if(archiveOpt.checked)writeStored(diagArchiveOptKey,'1');else{removeStored(diagArchiveOptKey);removeStored(diagArchiveKey)}archiveOpt.checked=archiveDiagEnabled();paintArchive()};
+ archiveFilter.onchange=paintArchive;paintArchive();
+ $('clearDiagErrors').onclick=()=>{remoteErrorLog.length=0;removeStored(diagArchiveKey);paintDiagErrors();paintArchive();status('Uyarı kaydı temizlendi.')};
  label.textContent=route()+' • '+(approved?'Eşleşme onaylı':'Eşleşme gerekli')+' • '+(navigator.onLine===false?'Tarayıcı çevrimdışı':'Tarayıcı ağ bağlantısı bildiriyor');
  $('returnConnectionDiagnostic').onclick=()=>openBound('TV BAĞLANTISI',connectionPanel());
  button.onclick=async()=>{
@@ -1592,8 +1656,8 @@ function showConnectionDiagnostics(){
  };
 }
 
-function connectionPanel(){return '<div class="dialogGrid"><input class="wide" id="baseInput" inputmode="url" placeholder="TV / HTTPS röle adresi" value="'+base.replace(/"/g,'&quot;')+'"><input class="wide" id="tokenInput" autocomplete="off" placeholder="Eşleştirme kodu / token"><button class="wide" id="connectBtn">GÜVENLİ BAĞLAN / EŞLEŞTİR</button><button class="wide" id="scanQrBtn">TV QR KODUNU OKUT</button><button class="wide" id="bleBtn">Bluetooth BLE ile TV bul</button><button class="wide" id="connectionDiagnostics">BAĞLANTI TANISI</button></div><p class="muted">TV ekranındaki QR kodunu okutun. Telefon/tablet bağlantısı TV üzerinden ayrı ayrı onaylanır. HTTPS rölesi önerilir. Yerel HTTP şifrelenmez; yalnız güvendiğiniz özel ağda kullanın. Ortak Wi-Fi ağlarında kullanmayın.</p>'}
-function bindDialog(){const diag=$('connectionDiagnostics');if(diag)diag.onclick=showConnectionDiagnostics;const c=$('connectBtn');if(c)c.onclick=()=>connect(true);const b=$('bleBtn');if(b)b.onclick=discoverBle;const q=$('scanQrBtn');if(q)q.onclick=scanQr;bindFileReview();const shareLinkButton=$('shareLinkBtn');if(shareLinkButton)shareLinkButton.onclick=sendShareLink;const refresh=$('refreshFiles');if(refresh)refresh.onclick=refreshFiles;const cancel=$('cancelTransferBtn');if(cancel)cancel.onclick=cancelTransfer;const cast=$('castSend');if(cast)cast.onclick=sendCast;const powerBtn=$('powerDialog');if(powerBtn)powerBtn.onclick=()=>{closeDialog();command('power')};const record=$('recordPreview');if(record)record.onclick=recordPreview;const startTv=$('startTvRecord');if(startTv)startTv.onclick=startTvRecording;const stopTv=$('stopTvRecord');if(stopTv)stopTv.onclick=stopTvRecording;const snap=$('snap');if(snap)snap.onclick=snapshot;const mirror=$('mirrorToggle');if(mirror)mirror.onclick=startMirror;const share=$('sharePhoneScreen');if(share)share.onclick=startPhoneScreenShare;const stop=$('stopRecord');if(stop)stop.onclick=stopPreviewRecord;const sendTxt=$('sendTextDialog');if(sendTxt)sendTxt.onclick=sendText}
+function connectionPanel(){return '<div class="dialogGrid"><input class="wide" id="baseInput" inputmode="url" placeholder="TV / HTTPS röle adresi" value="'+base.replace(/"/g,'&quot;')+'"><input class="wide" id="tokenInput" autocomplete="off" placeholder="Eşleştirme kodu / token"><button class="wide" id="connectBtn">GÜVENLİ BAĞLAN / EŞLEŞTİR</button><button class="wide" id="scanQrBtn">TV QR KODUNU OKUT</button><button class="wide" id="bleBtn">Bluetooth BLE ile TV bul</button><button class="wide" id="connectionDiagnostics">BAĞLANTI TANISI</button><div id="phoneBatteryStatus" class="wide status" role="status">Telefon pili okunmadı • yalnız bu cihazda gösterilir.</div><button class="wide" id="phoneBatteryRead">TELEFON PİLİNİ OKU</button></div><p class="muted">TV ekranındaki QR kodunu okutun. Telefon/tablet bağlantısı TV üzerinden ayrı ayrı onaylanır. HTTPS rölesi önerilir. Yerel HTTP şifrelenmez; yalnız güvendiğiniz özel ağda kullanın. Ortak Wi-Fi ağlarında kullanmayın.</p>'}
+function bindDialog(){const battery=$('phoneBatteryRead');if(battery)battery.onclick=readPhoneBattery;const diag=$('connectionDiagnostics');if(diag)diag.onclick=showConnectionDiagnostics;const c=$('connectBtn');if(c)c.onclick=()=>connect(true);const b=$('bleBtn');if(b)b.onclick=discoverBle;const q=$('scanQrBtn');if(q)q.onclick=scanQr;bindFileReview();const shareLinkButton=$('shareLinkBtn');if(shareLinkButton)shareLinkButton.onclick=sendShareLink;const refresh=$('refreshFiles');if(refresh)refresh.onclick=refreshFiles;const cancel=$('cancelTransferBtn');if(cancel)cancel.onclick=cancelTransfer;const cast=$('castSend');if(cast)cast.onclick=sendCast;const powerBtn=$('powerDialog');if(powerBtn)powerBtn.onclick=()=>{closeDialog();command('power')};const record=$('recordPreview');if(record)record.onclick=recordPreview;const startTv=$('startTvRecord');if(startTv)startTv.onclick=startTvRecording;const stopTv=$('stopTvRecord');if(stopTv)stopTv.onclick=stopTvRecording;const snap=$('snap');if(snap)snap.onclick=snapshot;const mirror=$('mirrorToggle');if(mirror)mirror.onclick=startMirror;const share=$('sharePhoneScreen');if(share)share.onclick=startPhoneScreenShare;const stop=$('stopRecord');if(stop)stop.onclick=stopPreviewRecord;const sendTxt=$('sendTextDialog');if(sendTxt)sendTxt.onclick=sendText}
 function openBound(title,html){openDialog(title,html);bindDialog()}
 function simpleButtons(items){return '<div class="dialogGrid">'+items.map(x=>'<button data-dialog-action="'+x[1]+'">'+x[0]+'</button>').join('')+'</div>'}
 function showApps(){openBound('UYGULAMALAR • SON UYGULAMALAR','<div class="dialogGrid"><button class="wide" id="openSystemRecents">TV SON UYGULAMALAR EKRANINI AÇ</button><button class="wide" id="reloadAppList">YÜKLÜ UYGULAMALARI YENİLE</button><div id="remoteAppList" class="list wide">Uygulamalar yükleniyor…</div><div id="appManageStatus" class="status wide"></div></div><p class="muted">Açık görevler penceresi Android’in kendi son uygulamalar ekranıdır. Uygulamayı kapatmak için TV ekranındaki görev kartını seçip sistemin kapatma hareketini kullanın. Android, başka uygulamaları uzaktan zorla durdurmaya normal uygulamalara izin vermez.</p>');const recent=$('openSystemRecents');if(recent)recent.onclick=()=>command('recent');const reload=$('reloadAppList');if(reload)reload.onclick=loadRemoteApps;loadRemoteApps();}
@@ -1837,6 +1901,7 @@ function hayCastCapabilities(f){
   row('qr','Kamerayla QR algılama',f.qr,true,'Kamera izni gerekiyor; yoksa telefonun kamera uygulamasıyla okut.'),
   row('bluetooth','Bluetooth tarama',f.bluetooth,true,'Gerçek TV cihaz keşfi ve izin denenmedi.'),
   row('gamepad','Gamepad girişleri',f.gamepad,false,'API desteği; fiziksel kontrolcünün bağlandığını göstermez.'),
+  row('battery','Telefon pil durumu',f.battery,true,'Gerçek seviye yalnız bağlantı ekranından okunur; TV’ye gönderilmez.'),
   row('haptics','Titreşim geribildirimi',f.vibration,false,'Cihaz ve tarayıcı titreşim politikasına bağlı.'),
   row('wake','Ekranı açık tutma',f.wakeLock,true,'Tarayıcı izin ve güç politikasına bağlıdır.'),
   row('notify','Tarayıcı bildirim API',f.notifications,true,'HayCast şu anda yalnız izinli TV bildirim özeti gösterir; arka plan push kurulmuş sayılmaz.')
@@ -1849,7 +1914,7 @@ function showPwaCapabilities(){
   clipboard:typeof navigator.clipboard?.readText==='function',speech:!!(window.SpeechRecognition||window.webkitSpeechRecognition),
   screenCapture:typeof navigator.mediaDevices?.getDisplayMedia==='function',webRtc:typeof window.RTCPeerConnection==='function',mediaRecorder:typeof window.MediaRecorder==='function',
   qr:typeof navigator.mediaDevices?.getUserMedia==='function'&&'BarcodeDetector'in window,bluetooth:!!navigator.bluetooth,gamepad:typeof navigator.getGamepads==='function',
-  vibration:typeof navigator.vibrate==='function',wakeLock:'wakeLock'in navigator,notifications:'Notification'in window};
+  battery:typeof navigator.getBattery==='function',vibration:typeof navigator.vibrate==='function',wakeLock:'wakeLock'in navigator,notifications:'Notification'in window};
  const rows=hayCastCapabilities(facts);
  openDialog('CİHAZ VE TARAYICI UYUMLULUĞU','<div class="v8card" id="capabilityContext"></div><div class="list" id="capabilityRows"></div><p class="muted">Bu ekran yalnız API varlığını ve güvenli bağlamı kontrol eder. Kamera, mikrofon, dosya veya TV izni istemez; gerçek cihaz desteğini garanti etmez.</p>');
  $('capabilityContext').textContent=(secure?'Güvenli HTTPS bağlamı':'Güvenli olmayan yerel HTTP bağlamı')+' • '+(approved?'TV bağlı':'TV bağlantısı yok')+' • '+(facts.installed?'Kurulu PWA':'Tarayıcı');
