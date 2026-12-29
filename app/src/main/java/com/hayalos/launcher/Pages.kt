@@ -1388,14 +1388,13 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
             lastOperation = "Uygulama korumalı, devre dışı, durdurulmuş veya durumu doğrulanamıyor."
             return
         }
-        if (HayalShizukuAccess.permissionGranted()) {
+        if (HayalShizukuAccess.permissionGranted() && evidenceMap[app.pkg]==AppRuntimeEvidence.PROCESS_ACTIVE) {
             operationBusy = true
-            lastOperation = "${app.label} • Durdurma doğrulanıyor…"
+            lastOperation = "${app.label} • Güncel süreç doğrulanıyor…"
             scope.launch {
                 try {
-                    val stopped = withContext(Dispatchers.IO) { HayalShizukuAccess.forceStop(ctx, app.pkg) }
-                    lastOperation = if (stopped) "${app.label} • Shizuku ile durduruldu ve doğrulandı."
-                        else "${app.label} • Durdurma doğrulanamadı; Android uygulama bilgilerini elle açabilirsin."
+                    val result = withContext(Dispatchers.IO) { HayalShizukuAccess.forceStopObservedBatch(ctx,listOf(app.pkg))[app.pkg] }
+                    if(managementNow())lastOperation = "${app.label} • "+(result?.label?:"İşlem doğrulanamadı.")
                 } finally { operationBusy = false; revision++ }
             }
         } else if (openAppInfo(app.pkg)) {
@@ -1547,7 +1546,7 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 GlassButton("Aç", Icons.Rounded.PlayArrow, Modifier.weight(1f), focusKey = "recent_open", contentId = "${app.pkg}_open", focusIndex = idx, enabled=appStates[app.pkg]!=false&&!operationBusy) { if(managementNow())ui.open(app) }
                                 GlassButton("Bilgi", Icons.Rounded.Info, Modifier.weight(0.9f), focusKey = "recent_info", contentId = "${app.pkg}_info", focusIndex = idx, enabled=!operationBusy) { if(managementNow())toolsTarget=app }
-                                if (stopAvailable) GlassButton(if(bridgeReady)"Durdur" else "Durdurma ayarı", Icons.Rounded.Stop, Modifier.weight(1f), focusKey = "recent_close", contentId = "${app.pkg}_close", focusIndex = idx) { if(managementNow())closeTarget = app }
+                                if (stopAvailable) GlassButton(if(bridgeReady&&isConfirmedActive)"Durdur" else "Durdurma ayarı", Icons.Rounded.Stop, Modifier.weight(1f), focusKey = "recent_close", contentId = "${app.pkg}_close", focusIndex = idx) { if(managementNow())closeTarget = app }
                                 if(!isProtected&&bridgeReady&&appStates[app.pkg]!=null&&!operationBusy)GlassButton(if(appStates[app.pkg]==false)"Etkinleştir" else "Dondur",Icons.Rounded.Settings,Modifier.weight(1f)){freezeTarget=app to (appStates[app.pkg]==false)}
                             }
                         }
@@ -1556,18 +1555,19 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
             }
         }
         closeTarget?.let { app ->
+            val observedStop=bridgeReady&&evidenceMap[app.pkg]==AppRuntimeEvidence.PROCESS_ACTIVE
             HayalDialogFocusGuard("recent_close_${app.pkg}")
             AlertDialog(
                 onDismissRequest = { closeTarget = null },
                 title = { Text(app.label) },
-                text = { Text(if(bridgeReady)"Zorla durdurma kaydedilmemiş verileri kaybettirebilir. Shizuku ile işlem yapılıp Android durumu doğrulanacak." else "Otomatik durdurma yetkisi yok. Android Uygulama Bilgileri açılır; Zorla Durdur tuşunu ve sistem onayını sen kullanırsın.") },
+                text = { Text(if(observedStop)"Zorla durdurma kaydedilmemiş verileri kaybettirebilir. Önce süreç UID/PID ile yeniden gözlenir; artık görünmüyorsa işlem yapılmaz." else "Süreç doğrulanmadı veya otomatik yetki yok. Android Uygulama Bilgileri açılır; Zorla Durdur tuşunu ve sistem onayını sen kullanırsın.") },
                 confirmButton = {
                     TextButton(onClick = {
                         val target = app
                         closeTarget = null
                         appDetails(target)
                         revision++
-                    }) { Text(if(bridgeReady)"Onayla ve durdur" else "Android ayarını aç") }
+                    }) { Text(if(observedStop)"Onayla ve durdur" else "Android ayarını aç") }
                 },
                 dismissButton = {
                     Row {
@@ -1650,7 +1650,7 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
                             .recoverCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://play.google.com/store/apps/details?id="+id)))}
                             .onFailure{Toast.makeText(ctx,"Google Play açılamadı.",Toast.LENGTH_SHORT).show()}
                     }){Text("Google Play’de ara")}
-                    if(bridgeReady&&RecentAppPolicy.canStopSingle(evidenceMap[app.pkg]?:AppRuntimeEvidence.UNKNOWN)&&!operationBusy)TextButton(onClick={toolsTarget=null;restartTarget=app}){Text("Uygulamayı yeniden başlat")}
+                    if(bridgeReady&&evidenceMap[app.pkg]==AppRuntimeEvidence.PROCESS_ACTIVE&&!operationBusy)TextButton(onClick={toolsTarget=null;restartTarget=app}){Text("Uygulamayı yeniden başlat")}
                     TextButton(enabled=files.isNotEmpty()&&!exporting,onClick={
                         val split=files.size>1;exportTarget=app.pkg to split;toolsTarget=null
                         runCatching{if(split)splitsExport.launch(app.pkg+".zip")else apkExport.launch(app.pkg+".apk")}.onFailure{exportTarget=null;Toast.makeText(ctx,"Dosya seçici açılamadı.",Toast.LENGTH_SHORT).show()}
@@ -1663,11 +1663,11 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
             },confirmButton={TextButton(onClick={toolsTarget=null}){Text("Kapat")}})
         }
         restartTarget?.takeIf { managementAllowed }?.let{app->
-            AlertDialog(onDismissRequest={restartTarget=null},title={Text("Yeniden başlat")},text={Text(app.label+" önce zorla durdurulacak, ardından yeniden açılacak. Kaydedilmemiş veriler kaybolabilir.")},
-                confirmButton={TextButton(onClick={restartTarget=null;if(!mayStop(app)||!HayalShizukuAccess.permissionGranted())return@TextButton;operationBusy=true;scope.launch{
+            AlertDialog(onDismissRequest={restartTarget=null},title={Text("Yeniden başlat")},text={Text(app.label+" önce güncel süreç UID/PID ile doğrulanıp durdurulacak, ardından yeniden açılacak. Kaydedilmemiş veriler kaybolabilir.")},
+                confirmButton={TextButton(onClick={restartTarget=null;if(!mayStop(app)||evidenceMap[app.pkg]!=AppRuntimeEvidence.PROCESS_ACTIVE||!HayalShizukuAccess.permissionGranted())return@TextButton;operationBusy=true;scope.launch{
                     try {
-                        val stopped=withContext(Dispatchers.IO){HayalShizukuAccess.forceStop(ctx,app.pkg)}
-                        if(stopped && managementNow()){if(!launchPkg(ctx,app.pkg))Toast.makeText(ctx,"Durduruldu ancak uygulama yeniden açılamadı.",Toast.LENGTH_LONG).show()}
+                        val stopped=withContext(Dispatchers.IO){HayalShizukuAccess.forceStopObservedBatch(ctx,listOf(app.pkg))[app.pkg]}
+                        if(stopped in setOf(HayalShizukuAccess.ObservedStop.STOPPED,HayalShizukuAccess.ObservedStop.ALREADY_STOPPED) && managementNow()){if(!launchPkg(ctx,app.pkg))Toast.makeText(ctx,"Durduruldu ancak uygulama yeniden açılamadı.",Toast.LENGTH_LONG).show()}
                         else Toast.makeText(ctx,"Durdurma doğrulanmadı veya profil değişti; yeniden başlatılmadı.",Toast.LENGTH_LONG).show()
                     } finally {operationBusy=false;revision++}
                 }}){Text("Yeniden başlat")}},dismissButton={TextButton(onClick={restartTarget=null}){Text("Vazgeç")}})
@@ -1703,9 +1703,12 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
                         lastOperation="${targets.size} uygulama için durum doğrulanıyor…"
                         scope.launch {
                             try {
-                                val results=withContext(Dispatchers.IO){HayalShizukuAccess.forceStopBatch(ctx,targets.map{it.pkg})}
-                                val stopped=results.values.count{it}
-                                lastOperation="$stopped/${targets.size} durduruldu ve doğrulandı • ${targets.size-stopped} doğrulanmadı."
+                                val results=withContext(Dispatchers.IO){HayalShizukuAccess.forceStopObservedBatch(ctx,targets.map{it.pkg})}
+                                val stopped=results.values.count{it==HayalShizukuAccess.ObservedStop.STOPPED}
+                                val already=results.values.count{it==HayalShizukuAccess.ObservedStop.ALREADY_STOPPED}
+                                val skipped=results.values.count{it in setOf(HayalShizukuAccess.ObservedStop.NO_PROCESS,HayalShizukuAccess.ObservedStop.BLOCKED,HayalShizukuAccess.ObservedStop.UNVERIFIED)}
+                                val failed=targets.size-stopped-already-skipped
+                                if(managementNow())lastOperation="$stopped durduruldu • $already zaten durmuş • $skipped atlandı • $failed doğrulanmadı."
                                 selectedPackages=emptySet()
                             } finally {operationBusy=false;revision++}
                         }

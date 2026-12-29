@@ -35,6 +35,14 @@ class RecentAppPolicyTest {
         assertNull(RecentAppPolicy.verifiedProcessSnapshot("PID NAME\n101 com.demo.app\n"){10020})
     }
 
+    @Test fun freshlyObservedTargetNeverInfersPresenceFromMissingOrMalformedEvidence(){
+        val p=RecentAppPolicy
+        assertEquals(RecentAppPolicy.Observation.UNVERIFIED,p.observedTarget(null,"com.demo.app"))
+        assertEquals(RecentAppPolicy.Observation.NOT_OBSERVED,p.observedTarget(emptyMap(),"com.demo.app"))
+        assertEquals(RecentAppPolicy.Observation.NOT_OBSERVED,p.observedTarget(mapOf("com.demo.app" to setOf(0,-1)),"com.demo.app"))
+        assertEquals(RecentAppPolicy.Observation.NOT_OBSERVED,p.observedTarget(mapOf("com.demo.other" to setOf(1)),"com.demo.app"))
+        assertEquals(RecentAppPolicy.Observation.OBSERVED,p.observedTarget(mapOf("com.demo.app" to setOf(42)),"com.demo.app"))
+    }
     @Test fun profileAndTurkishSearchRespectAccessAndNames() {
         assertTrue(RecentAppPolicy.canManage(true,false))
         assertFalse(RecentAppPolicy.canManage(false,false))

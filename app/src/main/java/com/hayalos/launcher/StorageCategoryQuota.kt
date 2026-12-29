@@ -11,7 +11,7 @@ import kotlinx.coroutines.sync.withLock
  * and close() in finally after the output is closed; configured bytes are never reclaimed automatically.
  */
 internal object StorageCategoryQuotaPolicy {
-    val supported=setOf("books","recordings","transfers","captures","catalogs","capture_wav")
+    val supported=setOf("books","recordings","transfers","captures","catalogs","capture_wav","package_staging")
     val limits=listOf(0,1,2,5,10,20,50)
     fun permits(cap:Long,measured:Long?,reserved:Long,next:Long):Boolean =
         next>=0&&(cap==0L||cap>0&&measured!=null&&measured>=0&&reserved>=0&&measured<=cap&&reserved<=cap-measured&&next<=cap-measured-reserved)
@@ -22,7 +22,7 @@ internal object StorageCategoryQuota {
     private val held=mutableMapOf<Long,Held>()
     private var nextToken=1L
     /** Add a category here only after every relevant local producer has the reservation hook. */
-    val integratedCategories:Set<String> = setOf("catalogs","capture_wav")
+    val integratedCategories:Set<String> = setOf("catalogs","capture_wav","package_staging")
     private fun prefs(c:Context)=c.getSharedPreferences("hayal_storage_quota_v1",Context.MODE_PRIVATE)
     fun limit(c:Context,id:String):Int=
         if(id !in StorageCategoryQuotaPolicy.supported||id=="catalogs")0 else prefs(c).getInt(id,0).takeIf{it in StorageCategoryQuotaPolicy.limits}?:0

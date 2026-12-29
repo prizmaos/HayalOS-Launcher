@@ -12,12 +12,15 @@ class PublicClientBoundary(unittest.TestCase):
         source = (APP / "HayalUpdateSource.kt").read_text()
         self.assertIn('PUBLIC("prizmaos/HayalOS-Updates")', source)
         self.assertIn("PRIVATE(GeminiRelease.SOURCE_ID)", source)
-        self.assertIn('if (channel == "debug" || hasPrivateCredential) PRIVATE else PUBLIC', source)
+        self.assertIn('if (channel == "debug" || (preferPrivateCi && hasPrivateCredential)) PRIVATE else PUBLIC', source)
+        self.assertIn("preferPrivateCi:Boolean=false", source)
         self.assertIn('if (this == PRIVATE) privateToken else ""', source)
         self.assertIn('assetUrl == "$web/download/$tag/$name"', source)
 
     def test_catalog_and_download_are_bound_to_selected_source(self):
         manager = (APP / "HayalUpdateManager.kt").read_text()
+        self.assertIn("HayalUpdateSource.select(channel, privateToken.isNotBlank(),preferPrivateCi(context))", manager)
+        self.assertIn('getBoolean("developer_private_ci",false)', manager)
         self.assertIn("cachedSource == source.id", manager)
         self.assertIn('putString("hayalos_release_catalog_source", source.id)', manager)
         self.assertIn("fetchReleaseJson(alias, token, source)", manager)

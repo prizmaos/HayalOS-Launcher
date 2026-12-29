@@ -178,7 +178,7 @@ internal object HayalUpdateManager {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         // A failed device keystore must not block anonymous public updates.
         val privateToken = runCatching { GeminiReleaseAccess(context).optionalToken() }.getOrDefault("")
-        val source = HayalUpdateSource.select(channel, privateToken.isNotBlank())
+        val source = HayalUpdateSource.select(channel, privateToken.isNotBlank(),preferPrivateCi(context))
         val token = source.credential(privateToken)
         val alias = if (channel == "debug") "latest-debug" else "latest"
         val cachedRaw = prefs.getString("hayalos_release_catalog", null)
@@ -365,7 +365,7 @@ internal object HayalUpdateManager {
         context: Context,
         release: HayalUpdateRelease,
         onProgress: (Int) -> Unit
-    ): String = HayalUpdaterEngine.downloadAndInstall(context, release, onProgress)
+    ): String = if(AdvancedPrefs.get(context).profile==HayalProfile.MAIN)HayalUpdaterEngine.downloadAndInstall(context, release, onProgress)else "Ana kullanıcı gerekli."
 
     private const val APK_BUFFER_BYTES = 256 * 1024
     private const val PARALLEL_MIN_BYTES = 24L * 1024L * 1024L
@@ -838,12 +838,25 @@ internal data class ExternalApkDownloadStatus(val progress: Int, val state: Stri
         prefs.edit().putString("install_state", state).putString("install_message", message).apply()
     }
 
+    fun preferPrivateCi(context:Context):Boolean =
+        context.getSharedPreferences(PREFS,Context.MODE_PRIVATE).getBoolean("developer_private_ci",false)
+    fun setPreferPrivateCi(context:Context,enabled:Boolean):Boolean {
+        if(AdvancedPrefs.get(context).profile!=HayalProfile.MAIN)return false
+        val prefs=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE)
+        // Invalidate metadata cache when explicit source preference changes. Do not delete APKs or install history.
+        val result=prefs.edit().putBoolean("developer_private_ci",enabled)
+            .remove("hayalos_release_catalog").remove("hayalos_release_catalog_channel")
+            .remove("hayalos_release_catalog_source").remove("hayalos_release_catalog_saved_at").commit()
+        return result
+    }
+
     fun checkIntervalMinutes(context: Context): Int {
         val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("check_interval_minutes", 360)
         return if (saved in allowedIntervals) saved else 360
     }
 
     fun setCheckIntervalMinutes(context: Context, minutes: Int) {
+        if(AdvancedPrefs.get(context).profile!=HayalProfile.MAIN)return
         val safe = if (minutes in allowedIntervals) minutes else 360
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("check_interval_minutes", safe).apply()
         schedule(context)
@@ -853,6 +866,7 @@ internal data class ExternalApkDownloadStatus(val progress: Int, val state: Stri
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("wifi_only", false)
 
     fun setWifiOnly(context: Context, enabled: Boolean) {
+        if(AdvancedPrefs.get(context).profile!=HayalProfile.MAIN)return
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("wifi_only", enabled).apply()
         schedule(context)
     }
@@ -861,6 +875,7 @@ internal data class ExternalApkDownloadStatus(val progress: Int, val state: Stri
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("check_on_startup", true)
 
     fun setCheckOnStartup(context: Context, enabled: Boolean) {
+        if(AdvancedPrefs.get(context).profile!=HayalProfile.MAIN)return
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("check_on_startup", enabled).apply()
         schedule(context)
     }
@@ -869,6 +884,7 @@ internal data class ExternalApkDownloadStatus(val progress: Int, val state: Stri
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("notify_updates", true)
 
     fun setNotificationsEnabled(context: Context, enabled: Boolean) {
+        if(AdvancedPrefs.get(context).profile!=HayalProfile.MAIN)return
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("notify_updates", enabled).apply()
     }
 
@@ -907,6 +923,7 @@ internal data class ExternalApkDownloadStatus(val progress: Int, val state: Stri
     }
 
     fun setAutomaticCheck(context: Context, enabled: Boolean) {
+        if(AdvancedPrefs.get(context).profile!=HayalProfile.MAIN)return
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("auto_check", enabled).apply()
         if (enabled) schedule(context) else {
             WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)

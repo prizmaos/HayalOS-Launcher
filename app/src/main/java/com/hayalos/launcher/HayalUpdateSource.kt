@@ -33,9 +33,10 @@ internal enum class HayalUpdateSource(val id: String) {
     fun credential(privateToken: String): String = if (this == PRIVATE) privateToken else ""
 
     companion object {
-        fun select(channel: String, hasPrivateCredential: Boolean): HayalUpdateSource {
+        fun select(channel: String, hasPrivateCredential: Boolean, preferPrivateCi:Boolean=false): HayalUpdateSource {
             require(channel == "ci" || channel == "debug")
-            return if (channel == "debug" || hasPrivateCredential) PRIVATE else PUBLIC
+            // A saved component/book credential is not consent to switch signed production APK distribution.
+            return if (channel == "debug" || (preferPrivateCi && hasPrivateCredential)) PRIVATE else PUBLIC
         }
     }
 }

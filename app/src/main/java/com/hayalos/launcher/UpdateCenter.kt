@@ -107,6 +107,7 @@ private fun updateErrorColor(): Color = if (LocalTheme.current.light) Color(0xFF
 
 @Composable
 fun UpdateCenterPage(ui: UiCtx, onBack: () -> Unit) {
+    if(!ui.store.mayManageLibrary()){RestrictedProfileSettings(ui,onBack);return}
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("hayalos_update", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
@@ -128,6 +129,7 @@ fun UpdateCenterPage(ui: UiCtx, onBack: () -> Unit) {
     val transfer by HayalUpdaterEngine.transfer.collectAsState()
     var exportRelease by remember { mutableStateOf<HayalUpdateRelease?>(null) }
     fun exportApk(targetRelease: HayalUpdateRelease, uri: Uri?) {
+        if(!ui.store.mayManageLibrary())return
         externalState = "downloading"
         externalProgress = 0
         externalMessage = "APK güvenli indirme motoruyla hazırlanıyor."
@@ -158,14 +160,15 @@ fun UpdateCenterPage(ui: UiCtx, onBack: () -> Unit) {
     var wifiOnly by remember { mutableStateOf(HayalUpdateManager.wifiOnly(context)) }
     var notifications by remember { mutableStateOf(HayalUpdateManager.notificationsEnabled(context)) }
     var contentChecking by remember { mutableStateOf(false) }
-    var contentMessage by remember { mutableStateOf("İçerik katalogları henüz kontrol edilmedi.") }
+    var contentMessage by remember { mutableStateOf(if(CatalogSourcePolicy.source(context)==null)"Yetkili kamuya açık katalog aynası yok; paketli içerik korunur." else CatalogMaintenance.status(context)) }
     var contentLastCheck by remember { mutableLongStateOf(RemoteContentUpdates.lastCheck(context)) }
 
     LaunchedEffect(refreshKey) {
+        if(!ui.store.mayManageLibrary())return@LaunchedEffect
         checking = true
         try {
             check = withContext(Dispatchers.IO) { HayalUpdateManager.checkForUpdate(context, forceRefresh = refreshKey > 0) }
-            lastCheck = prefs.getLong("last_check_time", System.currentTimeMillis())
+            lastCheck = prefs.getLong("last_check_time", 0L)
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
         } catch (error: Exception) {
@@ -187,6 +190,8 @@ fun UpdateCenterPage(ui: UiCtx, onBack: () -> Unit) {
                     context.packageManager.canRequestPackageInstalls()
                 installState = prefs.getString("install_state", "").orEmpty()
                 installMessage = prefs.getString("install_message", "").orEmpty()
+                contentLastCheck=RemoteContentUpdates.lastCheck(context)
+                if(CatalogSourcePolicy.source(context)==null)contentMessage="Yetkili kamuya açık katalog aynası yok; paketli içerik korunur."
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -337,7 +342,7 @@ fun UpdateCenterPage(ui: UiCtx, onBack: () -> Unit) {
                     size = 86.dp,
                     accent = hues.b
                 ) {
-                    if (release != null && isNewer && externalState != "downloading") {
+                    if (release != null && isNewer && externalState != "downloading" && ui.store.mayManageLibrary()) {
                         if (android.os.Build.VERSION.SDK_INT >= 29) exportApk(release, null)
                         else {
                             exportRelease = release
@@ -365,7 +370,7 @@ fun UpdateCenterPage(ui: UiCtx, onBack: () -> Unit) {
                     size = 86.dp,
                     accent = hues.a
                 ) {
-                    if (release != null && isNewer && !installing) {
+                    if (release != null && isNewer && !installing && ui.store.mayManageLibrary()) {
                         if (installState == "permission_required" && android.os.Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
                             val permissionIntent = Intent(
                                 android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -377,7 +382,7 @@ fun UpdateCenterPage(ui: UiCtx, onBack: () -> Unit) {
                             installing = true
                             scope.launch {
                                 try {
-                                    val message = withContext(Dispatchers.IO) { HayalUpdaterEngine.launchPendingInstall(context, release) }
+                                    val message = withContext(Dispatchers.IO) { if(ui.store.mayManageLibrary())HayalUpdaterEngine.launchPendingInstall(context, release)else "Ana kullanıcı gerekli." }
                                     installMessage = message
                                     installState = prefs.getString("install_state", "failed").orEmpty()
                                     Toast.makeText(context, message, Toast.LENGTH_LONG).show()
@@ -391,6 +396,7 @@ fun UpdateCenterPage(ui: UiCtx, onBack: () -> Unit) {
                             prefs.edit().putString("install_state", "downloading").putString("install_message", installMessage).apply()
                             scope.launch {
                                 val result = withContext(Dispatchers.IO) {
+                                    if(!ui.store.mayManageLibrary())return@withContext "Ana kullanıcı gerekli."
                                     HayalUpdateManager.downloadAndInstall(context, release) { value ->
                                         scope.launch { installProgress = value }
                                     }
@@ -466,9 +472,10 @@ fun UpdateCenterPage(ui: UiCtx, onBack: () -> Unit) {
                     startupCheck, { startupCheck = it; HayalUpdateManager.setCheckOnStartup(context, it) },
                     wifiOnly, { wifiOnly = it; HayalUpdateManager.setWifiOnly(context, it) },
                     notifications, { notifications = it; HayalUpdateManager.setNotificationsEnabled(context, it) },
-                    contentChecking, contentMessage, contentLastCheck, { check = null; refreshKey++ }
+                    contentChecking, contentMessage, contentLastCheck, { check = null; refreshKey++ },
+                    onCatalogSettings={if(ui.store.mayManageLibrary())ui.go("storage_overview")}
                 ) {
-                    if (!contentChecking) {
+                    if (!contentChecking && ui.store.mayManageLibrary() && CatalogSourcePolicy.source(context)!=null) {
                         contentChecking = true
                         scope.launch {
                             val result = withContext(Dispatchers.IO) { runCatching { RemoteContentUpdates.checkAndInstall(context) } }
@@ -670,6 +677,7 @@ private fun UpdateSettingsTab(
     contentMessage: String,
     contentLastCheck: Long,
     onAccessChanged: () -> Unit,
+    onCatalogSettings: () -> Unit,
     onContentCheck: () -> Unit
 ) {
     UpdateGlassCard(Modifier.fillMaxSize()) {
@@ -677,14 +685,16 @@ private fun UpdateSettingsTab(
         Column(Modifier.weight(1f).verticalScroll(rememberHayalScrollState("update_scroll_settings")), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             GeminiAccessSetting(context, onAccessChanged)
             UpdateSettingRow("Otomatik sürüm kontrolü", "Zamanlanmış kontrol; ağ aç/kapa olayı tetiklemez.", autoCheck, onAutoCheck)
-            UpdateSettingRow("Uygulama açılışında kontrol", "Launcher açıldığında bir defa kontrol et.", startupCheck, onStartupCheck)
-            UpdateSettingRow("Yalnızca Wi-Fi", "Yalnızca otomatik sürüm kontrollerini sınırlar; elle başlatılan APK indirmesi bağlı Wi-Fi veya mobil ağda çalışır. Bağlantı kesilirse indirme otomatik sürer.", wifiOnly, onWifiOnly)
+            UpdateSettingRow("Uygulama açılışında kontrol", "Otomatik kontrol açık olduğunda launcher açılışında denetlenir.", startupCheck, onStartupCheck,enabled=autoCheck)
+            UpdateSettingRow("Yalnızca Wi-Fi", "Yalnızca otomatik sürüm kontrollerini sınırlar; elle başlatılan APK indirmesi bağlı Wi-Fi veya mobil ağda çalışır. Bağlantı kesilirse indirme otomatik sürer.", wifiOnly, onWifiOnly,enabled=autoCheck)
             UpdateSettingRow("Güncelleme bildirimleri", "Yeni sürüm ve indirme durumlarını bildir.", notifications, onNotifications)
             HorizontalDivider(color = homeInk(LocalTheme.current).copy(alpha = .10f))
             Text("İÇERİK KATALOG GÜNCELLEMESİ", color = LocalTheme.current.hues.a, fontSize = 9.sp, fontWeight = FontWeight.Black)
+            Text("Katalog kaynağı: "+(CatalogSourcePolicy.source(context)?:"Kamuya açık yetkili ayna seçilmedi"),color=homeMuted(LocalTheme.current),fontSize=9.sp)
             Text(contentMessage, color = homeMuted(LocalTheme.current), fontSize = 8.sp)
+            GlassButton("Katalog kaynağını ve kotasını yönet",Icons.Rounded.Settings,Modifier.fillMaxWidth(),onClick=onCatalogSettings)
             if (contentLastCheck > 0L) Text("Son kontrol: ${SimpleDateFormat("dd.MM.yyyy HH:mm", Locale("tr", "TR")).format(Date(contentLastCheck))}", color = homeMuted(LocalTheme.current), fontSize = 7.sp)
-            GlassButton(if (contentChecking) "Katalog kontrol ediliyor…" else "Katalogları kontrol et", Icons.Rounded.Refresh, Modifier.fillMaxWidth()) { onContentCheck() }
+            GlassButton(if (contentChecking) "Katalog kontrol ediliyor…" else "Katalogları kontrol et", Icons.Rounded.Refresh, Modifier.fillMaxWidth(),enabled=!contentChecking&&CatalogSourcePolicy.source(context)!=null) { onContentCheck() }
         }
     }
 }
@@ -694,14 +704,15 @@ private fun UpdateSettingRow(
     title: String,
     description: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    enabled:Boolean=true
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, color = homeInk(LocalTheme.current), fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Text(description, color = homeMuted(LocalTheme.current), fontSize = 11.sp)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = {if(enabled)onCheckedChange(it)},enabled=enabled)
     }
 }
 
@@ -710,6 +721,8 @@ private fun GeminiAccessSetting(context: Context, onChanged: () -> Unit) {
     var configured by remember { mutableStateOf(false) }
     var hasStored by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
+    var preferPrivate by remember{mutableStateOf(HayalUpdateManager.preferPrivateCi(context))}
+    val debugChannel=BuildConfig.DEBUG||context.packageName.endsWith(".debug")
     val scope = rememberCoroutineScope()
     LaunchedEffect(context) {
         val status = withContext(Dispatchers.IO) {
@@ -719,7 +732,12 @@ private fun GeminiAccessSetting(context: Context, onChanged: () -> Unit) {
         configured = status.first
         hasStored = status.second
     }
-    Text(if (configured) "Yetkili özel dağıtım seçili." else "Resmî genel imzalı dağıtım; normal cihazlarda anahtar gerekmez.", color = homeMuted(LocalTheme.current), fontSize = 11.sp)
+    val effectiveSource=HayalUpdateSource.select(if(debugChannel)"debug"else "ci",configured,preferPrivate)
+    Text(if(effectiveSource==HayalUpdateSource.PUBLIC)"APK kaynağı: resmî genel imzalı dağıtım • "+effectiveSource.id+" (anahtar gönderilmez)."else "APK kaynağı: yetkili özel "+effectiveSource.id+if(debugChannel)" • debug kanalı"else " • geliştirici CI tercihi",color=homeMuted(LocalTheme.current),fontSize=11.sp)
+    if(!debugChannel)UpdateSettingRow("Özel CI test kaynağı (geliştirici)","Normal güncellemeler genel dağıtımdan gelir. Bu seçenek yalnız kayıtlı yetkili anahtarla özel CI yayınını seçer.",preferPrivate,{value->
+        if(AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&(!value||configured)&&HayalUpdateManager.setPreferPrivateCi(context,value)){preferPrivate=value;onChanged()}
+    },enabled=configured||preferPrivate)
+    if(configured&&effectiveSource==HayalUpdateSource.PUBLIC)Text("Kayıtlı özel depo anahtarı mevcut; APK dağıtımına gönderilmez.",color=homeMuted(LocalTheme.current),fontSize=10.sp)
     GlassButton(if (configured) "Özel GitHub erişimini yönet" else "Özel GitHub erişimi (depo sahibi)",
         Icons.Rounded.Settings, Modifier.fillMaxWidth()) { editing = true }
     if (!editing) return
@@ -736,6 +754,7 @@ private fun GeminiAccessSetting(context: Context, onChanged: () -> Unit) {
             if (saved) {
                 configured = value.isNotEmpty()
                 hasStored = configured
+                if(!configured&&preferPrivate){HayalUpdateManager.setPreferPrivateCi(context,false);preferPrivate=false}
                 input = ""
                 editing = false
                 onChanged()

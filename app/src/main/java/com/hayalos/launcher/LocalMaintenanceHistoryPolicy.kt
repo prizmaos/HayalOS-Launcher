@@ -3,7 +3,7 @@ package com.hayalos.launcher
 /** Bounded local metadata, not file paths or content. */
 internal object LocalMaintenanceHistoryPolicy {
     const val LIMIT=14
-    val categoryIds=setOf("books","recordings","transfers","captures","wallpapers","images","updates","components","catalogs")
+    val categoryIds=setOf("books","recordings","transfers","captures","wallpapers","images","updates","components","catalogs","package_staging")
     data class Measurement(val bytes:Long,val partial:Boolean)
     data class Sample(val at:Long,val free:Long?,val total:Long?,val images:Long?,val partial:Boolean,
         val catalogAt:Long,val completed:Boolean,val categories:Map<String,Measurement>){

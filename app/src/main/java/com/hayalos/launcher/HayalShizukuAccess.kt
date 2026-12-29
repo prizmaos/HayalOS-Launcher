@@ -94,14 +94,57 @@ object HayalShizukuAccess {
             }
         }
     }
-    fun runningPids(context:Context):Map<String,Set<Int>>?=useBridge<Map<String,Set<Int>>?>(context,null){remote->
+    enum class ObservedStop(val label:String){
+        STOPPED("Durdurma doğrulandı"),ALREADY_STOPPED("Zaten durdurulmuş"),
+        NO_PROCESS("Süreç artık gözlenmiyor; işlem yapılmadı"),BLOCKED("Hedef ya da yetki uygun değil"),
+        UNVERIFIED("Süreç kaydı doğrulanamadı; işlem yapılmadı"),FAILED("Durdurma doğrulanamadı")
+    }
+    /** Explicitly confirmed, freshly observed package process only; no new privileged operations. */
+    fun forceStopObservedBatch(context:Context,packages:List<String>):Map<String,ObservedStop>{
+        val targets=packages.distinct().take(100)
+        val fallback=targets.associateWith{ObservedStop.UNVERIFIED}
+        if(AdvancedPrefs.get(context).profile!=HayalProfile.MAIN)return targets.associateWith{ObservedStop.BLOCKED}
+        return useBridge(context,fallback){remote->
+            targets.associateWith{pkg->
+                runCatching {
+                if(Thread.currentThread().isInterrupted)ObservedStop.UNVERIFIED
+                else if(!permissionGranted()||!safeTarget(context,pkg))ObservedStop.BLOCKED
+                else if(stopped(context,pkg))ObservedStop.ALREADY_STOPPED
+                else {
+                    val snapshot=runCatching{
+                        RecentAppPolicy.verifiedProcessSnapshot(remote.runningProcesses()){name->
+                            runCatching{context.packageManager.getApplicationInfo(name,0).uid}.getOrNull()
+                        }
+                    }.getOrNull()
+                    val observed=RecentAppPolicy.observedTarget(snapshot,pkg)
+                    when{
+                        observed==RecentAppPolicy.Observation.UNVERIFIED->ObservedStop.UNVERIFIED
+                        observed==RecentAppPolicy.Observation.NOT_OBSERVED->ObservedStop.NO_PROCESS
+                        !permissionGranted()||!safeTarget(context,pkg)->ObservedStop.BLOCKED
+                        !runCatching{remote.forceStopPackage(pkg)}.getOrDefault(false)->ObservedStop.FAILED
+                        else->{
+                            val deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(3)
+                            while(!stopped(context,pkg)&&System.nanoTime()<deadline)Thread.sleep(100)
+                            if(stopped(context,pkg))ObservedStop.STOPPED else ObservedStop.FAILED
+                        }
+                    }
+                }
+                }.getOrElse{error->if(error is InterruptedException)Thread.currentThread().interrupt();ObservedStop.UNVERIFIED}
+            }
+        }
+    }
+    fun runningPids(context:Context):Map<String,Set<Int>>?{
+        if(AdvancedPrefs.get(context).profile!=HayalProfile.MAIN)return null
+        return useBridge<Map<String,Set<Int>>?>(context,null){remote->
         val raw=remote.runningProcesses()
         RecentAppPolicy.verifiedProcessSnapshot(raw) { pkg ->
             runCatching { context.packageManager.getApplicationInfo(pkg, 0).uid }.getOrNull()
         }
+        }
     }
     fun externalKeysEnabled(context:Context)=context.getSharedPreferences("hayal_system_bridge",Context.MODE_PRIVATE).getBoolean("remote_keys",false)
     fun setExternalKeysEnabled(context:Context,enabled:Boolean){
+        if(AdvancedPrefs.get(context).profile!=HayalProfile.MAIN)return
         context.getSharedPreferences("hayal_system_bridge",Context.MODE_PRIVATE).edit().putBoolean("remote_keys",enabled).apply()
     }
     fun keyCode(action:String):Int?=when(action){
@@ -116,7 +159,7 @@ object HayalShizukuAccess {
         else->if(action.length==7&&action.startsWith("digit_")&&action.last() in '0'..'9')7+action.last().digitToInt() else null
     }
     fun sendExternalKey(context:Context,action:String):Boolean{
-        if(!externalKeysEnabled(context))return false
+        if(AdvancedPrefs.get(context).profile!=HayalProfile.MAIN||!externalKeysEnabled(context))return false
         val code=keyCode(action)?:return false
         return useBridge(context,false){it.sendRemoteKey(code)}
     }

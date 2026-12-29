@@ -15,7 +15,9 @@ class HayalUpdateSourceTest {
         assertEquals(publicSource, HayalUpdateSource.select("ci", false))
         assertEquals("https://api.github.com/repos/prizmaos/HayalOS-Updates/releases/tags/latest", publicSource.tagUrl("latest"))
         assertEquals("", publicSource.credential("never-forward"))
-        assertEquals(privateSource, HayalUpdateSource.select("ci", true))
+        assertEquals(publicSource, HayalUpdateSource.select("ci", true))
+        assertEquals(privateSource, HayalUpdateSource.select("ci", true, preferPrivateCi=true))
+        assertEquals(publicSource, HayalUpdateSource.select("ci", false, preferPrivateCi=true))
         assertEquals(privateSource, HayalUpdateSource.select("debug", false))
         assertEquals("owner-token", privateSource.credential("owner-token"))
     }

@@ -52,7 +52,8 @@ internal object StorageOverview {
             Root("images","Görsel küçük resim önbelleği",listOf(File(cache,"hayalos_image_cache"))),
             Root("updates","Güncelleme dosyaları",listOf(File(cache,"hayalos-updates"))),
             Root("components","İndirilen bileşenler",listOf(File(cache,"components"))),
-            Root("catalogs","Doğrulanmış uzak katalog ve geçici dosyalar",listOf(File(files,"remote_content")))
+            Root("catalogs","Doğrulanmış uzak katalog ve geçici dosyalar",listOf(File(files,"remote_content"))),
+            Root("package_staging","Kullanıcı APK hazırlama kopyaları",listOf(File(cache,"hayal-package-install")))
         )
     }
     private suspend fun scan(root:Root):Category{
@@ -216,6 +217,17 @@ internal object StorageOverview {
                                     else message="Kayıt sürüyor veya sınır kaydedilemedi."
                                 }
                             }
+                            if(row.id=="package_staging"){
+                                val cap=remember(warningRevision){StorageCategoryQuota.limit(context,"package_staging")}
+                                Text("Kesin yerel APK hazırlama kotası: "+cap+" GiB (0=kapalı). Android yükleyici veya güncelleme indirme alanını kapsamaz.",color=homeMuted(LocalTheme.current),fontSize=11.sp)
+                                GlassButton("APK hazırlama kotası",Icons.Rounded.Settings,Modifier.fillMaxWidth(),enabled=!busy){
+                                    val limits=StorageCategoryQuotaPolicy.limits
+                                    scope.launch {
+                                        if(StorageCategoryQuota.configure(context,"package_staging",limits[(limits.indexOf(cap)+1)%limits.size])){warningRevision++;message="Yeni APK hazırlama kotası kaydedildi; mevcut paketler korunur."}
+                                        else message="APK hazırlama sürüyor veya kota kaydedilemedi."
+                                    }
+                                }
+                            }
                             if(row.id=="catalogs")Text("Etkin yazma kotası: "+CatalogMaintenance.quotaMb(context)+" MiB (0=kapalı) • geçici dosyalar dahil",color=homeMuted(LocalTheme.current),fontSize=11.sp)
                             val destination=when(row.id){"books"->"haybook";"recordings"->"haytv";"transfers","captures"->"haycast";"wallpapers"->"wallpaper";"updates"->"update";else->null}
                             if(row.largestFiles.isNotEmpty()||destination!=null){
@@ -238,7 +250,7 @@ internal object StorageOverview {
     if(selectedDialog&&allowed){
         HayalDialogFocusGuard("storage_category_selection")
         var draft by remember{mutableStateOf(selectedIds)}
-        val labels=mapOf("books" to "Kitaplar","recordings" to "Kayıtlar","transfers" to "Aktarımlar","captures" to "Ekran kayıtları","wallpapers" to "Duvar kağıtları","images" to "Görseller","updates" to "Güncellemeler","components" to "Bileşenler","catalogs" to "Uzak katalog")
+        val labels=mapOf("books" to "Kitaplar","recordings" to "Kayıtlar","transfers" to "Aktarımlar","captures" to "Ekran kayıtları","wallpapers" to "Duvar kağıtları","images" to "Görseller","updates" to "Güncellemeler","components" to "Bileşenler","catalogs" to "Uzak katalog","package_staging" to "APK hazırlama")
         AlertDialog(onDismissRequest={selectedDialog=false},title={Text("Ölçülecek kategoriler")},text={
             Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())){
                 StorageOverview.categoryIds(context).forEach{id->Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){

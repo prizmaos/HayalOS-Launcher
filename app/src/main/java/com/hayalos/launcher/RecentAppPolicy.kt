@@ -22,6 +22,13 @@ internal object RecentAppPolicy {
     fun batchTargets(candidateIds: List<String>, evidence: Map<String, AppRuntimeEvidence>, selected: Set<String> = emptySet()): List<String> =
         candidateIds.distinct().filter { (selected.isEmpty() || it in selected) && evidence[it] == AppRuntimeEvidence.PROCESS_ACTIVE }.take(100)
 
+    enum class Observation { OBSERVED, NOT_OBSERVED, UNVERIFIED }
+    fun observedTarget(snapshot:Map<String,Set<Int>>?,pkg:String):Observation = when{
+        snapshot==null->Observation.UNVERIFIED
+        snapshot[pkg].orEmpty().none{it>0}->Observation.NOT_OBSERVED
+        else->Observation.OBSERVED
+    }
+
     /** Accept only numeric PID+UID pairs that belong to the visible installed package. */
     fun verifiedProcessSnapshot(raw: String, packageUid: (String) -> Int?): Map<String, Set<Int>>? {
         if (!raw.startsWith("PID UID NAME\n")) return null

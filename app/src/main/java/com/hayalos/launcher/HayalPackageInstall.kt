@@ -28,6 +28,7 @@ internal object HayalPackageInstall {
     internal const val STATUS_ACTION="com.hayalos.launcher.PACKAGE_INSTALL_STATUS"
 
     suspend fun prepare(context:Context,uri:Uri):HayalPreparedPackage=withContext(Dispatchers.IO){
+        require(AdvancedPrefs.get(context).profile==HayalProfile.MAIN){"APK hazırlamak için ana kullanıcı gerekli."}
         require(uri.scheme=="content"){"Android dosya seçiciden paket seç."}
         val name=context.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)
             ?.use{if(it.moveToFirst())it.getString(0)else null}.orEmpty()
@@ -35,19 +36,33 @@ internal object HayalPackageInstall {
         require(extension in setOf("apk","apks","apkm","xapk","zip")){"APK veya desteklenen APK arşivi seç."}
         val root=File(context.cacheDir,"hayal-package-install").apply{mkdirs()}
         root.listFiles()?.filter{System.currentTimeMillis()-it.lastModified()>24*60*60*1000L}?.forEach{it.deleteRecursively()}
-        val folder=File(root,UUID.randomUUID().toString()).apply{check(mkdir())}
+        val reservation=StorageCategoryQuota.tryReserveGrowth(context,"package_staging",0L)?:error("APK hazırlama kotası dolu veya alan doğrulanamadı.")
+        val folder=File(root,UUID.randomUUID().toString())
+        try{check(folder.mkdir())}catch(error:Throwable){reservation.close();throw error}
         val files=mutableListOf<File>()
         var total=0L
+        var credits=0L
         suspend fun extract(input:InputStream,file:File){
+            var visibleBytes=0L
             file.outputStream().use{out->
                 val buffer=ByteArray(128*1024)
                 while(true){
                     coroutineContext.ensureActive()
+                    require(AdvancedPrefs.get(context).profile==HayalProfile.MAIN){"Profil değişti."}
                     val count=input.read(buffer)
                     if(count<0)break
                     total+=count
                     require(total<=LIMIT){"Paket boyutu 1 GB sınırını aşıyor."}
+                    val needed=(count.toLong()-credits).coerceAtLeast(0)
+                    if(needed>0){
+                        val wide=maxOf(needed,8L*1024*1024)
+                        val granted=if(reservation.reserveMore(wide))wide else if(wide>needed&&reservation.reserveMore(needed))needed else 0L
+                        require(granted>0){"APK hazırlama kotası dolu; mevcut paketler korunuyor."}
+                        credits+=granted
+                    }
                     out.write(buffer,0,count)
+                    visibleBytes+=count;credits-=count
+                    if(file.length()>=visibleBytes)reservation.written(count.toLong())
                 }
             }
         }
@@ -81,6 +96,7 @@ internal object HayalPackageInstall {
                     }
                 }
             }?:error("Dosya açılamadı.")
+            require(AdvancedPrefs.get(context).profile==HayalProfile.MAIN){"Profil değişti."}
             require(files.isNotEmpty()){"Arşivde APK bulunamadı."}
             var signers:Set<String>?=null
             for(file in files){
@@ -99,9 +115,11 @@ internal object HayalPackageInstall {
             val label=info.applicationInfo?.let{ai->runCatching{pm.getApplicationLabel(ai).toString()}.getOrNull()}.orEmpty().ifBlank{info.packageName}
             HayalPreparedPackage(folder,files.toList(),label,info.packageName,info.versionName.orEmpty())
         }catch(error:Throwable){folder.deleteRecursively();throw error}
+        finally{reservation.close()}
     }
 
     suspend fun install(context:Context,prepared:HayalPreparedPackage)=withContext(Dispatchers.IO){
+        require(AdvancedPrefs.get(context).profile==HayalProfile.MAIN){"APK kurmak için ana kullanıcı gerekli."}
         require(context.packageManager.canRequestPackageInstalls()){"Önce APK yükleme izni ver."}
         val installer=context.packageManager.packageInstaller
         val params=PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply{
@@ -115,6 +133,7 @@ internal object HayalPackageInstall {
             installer.openSession(id).use{session->
                 for((index,file) in prepared.apks.withIndex()){
                     coroutineContext.ensureActive()
+                    require(AdvancedPrefs.get(context).profile==HayalProfile.MAIN){"Profil değişti."}
                     session.openWrite("part-$index.apk",0,file.length()).use{out->
                         file.inputStream().use{input->
                             val buffer=ByteArray(128*1024)
@@ -123,6 +142,7 @@ internal object HayalPackageInstall {
                         session.fsync(out)
                     }
                 }
+                require(AdvancedPrefs.get(context).profile==HayalProfile.MAIN){"Profil değişti; kurulum başlatılmadı."}
                 val callback=Intent(context,HayalPackageStatusReceiver::class.java).setAction(STATUS_ACTION)
                 val flags=PendingIntent.FLAG_UPDATE_CURRENT or if(Build.VERSION.SDK_INT>=31)PendingIntent.FLAG_MUTABLE else 0
                 session.commit(PendingIntent.getBroadcast(context,id,callback,flags).intentSender)
@@ -137,6 +157,7 @@ class HayalPackageStatusReceiver:BroadcastReceiver(){
         if(intent.action!=HayalPackageInstall.STATUS_ACTION)return
         when(intent.getIntExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE)){
             PackageInstaller.STATUS_PENDING_USER_ACTION->{
+                if(AdvancedPrefs.get(context).profile!=HayalProfile.MAIN){Toast.makeText(context,"Kurulum onayı için ana kullanıcıya dön.",Toast.LENGTH_LONG).show();return}
                 @Suppress("DEPRECATION")
                 val confirmation=intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
                 if(confirmation!=null){
