@@ -794,6 +794,12 @@ internal fun HayTvPlayerPage(
 ) {
     val context = LocalContext.current
     val historyProfile = AdvancedPrefs.get(context).profile.name
+    // Cache only a previously observed selected live stream MIME, never another provider connection.
+    val zapMimeMemory=remember(context) {
+        val lowRam=runCatching { (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice==true }.getOrDefault(true)
+        HayTvZapMimeMemory(capacity=if(lowRam)2 else 8)
+    }
+    LaunchedEffect(historyProfile) { zapMimeMemory.clear() }
     val session = remember(context, historyProfile) { HayTvPlayerSession(context, initialCatalog, initialSources, historyProfile) }
     val prefs = remember(context) {
         context.getSharedPreferences("haytv_player", android.content.Context.MODE_PRIVATE)
@@ -2792,7 +2798,25 @@ private fun HayTvPlayerSession.PlayerContent(
             runCatching { java.net.URI(lowerStream).path.orEmpty().substringAfterLast('/') }.getOrDefault("")
                 .substringAfterLast('.', "").isBlank() &&
                 (stream.startsWith("http://", true) || stream.startsWith("https://", true)) ->
-                withContext(Dispatchers.IO) { detectIptvStreamMimeType(stream, source) }
+                {
+                    // A recent exact successful MIME observation avoids an extra GET on back/forward zap.
+                    // Opted-in owner live sources only; no parallel stream or speculative request.
+                    val eligible=source!=null&&source.type in setOf("m3u","url")&&historyProfile=="MAIN"&&
+                        canManageHayTvSources(context)&&item.kind=="live"&&!hayIsRadioEntry(item)&&
+                        archiveSelection==null&&localTimeshiftUrl==null&&familyAllowedFresh(item)&&
+                        HayTvSourceConsent.accepted(context,source.address,source.type)
+                    val cacheKey=if(eligible&&source!=null)HayTvZapMimeMemory.key(item.id,stream,source)else null
+                    val now=android.os.SystemClock.elapsedRealtime()
+                    cacheKey?.let{zapMimeMemory.read(it,now)} ?: withContext(Dispatchers.IO) {
+                        detectIptvStreamMimeType(stream, source)
+                    }.also{observed->
+                        if(cacheKey!=null&&source!=null&&historyProfile=="MAIN"&&
+                            AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&canManageHayTvSources(context)&&
+                            channels.getOrNull(channelIndex)==item&&sources.firstOrNull{it.id==source.id}==source&&
+                            familyAllowedFresh(item)&&HayTvSourceConsent.accepted(context,source.address,source.type))
+                            zapMimeMemory.record(cacheKey,observed,android.os.SystemClock.elapsedRealtime())
+                    }
+                }
             else -> null
         }
         if(item.sourceId==HAYTV_LOCAL_SAF_SOURCE&&!verifyHayTvLocalMedia(context,item)){
@@ -3725,6 +3749,7 @@ private fun HayTvPlayerSession.PlayerContent(
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
+                zapMimeMemory.clear()
                 playbackErrorCode = error.errorCodeName
                 playbackError = when (error.errorCode) {
                     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Ağ bağlantısı kurulamadı. İnternet ve kaynağı kontrol edin."
