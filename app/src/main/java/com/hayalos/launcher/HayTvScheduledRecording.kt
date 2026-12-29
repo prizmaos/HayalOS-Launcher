@@ -10,7 +10,7 @@ import androidx.work.*
 import kotlinx.coroutines.*
 import java.util.concurrent.TimeUnit
 
-internal data class HayTvRecordPlan(val id:String,val title:String,val start:Long,val end:Long,val status:String,val active:Boolean,val sourceId:String="",val itemId:String="")
+internal data class HayTvRecordPlan(val id:String,val title:String,val start:Long,val end:Long,val status:String,val active:Boolean,val sourceId:String="",val itemId:String="",val created:Long=0L,val phase:String="pending",val targetLabel:String="")
 
 /** Independent persistent jobs, with bounded overlapping recordings. */
 internal object HayTvScheduledRecording {
@@ -21,12 +21,13 @@ internal object HayTvScheduledRecording {
         val current=p.all.mapNotNull{(key,value)->
             if(!key.startsWith("plan.")||value !is String)null else runCatching{
                 val j=org.json.JSONObject(value)
-                HayTvRecordPlan(key.removePrefix("plan."),j.optString("title"),j.optLong("start"),j.optLong("end"),j.optString("status"),j.optBoolean("active"),j.optString("source"),j.optString("item"))
+                HayTvRecordPlan(key.removePrefix("plan."),j.optString("title"),j.optLong("start"),j.optLong("end"),j.optString("status"),j.optBoolean("active"),j.optString("source"),j.optString("item"),j.optLong("created"),j.optString("phase","pending"),j.optString("targetLabel"))
             }.getOrNull()
         }
         val legacy=p.getString("id","").orEmpty().takeIf{it.isNotBlank()&&p.getBoolean("active",false)}
-            ?.let{HayTvRecordPlan(it,"Eski kayıt planı",0L,p.getLong("end",0),p.getString("status","").orEmpty(),true)}
-        return (current+listOfNotNull(legacy)).sortedWith(compareByDescending<HayTvRecordPlan>{it.active}.thenByDescending{it.start})
+            ?.let{HayTvRecordPlan(it,"Eski kayıt planı",0L,p.getLong("end",0),p.getString("status","").orEmpty(),true,phase=p.getString("phase","pending").orEmpty())}
+        val all=current+listOfNotNull(legacy)
+        return all.filter{it.active}.sortedBy{it.start}+all.filterNot{it.active}.sortedByDescending{it.start}
     }
     fun status(ctx:Context):String{
         val all=plans(ctx);val count=all.count{it.active}
@@ -36,20 +37,18 @@ internal object HayTvScheduledRecording {
     @Synchronized fun schedule(ctx:Context,sourceId:String,itemId:String,title:String,start:Long,end:Long,
         meta:HayRecordingMeta=HayRecordingMeta(),seriesId:String="",target:String="",targetLabel:String="Cihaz"):Boolean {
         val now=System.currentTimeMillis()
-        if(sourceId.isBlank()||itemId.isBlank()||end-start !in 60000L..7200000L||end<=now)return false
-        val all=plans(ctx);val active=all.filter{it.active&&it.end>now}
-        if(active.size>=20||active.count{it.start<end&&it.end>start}>=4)return false
-        if(active.any{it.sourceId==sourceId&&it.itemId==itemId&&it.end==end&&kotlin.math.abs(it.start-start)<60_000L})return false
-        val request=OneTimeWorkRequestBuilder<HayTvScheduledRecordingWorker>()
+        val all=plans(ctx)
+        if(HayTvRecordingPlanPolicy.rejection(all,sourceId,itemId,start,end,now)!=null)return false
+        val request=runCatching{OneTimeWorkRequestBuilder<HayTvScheduledRecordingWorker>()
             .setInitialDelay((start-now).coerceAtLeast(0L),TimeUnit.MILLISECONDS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setInputData(workDataOf("source" to sourceId,"item" to itemId,"start" to start,"end" to end,
                 "title" to title.take(180),"meta" to meta.json().toString(),"seriesId" to seriesId.take(512),
-                "target" to target,"targetLabel" to targetLabel)).build()
+                "target" to target,"targetLabel" to targetLabel)).build()}.getOrNull()?:return false
         val id=request.id.toString()
         val json=org.json.JSONObject().put("title",title.take(180)).put("start",start).put("end",end)
-            .put("source",sourceId).put("item",itemId)
-            .put("active",true).put("status","Planlandı • "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(start))+" • "+targetLabel)
+            .put("source",sourceId).put("item",itemId).put("created",now).put("targetLabel",targetLabel.take(40))
+            .put("phase","submitting").put("active",true).put("status","Plan Android kayıt işine gönderildi; durum doğrulanıyor.")
         val editor=prefs(ctx).edit()
         all.filter{!it.active}.drop(30).forEach{editor.remove("plan."+it.id)}
         if(!editor.putString("plan."+id,json.toString()).commit())return false
@@ -58,25 +57,58 @@ internal object HayTvScheduledRecording {
             true
         }catch(_:Exception){finish(ctx,id,"Kayıt planı oluşturulamadı");false}
     }
-    @Synchronized fun cancel(ctx:Context,id:String){
-        val uuid=runCatching{java.util.UUID.fromString(id)}.getOrNull()?:return
-        finish(ctx,id,"Kayıt iptal edildi");WorkManager.getInstance(ctx).cancelWorkById(uuid)
+    fun rejection(ctx:Context,sourceId:String,itemId:String,start:Long,end:Long)=
+        HayTvRecordingPlanPolicy.rejection(plans(ctx),sourceId,itemId,start,end,System.currentTimeMillis())
+    @Synchronized fun cancel(ctx:Context,id:String,expected:HayTvRecordPlan?=null):Boolean{
+        val uuid=runCatching{java.util.UUID.fromString(id)}.getOrNull()?:return false
+        val current=plans(ctx).firstOrNull{it.id==id&&it.active}?:return false
+        if(expected!=null&&current!=expected)return false
+        return runCatching{
+            WorkManager.getInstance(ctx).cancelWorkById(uuid)
+            change(ctx,id,"İptal isteği Android'e gönderildi; durum doğrulanıyor.",false,"cancel_requested")
+            true
+        }.getOrDefault(false)
     }
     @Synchronized fun cancel(ctx:Context){plans(ctx).filter{it.active}.forEach{cancel(ctx,it.id)}}
-    @Synchronized private fun change(ctx:Context,id:String,message:String,done:Boolean){
+    @Synchronized private fun change(ctx:Context,id:String,message:String,done:Boolean,phase:String?=null){
         val p=prefs(ctx);val key="plan."+id;val raw=p.getString(key,null)
         if(raw!=null){
             val j=org.json.JSONObject(raw)
             if(!j.optBoolean("active"))return
+            if(!done&&j.optString("phase")=="cancel_requested"&&phase!="cancel_requested")return
             j.put("status",message);if(done)j.put("active",false)
+            if(phase!=null)j.put("phase",phase)else if(done)j.put("phase","finished")
             p.edit().putString(key,j.toString()).apply()
         }else if(p.getString("id","")==id){
-            val editor=p.edit().putString("status",message);if(done)editor.putBoolean("active",false);editor.apply()
+            if(!done&&p.getString("phase","pending")=="cancel_requested"&&phase!="cancel_requested")return
+            val editor=p.edit().putString("status",message);if(done)editor.putBoolean("active",false)
+            if(phase!=null)editor.putString("phase",phase)else if(done)editor.putString("phase","finished");editor.apply()
         }
     }
-    fun update(ctx:Context,id:String,message:String)=change(ctx,id,message,false)
+    fun update(ctx:Context,id:String,message:String,phase:String?=null)=change(ctx,id,message,false,phase)
     fun finish(ctx:Context,id:String,message:String)=change(ctx,id,message,true)
-    fun owns(ctx:Context,id:String)=plans(ctx).any{it.id==id&&it.active}
+    fun owns(ctx:Context,id:String)=plans(ctx).any{it.id==id&&it.active&&it.phase!="cancel_requested"}
+
+    /** WorkManager can cancel a waiting job without calling the worker's finally block. */
+    suspend fun reconcile(ctx:Context)=withContext(Dispatchers.IO){
+        val observed=try{
+            WorkManager.getInstance(ctx).getWorkInfosByTag(HayTvScheduledRecordingWorker::class.java.name)
+                .get(3,TimeUnit.SECONDS).associateBy{it.id.toString()}
+        }catch(cancel:CancellationException){throw cancel}catch(_:Exception){return@withContext}
+        synchronized(this@HayTvScheduledRecording){
+            val now=System.currentTimeMillis()
+            plans(ctx).filter{it.active}.forEach{plan->
+                val state=observed[plan.id]?.state?.let{HayTvRecordingPlanPolicy.JobState.valueOf(it.name)}
+                    ?:HayTvRecordingPlanPolicy.JobState.MISSING
+                val terminal=HayTvRecordingPlanPolicy.terminalStatus(plan,state,now)
+                if(terminal!=null)finish(ctx,plan.id,terminal)
+                else if(plan.phase=="submitting"&&state!=HayTvRecordingPlanPolicy.JobState.MISSING){
+                    change(ctx,plan.id,"Planlandı • "+java.text.DateFormat.getDateTimeInstance().format(java.util.Date(plan.start))+
+                        plan.targetLabel.takeIf{it.isNotBlank()}?.let{" • "+it}.orEmpty(),false,"pending")
+                }
+            }
+        }
+    }
 }
 
 class HayTvScheduledRecordingWorker(ctx:Context,params:WorkerParameters):CoroutineWorker(ctx,params){
@@ -124,7 +156,7 @@ class HayTvScheduledRecordingWorker(ctx:Context,params:WorkerParameters):Corouti
             require(remaining>=1000L){"Kayıt zamanı geçti."}
             val limit=((remaining+999L)/1000L).toInt().coerceIn(1,7200)
             setForeground(foreground(entry.name))
-            HayTvScheduledRecording.update(ctx,plan,"Kayıt devam ediyor: "+entry.name.take(100))
+            HayTvScheduledRecording.update(ctx,plan,"Kayıt devam ediyor: "+entry.name.take(100),"recording")
             val recordId="haytv-dvr-"+plan
             val j=runCatching{org.json.JSONObject(inputData.getString("meta").orEmpty())}.getOrDefault(org.json.JSONObject())
             val meta=HayRecordingMeta(entry.kind,j.optString("series"),j.optString("season"),j.optString("episode",entry.name),j.optString("year",entry.releaseYear),j.optString("date",entry.releaseDate),j.optString("channel",entry.name))
@@ -139,9 +171,10 @@ class HayTvScheduledRecordingWorker(ctx:Context,params:WorkerParameters):Corouti
                 finally{control.stopRequested=true;timer.cancel()}
             }
             require(HayTvRecordings.list(ctx).any{it.id==recordId}){"Kaydedilebilen yayın bölümü bulunamadı."}
+            if(!HayTvScheduledRecording.owns(ctx,plan)){message="Kayıt sonlandırıldı; yerel kopya korundu.";return@withContext Result.failure()}
             val target=inputData.getString("target").orEmpty()
             if(target.isNotBlank()){
-                HayTvScheduledRecording.update(ctx,plan,"Kayıt tamamlandı; hedefe aktarılıyor.")
+                HayTvScheduledRecording.update(ctx,plan,"Kayıt tamamlandı; hedefe aktarılıyor.","transferring")
                 try{HayTvRecordingStorage.copyToTree(ctx,target,recordId)}
                 catch(cancel:CancellationException){throw cancel}
                 catch(_:Exception){
@@ -164,7 +197,7 @@ class HayTvScheduledRecordingWorker(ctx:Context,params:WorkerParameters):Corouti
             }
             message="Kayıt tamamlandı • "+(inputData.getString("targetLabel")?:"Cihaz")
             Result.success()
-        }catch(cancel:CancellationException){message="Kayıt iptal edildi; varsa kaydedilen bölümler korunur.";throw cancel}
+        }catch(cancel:CancellationException){message="Kayıt işi durduruldu; varsa kaydedilen bölümler korunur.";throw cancel}
         catch(e:Exception){message="Kayıt durdu: "+(e.message?.takeIf{!it.contains("http",true)}?.take(140)?:"Yayın veya cihaz hatası");Result.failure()}
         finally{HayTvScheduledRecording.finish(ctx,plan,message)}
     }
