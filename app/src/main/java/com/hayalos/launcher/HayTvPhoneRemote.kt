@@ -25,6 +25,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.Collections
 import java.util.UUID
+import java.util.Locale
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -131,8 +132,10 @@ internal object HayTvPhoneRemote {
             java.util.UUID.randomUUID().toString().replace("-", "").take(24) }
         val signals = java.util.concurrent.ArrayBlockingQueue<JSONObject>(128)
         val notificationReadLease=NotificationPhoneLease<HayalNotificationListener.Companion.Notice>()
+        @Volatile var layoutGrant:HayCastLayoutGrant?=null
         fun closeLive() {
             notificationReadLease.clear()
+            revokeLayoutGrant(this)
             if (isRelay) return
             signals.clear()
             publishRelaySignal(JSONObject().put("phoneHash", liveId).put("kind", "ice")
@@ -149,6 +152,45 @@ internal object HayTvPhoneRemote {
         return device.signals.offer(JSONObject().put("kind", kind).put("signal", signal))
     }
     private val deviceSessions = java.util.concurrent.ConcurrentHashMap<String, BrowserDeviceSession>()
+    private val layoutQueue by lazy { HayCastLayoutProposalQueue(
+        {android.os.SystemClock.elapsedRealtime()},{java.util.UUID.randomUUID().toString()},
+        Themes.map{it.id}.toSet(),UnifiedHomeSections.defaultShelfOrder.toSet()) }
+    @Volatile private var layoutOwnerMode=false
+
+    /** Launcher composition publishes its separate legacy guest guard. Leaving
+     * the owner session destroys all existing layout grants, even if the
+     * normal paired kumanda remains connected. */
+    @Synchronized fun updateLayoutOwnerMode(allowed:Boolean){
+        if(layoutOwnerMode==allowed)return
+        layoutOwnerMode=allowed
+        if(!allowed){
+            deviceSessions.values.forEach{device->
+                revokeLayoutGrant(device)
+                if(SCOPE_LAYOUT_PROPOSAL in device.scopes)device.scopes=device.scopes-SCOPE_LAYOUT_PROPOSAL
+            }
+            layoutQueue.clear()
+        }
+    }
+    @Synchronized fun layoutOwnerAllowed(context:Context):Boolean =
+        layoutOwnerMode&&server!=null&&HayCastLayoutProposalAdapter.ownerAllowed(context)
+    @Synchronized private fun revokeLayoutGrant(device:BrowserDeviceSession){
+        device.layoutGrant?.let{layoutQueue.revoke(it)};device.layoutGrant=null
+    }
+    private fun layoutGrantCurrent(device:BrowserDeviceSession,grant:HayCastLayoutGrant,context:Context):Boolean=
+        layoutOwnerAllowed(context)&&deviceSessions[device.id]===device&&device.layoutGrant===grant&&device.approved&&
+            !device.isRelay&&device.guestMinutes==0&&SCOPE_LAYOUT_PROPOSAL in device.scopes&&
+            isLocalCookieValid(true,device.createdAt,sessionExpiresAt,System.currentTimeMillis())
+    private fun layoutGrantAuthorized(grant:HayCastLayoutGrant,context:Context):Boolean=
+        deviceSessions.values.any{layoutGrantCurrent(it,grant,context)}
+    @Synchronized fun pendingLayoutProposals(context:Context):List<HayCastLayoutProposalQueue.Pending> =
+        layoutQueue.ownerPending({layoutOwnerAllowed(context)},{layoutGrantAuthorized(it,context)})
+    @Synchronized fun previewLayoutProposal(context:Context,id:String):HayCastLayoutProposalQueue.Preview? =
+        layoutQueue.preview(id,{layoutOwnerAllowed(context)},{layoutGrantAuthorized(it,context)},{HayCastLayoutProposalAdapter.snapshot(context)})
+    @Synchronized fun rejectLayoutProposal(context:Context,id:String):Boolean =
+        layoutQueue.reject(id,{layoutOwnerAllowed(context)},{layoutGrantAuthorized(it,context)})
+    @Synchronized fun confirmLayoutProposal(context:Context,preview:HayCastLayoutProposalQueue.Preview):HayCastLayoutProposalQueue.Status =
+        layoutQueue.confirm(preview,{layoutOwnerAllowed(context)},{layoutGrantAuthorized(it,context)},
+            {HayCastLayoutProposalAdapter.snapshot(context)},{review,stillAuthorized->HayCastLayoutProposalAdapter.apply(context,review,stillAuthorized)})
     @Volatile private var lastCommandAt: Long = 0L
     private data class HayCastPlayerStatus(val title: String = "", val kind: String = "", val program: String = "", val playing: Boolean = false, val volumePercent: Int = 100, val muted: Boolean = false, val controlsLocked: Boolean = false, val effectiveVolumePercent: Int? = null, val nightVolumeLimitPercent: Int? = null, val guide:HayCastGuidePolicy.Snapshot?=null)
     private data class HayCastLauncherStatus(val page: String = "home", val themeId: String = "", val playerEnabled: Boolean = true, val bookEnabled: Boolean = true)
@@ -871,6 +913,61 @@ internal object HayTvPhoneRemote {
                             }
                         }
                     }
+                    path in setOf("/layout/catalog","/layout/propose","/layout/status") -> {
+                        fun reply(status:Response.Status,body:JSONObject)=newFixedLengthResponse(status,"application/json",body.toString()).apply{addHeader("Cache-Control","no-store")}
+                        val denied=JSONObject().put("ok",false)
+                        val app=context?.applicationContext
+                        val device=browserDeviceSession(session)
+                        val grant=device?.layoutGrant
+                        val methodOk=if(path=="/layout/propose")session.method==Method.POST else session.method==Method.GET
+                        fun authorized()=app!=null&&device!=null&&grant!=null&&browserDeviceSession(session)===device&&
+                            isExpectedHost(session)&&session.headers["x-haycast-layout-proposal"]=="1"&&
+                            !session.parameters.containsKey("token")&&!session.parameters.containsKey("clientId")&&
+                            (session.headers["origin"]==null||isSameOrigin(session))&&
+                            (session.method!=Method.POST||isSameOrigin(session))&&isAuthorized(session,SCOPE_LAYOUT_PROPOSAL)&&
+                            layoutGrantCurrent(device,grant,app)
+                        if(!methodOk||app==null||device==null||grant==null||!authorized())reply(Response.Status.FORBIDDEN,denied)
+                        else{
+                            val proposal=if(path=="/layout/propose")runCatching{
+                                require((session.headers["content-length"]?.toLongOrNull()?:0L) in 1L..2048L&&session.headers["content-type"]?.substringBefore(';')?.trim()?.equals("application/json",true)==true)
+                                val fields=HashMap<String,String>();session.parseBody(fields)
+                                val body=JSONObject(fields["postData"].orEmpty())
+                                require(body.length()==1&&body.opt("proposal") is String)
+                                val value=body.getString("proposal")
+                                require(value.length<=2048&&value.all{it=='\n'||it.code in 32..126})
+                                value.toByteArray(Charsets.US_ASCII)
+                            }.getOrNull()else null
+                            synchronized(HayTvPhoneRemote){
+                                if(!authorized())reply(Response.Status.FORBIDDEN,denied)
+                                else when(path){
+                                    "/layout/catalog"->{
+                                        val snapshot=HayCastLayoutProposalAdapter.snapshot(app)
+                                        if(snapshot==null)reply(Response.Status.BAD_REQUEST,denied)
+                                        else reply(Response.Status.OK,JSONObject().put("ok",true).put("theme",snapshot.themeId)
+                                            .put("visible",JSONArray(HayCastLayoutProposalPolicy.visibleKeys.sorted()))
+                                            .put("size",JSONArray(HayCastLayoutProposalPolicy.sizeKeys.sorted()))
+                                            .put("shelves",JSONArray(UnifiedHomeSections.defaultShelfOrder)))
+                                    }
+                                    "/layout/status"->{
+                                        val id=session.parameters["id"]?.firstOrNull().orEmpty()
+                                        if(!id.matches(Regex("[a-f0-9-]{36}")))reply(Response.Status.BAD_REQUEST,denied)
+                                        else{
+                                            val status=layoutQueue.status(grant,id,::authorized)
+                                            if(status==HayCastLayoutProposalQueue.Status.DENIED)reply(Response.Status.FORBIDDEN,denied)
+                                            else reply(Response.Status.OK,JSONObject().put("ok",true).put("status",status.name.lowercase(Locale.ROOT)))
+                                        }
+                                    }
+                                    else->if(proposal==null)reply(Response.Status.BAD_REQUEST,denied)
+                                    else{
+                                        val (status,id)=layoutQueue.propose(grant,proposal,{HayCastLayoutProposalAdapter.snapshot(app)?.themeId},::authorized)
+                                        val body=JSONObject().put("ok",status==HayCastLayoutProposalQueue.Status.PENDING).put("status",status.name.lowercase(Locale.ROOT))
+                                        if(id!=null)body.put("id",id)
+                                        reply(if(status==HayCastLayoutProposalQueue.Status.PENDING)Response.Status.OK else Response.Status.BAD_REQUEST,body)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     path == "/notification-read-state" && session.method in setOf(Method.GET,Method.POST) -> {
                         fun reply(status:Response.Status,json:JSONObject)=newFixedLengthResponse(status,"application/json",json.toString()).apply{addHeader("Cache-Control","no-store")}
                         val denied=JSONObject().put("ok",false)
@@ -1115,6 +1212,7 @@ internal object HayTvPhoneRemote {
         invitation=null
         deviceSessions.values.forEach { it.closeLive() }
         deviceSessions.clear()
+        layoutQueue.clear()
         lastCommandAt = 0L
         screenSnapshot = null
         screenError = ""
@@ -1242,6 +1340,7 @@ internal object HayTvPhoneRemote {
     private fun revokeAllSessions() {
         deviceSessions.values.forEach { it.closeLive() }
         deviceSessions.clear()
+        layoutQueue.clear()
     }
 
     @Synchronized
@@ -1403,6 +1502,7 @@ internal object HayTvPhoneRemote {
                 }, "HayCast-Relay-Approve").start()
             } else {
                 device.approved = device.scopes.isNotEmpty()
+                if(device.approved&&SCOPE_LAYOUT_PROPOSAL in device.scopes&&!device.isRelay)device.layoutGrant=HayCastLayoutGrant()
             }
         }
     }
@@ -1497,7 +1597,7 @@ internal object HayTvPhoneRemote {
             val scopesJson = item.optJSONArray("scopes") ?: JSONArray()
             val scopes = buildSet {
                 for (scopeIndex in 0 until scopesJson.length()) {
-                    scopesJson.optString(scopeIndex).takeIf { it in ALL_SCOPES&&it!=SCOPE_NOTIFICATION_READ }?.let { add(it) }
+                    scopesJson.optString(scopeIndex).takeIf { it in ALL_SCOPES&&it!=SCOPE_NOTIFICATION_READ&&it!=SCOPE_LAYOUT_PROPOSAL }?.let { add(it) }
                 }
             }
             val guestMinutes = item.optInt("guestMinutes", 0)
@@ -1569,6 +1669,7 @@ internal object HayTvPhoneRemote {
         }
         val removedScreen = SCOPE_SCREEN in device.scopes && SCOPE_SCREEN !in cleanScopes
         device.notificationReadLease.clear()
+        revokeLayoutGrant(device)
         device.scopes = cleanScopes
         if (removedScreen) {
             device.closeLive()
@@ -1577,6 +1678,7 @@ internal object HayTvPhoneRemote {
                     .put("signal", JSONObject().put("type", "viewer_disconnected")))
             }
         }
+        if(!device.isRelay&&device.approved&&SCOPE_LAYOUT_PROPOSAL in cleanScopes)device.layoutGrant=HayCastLayoutGrant()
         return true
     }
 
@@ -1723,11 +1825,13 @@ internal object HayTvPhoneRemote {
     private const val SCOPE_MEDIA = "media"
     private const val SCOPE_NOTIFICATIONS = "notifications"
     private const val SCOPE_NOTIFICATION_READ = "notifications_read"
-    private val ALL_SCOPES = setOf(SCOPE_REMOTE, SCOPE_SCREEN, SCOPE_APPS, SCOPE_PLAYER, SCOPE_CONTENT, SCOPE_MEDIA, SCOPE_NOTIFICATIONS,SCOPE_NOTIFICATION_READ)
+    private const val SCOPE_LAYOUT_PROPOSAL = HayCastLayoutProposalPolicy.SCOPE
+    private val ALL_SCOPES = setOf(SCOPE_REMOTE, SCOPE_SCREEN, SCOPE_APPS, SCOPE_PLAYER, SCOPE_CONTENT, SCOPE_MEDIA, SCOPE_NOTIFICATIONS,SCOPE_NOTIFICATION_READ,SCOPE_LAYOUT_PROPOSAL)
     private fun localReadScopes(device:BrowserDeviceSession,scopes:Set<String>,context:Context?):Set<String>{
         val clean=sanitizeApprovedScopes(scopes)
         val owner=context!=null&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&HayalSections.enabled(context,"cast")
-        return if(NotificationPhoneLease.grantAllowed(owner,!device.isRelay,device.guestMinutes>0,SCOPE_NOTIFICATION_READ in clean))clean else clean-SCOPE_NOTIFICATION_READ
+        val reads=if(NotificationPhoneLease.grantAllowed(owner,!device.isRelay,device.guestMinutes>0,SCOPE_NOTIFICATION_READ in clean))clean else clean-SCOPE_NOTIFICATION_READ
+        return if(context!=null&&owner&&!device.isRelay&&device.guestMinutes==0&&layoutOwnerAllowed(context))reads else reads-SCOPE_LAYOUT_PROPOSAL
     }
     private val APP_ACTIONS = setOf("apps", "recent", "open_hayapps", "open_haygame")
     private val PLAYER_ACTIONS = setOf("epg", "pip", "sources", "tools", "library", "settings", "search", "mute", "play_pause", "prev", "next", "channel_prev", "channel_next", "item_prev", "item_next", "seek_back", "seek_forward", "aspect", "subtitle_toggle", "audio_track", "sleep_timer", "speed", "quality", "lock_controls", "info", "favorite_toggle", "stop", "page_next", "page_prev")

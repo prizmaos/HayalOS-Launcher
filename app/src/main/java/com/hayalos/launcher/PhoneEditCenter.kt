@@ -80,7 +80,7 @@ import androidx.core.content.FileProvider
 import java.io.File
 
 @Composable
-internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Unit = {}) {
+internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Unit = {}, layoutOwnerAllowed:()->Boolean = {false}) {
     val context = LocalContext.current
     val theme = LocalTheme.current
     val approvedLayout = HayCastApprovedLayout.forTheme(theme.id)
@@ -112,6 +112,8 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
     var pendingPairings by remember { mutableStateOf<List<HayCastPairingRequest>>(emptyList()) }
     var pairedDevices by remember { mutableStateOf(HayTvPhoneRemote.pairedDevices()) }
     var editingDevice by remember { mutableStateOf<HayCastPairedDevice?>(null) }
+    var showLayoutReview by remember { mutableStateOf(false) }
+    fun layoutOwner()=layoutOwnerAllowed()&&HayTvPhoneRemote.layoutOwnerAllowed(context)
     var confirmGuestStop by remember { mutableStateOf(false) }
     var guestStopBusy by remember { mutableStateOf(false) }
     var relayUrl by remember { mutableStateOf(HayCastRelayClient.currentPairingUrl()) }
@@ -267,6 +269,9 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
             GlassButton("PWA",Icons.Rounded.PhoneAndroid,Modifier.weight(1f)) { uiScope.launch{relayAnchor.bringIntoView()} }
             GlassButton("Cihazlar",Icons.Rounded.Devices,Modifier.weight(1f)) { uiScope.launch{deviceAnchor.bringIntoView();runCatching{pairedFocus.requestFocus()}} }
         }
+        }
+        if(layoutOwner()){
+            OutlinedButton(onClick={showLayoutReview=true},modifier=Modifier.fillMaxWidth()){Text("Telefon yerleşim önerileri • TV onayı")}
         }
         if(approvedLayout==null)Row(Modifier.fillMaxWidth().focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
@@ -653,6 +658,16 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
         )
     }
 
+    if(showLayoutReview){
+        HayCastLayoutReviewPanel(
+            ownerAllowed={layoutOwner()},
+            pending={HayTvPhoneRemote.pendingLayoutProposals(context)},
+            preview={id->HayTvPhoneRemote.previewLayoutProposal(context,id)},
+            reject={id->HayTvPhoneRemote.rejectLayoutProposal(context,id)},
+            confirm={preview->HayTvPhoneRemote.confirmLayoutProposal(context,preview)},
+            onDismiss={showLayoutReview=false}
+        )
+    }
     editingDevice?.let { device ->
         var allowRemote by remember(device.id) { mutableStateOf("remote" in device.scopes) }
         var allowScreen by remember(device.id) { mutableStateOf("screen" in device.scopes) }
@@ -662,6 +677,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
         var allowMedia by remember(device.id) { mutableStateOf("media" in device.scopes) }
         var allowNotifications by remember(device.id) { mutableStateOf("notifications" in device.scopes) }
         var allowNotificationRead by remember(device.id) { mutableStateOf("notifications_read" in device.scopes) }
+        var allowLayoutProposal by remember(device.id){mutableStateOf("layout_proposal" in device.scopes)}
         HayalDialogFocusGuard("haycast_edit_${device.id}")
         AlertDialog(
             onDismissRequest = { editingDevice = null },
@@ -710,6 +726,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                         }
                     }
                     if(!device.isRelay&&device.guestMinutes==0)NotificationReadGrantRow(allowNotificationRead){allowNotificationRead=it}
+                    if(!device.isRelay&&device.guestMinutes==0&&layoutOwner())LayoutProposalGrantRow(allowLayoutProposal){allowLayoutProposal=it}
                 }
             },
             confirmButton = {
@@ -723,6 +740,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                         if (allowMedia) add("media")
                         if (allowNotifications) add("notifications")
                         if(allowNotificationRead&&!device.isRelay&&device.guestMinutes==0) add("notifications_read")
+                        if(allowLayoutProposal&&!device.isRelay&&device.guestMinutes==0&&layoutOwner())add("layout_proposal")
                     }
                     if (scopes.isEmpty()) {
                         Toast.makeText(context, "En az bir izin açık kalmalı. Cihazı tamamen kapatmak için iznini kaldır.", Toast.LENGTH_LONG).show()
@@ -760,6 +778,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
         var allowMedia by remember(pairing.id) { mutableStateOf(false) }
         var allowNotifications by remember(pairing.id) { mutableStateOf(false) }
         var allowNotificationRead by remember(pairing.id) { mutableStateOf(false) }
+        var allowLayoutProposal by remember(pairing.id){mutableStateOf(false)}
         HayalDialogFocusGuard("haycast_pair_${pairing.id}")
         AlertDialog(
             onDismissRequest = {
@@ -811,6 +830,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                         }
                     }
                     if(guestMinutes==0&&!pairing.isRelay)NotificationReadGrantRow(allowNotificationRead){allowNotificationRead=it}
+                    if(guestMinutes==0&&!pairing.isRelay&&layoutOwner())LayoutProposalGrantRow(allowLayoutProposal){allowLayoutProposal=it}
                 }
             },
             confirmButton = {
@@ -838,6 +858,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                         if (allowMedia) add("media")
                         if (allowNotifications) add("notifications")
                         if(allowNotificationRead&&!pairing.isRelay) add("notifications_read")
+                        if(allowLayoutProposal&&!pairing.isRelay&&guestMinutes==0&&layoutOwner())add("layout_proposal")
                     }
                     if (scopes.isEmpty()) {
                         HayTvPhoneRemote.rejectPairing(pairing.id)
@@ -1103,6 +1124,18 @@ class HayCastTransferFileProvider : FileProvider()
         Column(Modifier.weight(1f)){
             Text("Bildirim okundu durumunu yönet · ayrı izin",fontSize=12.sp)
             Text("Yerel ağda yalnız geçici kimlik ve okundu bilgisi paylaşılır. İzinli cihaz bu durumu TV'de açıkça değiştirebilir; içerik, uygulama adı veya mesaj paylaşılmaz. Güvenilen özel ağda kullanın.",fontSize=10.sp)
+        }
+    }
+}
+
+@Composable
+private fun LayoutProposalGrantRow(checked:Boolean,onToggle:(Boolean)->Unit){
+    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(value=checked,role=Role.Checkbox,onValueChange=onToggle).padding(horizontal=4.dp),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        Checkbox(checked=checked,onCheckedChange=null)
+        Column(Modifier.weight(1f)){
+            Text("Ana ekran yerleşim önerisi · ayrı yerel izin",fontSize=12.sp)
+            Text("Telefon yalnız sabit bölüm ve boyut önerisi gönderir. Hiçbir ayar telefondan uygulanamaz; TV sahibi önizler ve fiziksel olarak onaylar.",fontSize=10.sp)
         }
     }
 }
