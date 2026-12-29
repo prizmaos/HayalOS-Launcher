@@ -82,6 +82,7 @@ jobs:
           python3 scripts/check_launcher_regressions.py
           python3 scripts/test_release_channel_order.py
           python3 scripts/test_release_sequence.py
+          python3 -m unittest discover -s scripts -p test_release_runtime_boot.py
 
       - uses: actions/setup-java@v4
         with:

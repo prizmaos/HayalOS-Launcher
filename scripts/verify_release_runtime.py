@@ -128,25 +128,62 @@ def generate_test_media(media_dir: Path) -> dict[str, Path]:
     return assets
 
 
+def boot_ui_ready(root) -> bool:
+    """Require a genuine current window and no visible Android ANR."""
+    if root is None or root.tag != "hierarchy" or root.find("node") is None:
+        return False
+    for node in root.iter("node"):
+        if node.get("package") != "android":
+            continue
+        text = " ".join((node.get("text", ""), node.get("content-desc", ""))).casefold()
+        if any(marker in text for marker in ("isn't responding", "is not responding", "yanıt vermiyor")):
+            return False
+    return True
+
+
 def wait_for_boot(timeout_sec: int = 180) -> None:
-    deadline = time.time() + timeout_sec
-    while time.time() < deadline:
-        proc = adb(["shell", "getprop", "sys.boot_completed"], check=False, timeout=15)
-        if proc.returncode == 0 and proc.stdout.strip() == "1":
-            anim = adb(["shell", "getprop", "init.svc.bootanim"], check=False, timeout=15)
-            pm_ready = adb(["shell", "pm", "path", "android"], check=False, timeout=15)
-            if anim.stdout.strip() in ("", "stopped") and pm_ready.returncode == 0 and "package:" in pm_ready.stdout:
-                adb(["shell", "wm", "dismiss-keyguard"], check=False, timeout=15)
-                adb(["shell", "input", "keyevent", "KEYCODE_WAKEUP"], check=False, timeout=15)
-                adb(["shell", "settings", "put", "global", "window_animation_scale", "0"], check=False, timeout=15)
-                adb(["shell", "settings", "put", "global", "transition_animation_scale", "0"], check=False, timeout=15)
-                adb(["shell", "settings", "put", "global", "animator_duration_scale", "0"], check=False, timeout=15)
-                # Give Pixel Launcher and system services a short settle window after first boot
-                # to reduce spurious emulator cold-boot ANR dialogs.
-                time.sleep(3)
+    # sys.boot_completed is necessary but not sufficient on a cold boot.
+    # Require a continuously responsive framework and a fresh UI without an
+    # Android ANR before installing/launching the app. Never dismiss a modal.
+    deadline = time.monotonic() + timeout_sec
+    healthy_since = None
+    healthy_samples = 0
+    configured = False
+    while time.monotonic() < deadline:
+        healthy = False
+        try:
+            proc = adb(["shell", "getprop", "sys.boot_completed"], check=False, timeout=15)
+            if proc.returncode == 0 and proc.stdout.strip() == "1":
+                anim = adb(["shell", "getprop", "init.svc.bootanim"], check=False, timeout=15)
+                pm_ready = adb(["shell", "pm", "path", "android"], check=False, timeout=15)
+                am_ready = adb(["shell", "service", "check", "activity"], check=False, timeout=15)
+                framework = (anim.returncode == pm_ready.returncode == am_ready.returncode == 0
+                             and anim.stdout.strip() in ("", "stopped")
+                             and "package:" in pm_ready.stdout
+                             and am_ready.stdout.strip() == "Service activity: found")
+                if framework:
+                    if not configured:
+                        adb(["shell", "wm", "dismiss-keyguard"], check=False, timeout=15)
+                        adb(["shell", "input", "keyevent", "KEYCODE_WAKEUP"], check=False, timeout=15)
+                        for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+                            adb(["shell", "settings", "put", "global", setting, "0"], check=False, timeout=15)
+                        configured = True
+                    healthy = boot_ui_ready(ui.tree())
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError):
+            healthy = False
+        now = time.monotonic()
+        if healthy and now < deadline:
+            if healthy_since is None:
+                healthy_since = now
+            healthy_samples += 1
+            if healthy_samples >= 3 and now - healthy_since >= 10:
+                print("Android 13 framework and current UI ready (three or more clean samples).", flush=True)
                 return
-        time.sleep(2)
-    raise RuntimeError("Android 13 emulator did not report sys.boot_completed=1 in time.")
+        else:
+            healthy_since = None
+            healthy_samples = 0
+        time.sleep(3)
+    raise RuntimeError("Android 13 emulator framework/UI did not become stably responsive before APK installation.")
 
 
 def push_and_index_media(local_path: Path, device_path: str, table_uri: str) -> str:
@@ -407,7 +444,17 @@ def main(argv: list[str] | None = None) -> int:
     logcat_path = output_dir / "release-runtime-logcat.txt"
 
     print(f"Starting Android 13 runtime verification ({args.suite}) for {apk_path.name}...", flush=True)
-    wait_for_boot()
+    try:
+        wait_for_boot()
+    except RuntimeError as exc:
+        (output_dir / "boot-readiness-failure.txt").write_text(str(exc) + "\n", encoding="utf-8")
+        try:
+            boot_log = adb(["logcat", "-d", "-v", "time"], check=False, timeout=60)
+            (output_dir / "boot-readiness-logcat.txt").write_text(boot_log.stdout, encoding="utf-8", errors="replace")
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+        print(f"::error::{exc}", flush=True)
+        return 1
     api_level = adb(["shell", "getprop", "ro.build.version.sdk"]).stdout.strip()
     abi = adb(["shell", "getprop", "ro.product.cpu.abi"]).stdout.strip()
     print(f"Connected emulator: Android API {api_level}, ABI {abi}", flush=True)
