@@ -336,7 +336,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                         errorMessage = ""
                         runCatching {
                             if(HayTvPhoneRemote.currentConnectionUrl().isBlank()){
-                                HayTvPhoneRemote.configureTransferStore(context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir)
+                                HayTvPhoneRemote.configureTransferStore(context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir,context)
                                 HayTvPhoneRemote.start(context).first
                             }else HayTvPhoneRemote.renewLocalInvitation(context)
                         }.onSuccess {

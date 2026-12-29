@@ -205,9 +205,10 @@ internal object HayTvPhoneRemote {
     private const val MAX_TRANSFER_CHUNK_BYTES = 512 * 1024
 
     @Synchronized
-    fun configureTransferStore(cacheDirectory: File) {
+    fun configureTransferStore(cacheDirectory: File, quotaContext:Context?=null) {
         val root = File(cacheDirectory, "haycast-transfers")
         if (transferStore == null) transferStore = HayCastFileTransferStore(root)
+        quotaContext?.let{transferStore?.setQuotaContext(it)}
     }
 
     @Synchronized
@@ -286,7 +287,7 @@ internal object HayTvPhoneRemote {
         require(context==null||HayalSections.enabled(context,"cast")){"HayCast Ayarlar bölümünden kapatılmış."}
         stop()
         context?.applicationContext?.let { app ->
-            configureTransferStore(app.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: app.cacheDir)
+            configureTransferStore(app.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: app.cacheDir,app)
             restoreContentCatalog(app)
         }
         val bytes = ByteArray(24).also { SecureRandom().nextBytes(it) }

@@ -11,7 +11,7 @@ import kotlinx.coroutines.sync.withLock
  * and close() in finally after the output is closed; configured bytes are never reclaimed automatically.
  */
 internal object StorageCategoryQuotaPolicy {
-    val supported=setOf("books","recordings","transfers","captures","catalogs","capture_wav","package_staging")
+    val supported=setOf("books","recordings","transfers","captures","catalogs","capture_wav","package_staging","transfer_payloads")
     val limits=listOf(0,1,2,5,10,20,50)
     fun permits(cap:Long,measured:Long?,reserved:Long,next:Long):Boolean =
         next>=0&&(cap==0L||cap>0&&measured!=null&&measured>=0&&reserved>=0&&measured<=cap&&reserved<=cap-measured&&next<=cap-measured-reserved)
@@ -22,12 +22,14 @@ internal object StorageCategoryQuota {
     private val held=mutableMapOf<Long,Held>()
     private var nextToken=1L
     /** Add a category here only after every relevant local producer has the reservation hook. */
-    val integratedCategories:Set<String> = setOf("catalogs","capture_wav","package_staging")
+    val integratedCategories:Set<String> = setOf("catalogs","capture_wav","package_staging","transfer_payloads")
     private fun prefs(c:Context)=c.getSharedPreferences("hayal_storage_quota_v1",Context.MODE_PRIVATE)
     fun limit(c:Context,id:String):Int=
         if(id !in StorageCategoryQuotaPolicy.supported||id=="catalogs")0 else prefs(c).getInt(id,0).takeIf{it in StorageCategoryQuotaPolicy.limits}?:0
     suspend fun configure(c:Context,id:String,gib:Int):Boolean = mutex.withLock{
-        StorageOverview.allowed(c)&&id in integratedCategories&&id!="catalogs"&&gib in StorageCategoryQuotaPolicy.limits&&held.values.none{it.category==id}&&prefs(c).edit().putInt(id,gib).commit()
+        val previous=limit(c,id)
+        val safeChange=held.values.none{it.category==id}||gib==0||(previous>0&&gib>=previous)
+        StorageOverview.allowed(c)&&id in integratedCategories&&id!="catalogs"&&gib in StorageCategoryQuotaPolicy.limits&&safeChange&&prefs(c).edit().putInt(id,gib).commit()
     }
     suspend fun configureCatalogQuota(c:Context,mb:Int):Boolean = mutex.withLock{
         StorageOverview.allowed(c)&&held.values.none{it.category=="catalogs"}&&CatalogMaintenance.persistQuota(c,mb)

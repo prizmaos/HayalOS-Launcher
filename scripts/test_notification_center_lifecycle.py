@@ -15,7 +15,7 @@ class NotificationCenterLifecycleContract(unittest.TestCase):
     def test_heads_up_queue_drops_hidden_muted_removed_or_read_notices(self):
         ui = (ROOT / 'NotificationUi.kt').read_text()
         listener = (ROOT / 'service/HayalNotificationListener.kt').read_text()
-        self.assertIn('LaunchedEffect(presentationActive,quietWindow)', ui)
+        self.assertIn('LaunchedEffect(presentationActive,quietWindow,presentation.priority,presentation.priorityGroups,presentation.categoryPrivacy,presentation.revealPrivateHeadsUp)', ui)
         self.assertIn('var cursor = HayalNotificationListener.latestEventId()', ui)
         self.assertIn('NotificationCenterPolicy.reconcileQueue(', ui)
         self.assertIn('HayalNotificationListener.isHeadsUpCurrent(notificationContext', ui)

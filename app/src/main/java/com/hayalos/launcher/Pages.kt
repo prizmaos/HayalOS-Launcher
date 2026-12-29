@@ -1802,6 +1802,7 @@ fun SearchPage(ui: UiCtx, apps: List<TvApp>, onBack: () -> Unit) {
 // ───────────────────────── Bildirimler ─────────────────────────
 @Composable
 fun NotifPage(ui: UiCtx, onBack: () -> Unit) {
+    if(!ui.store.mayManageLibrary()){RestrictedProfileSettings(ui,onBack);return}
     val ctx = LocalContext.current
     val theme = LocalTheme.current
     val h = theme.hues
@@ -2019,6 +2020,8 @@ fun NotifPage(ui: UiCtx, onBack: () -> Unit) {
         LazyColumn(state = notifListState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(displayList.size, key = { displayList[it].key }) { nIdx ->
                 val n = displayList[nIdx]
+                val privacy=NotificationCategoryStore.presentation(ctx)
+                val display=NotificationPrivacyPolicy.center(n.visibility,privacy.maskPrivateCenter,n.title,n.body)
                 val app = ui.apps.firstOrNull { it.pkg == n.packageName }
                 val isRead = remember(n.key, stateVersion) { HayalNotificationListener.isRead(n.key) }
                 val isMuted = remember(n.packageName, stateVersion) { HayalNotificationListener.isMuted(n.packageName) }
@@ -2046,15 +2049,15 @@ fun NotifPage(ui: UiCtx, onBack: () -> Unit) {
                             Spacer(Modifier.width(6.dp))
                         }
                         when {
-                            n.image != null -> {
+                            display.imageAllowed&&n.image != null -> {
                                 Image(n.image.asImageBitmap(), null, Modifier.size(62.dp).clip(RoundedCornerShape(10.dp)))
                                 Spacer(Modifier.width(10.dp))
                             }
                             app != null -> { Image(app.icon, null, Modifier.size(30.dp)); Spacer(Modifier.width(10.dp)) }
                         }
                         Column(Modifier.weight(1f)) {
-                            Text(n.title, color = if (isRead) homeMuted(theme) else homeInk(theme), fontWeight = if (isRead) FontWeight.Medium else FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(n.body, color = homeMuted(theme), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(display.title, color = if (isRead) homeMuted(theme) else homeInk(theme), fontWeight = if (isRead) FontWeight.Medium else FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if(display.body.isNotBlank())Text(display.body, color = homeMuted(theme), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text((app?.label ?: n.packageName) + " • "+n.category.label + (if (isMuted) " • sessiz" else ""), color = h.a, fontSize = 9.sp)
                         }
                         Text(fmt.format(Date(n.time)), color = homeMuted(theme), fontSize = 10.sp)
@@ -2079,6 +2082,7 @@ fun NotifPage(ui: UiCtx, onBack: () -> Unit) {
                             }
                         }
                         GlassButton("Aç", Icons.Rounded.PlayArrow, focusKey = "notif_open", focusSection = notificationFilterScope, contentId = "${n.key}_open", focusIndex = nIdx) {
+                            if(!ui.store.mayManageLibrary())return@GlassButton
                             HayalNotificationListener.markRead(n.key)
                             stateVersion++
                             val opened = HayalNotificationListener.openNotification(n.key)

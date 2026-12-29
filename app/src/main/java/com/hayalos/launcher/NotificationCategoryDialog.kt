@@ -29,10 +29,38 @@ import androidx.compose.ui.unit.sp
                 }
             }
             HorizontalDivider()
+            Text("Ekran üstü kart gizliliği • kategoriye göre",fontSize=13.sp)
+            NotificationCategoryPolicy.Group.entries.forEach{category->
+                val mode=presentation.mode(category)
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                    Text(category.label,modifier=Modifier.weight(1f),fontSize=11.sp)
+                    TextButton(enabled=allowed,onClick={
+                        val modes=NotificationPrivacyPolicy.PreviewMode.entries
+                        val next=modes[(modes.indexOf(mode)+1)%modes.size]
+                        presentation=presentation.copy(categoryPrivacy=if(next==NotificationPrivacyPolicy.PreviewMode.FULL)presentation.categoryPrivacy-category else presentation.categoryPrivacy+(category to next))
+                    }){Text(mode.label,fontSize=11.sp)}
+                }
+            }
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                Text("Arama, hatırlatıcı ve sistem kartları önce",modifier=Modifier.weight(1f),fontSize=13.sp)
+                Text("Özel Android içeriklerini TV kartında açık göster",modifier=Modifier.weight(1f),fontSize=12.sp)
+                Switch(checked=presentation.revealPrivateHeadsUp,enabled=allowed,onCheckedChange={presentation=presentation.copy(revealPrivateHeadsUp=it)})
+            }
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                Text("Bildirim Merkezi’nde özel içerikleri maskele",modifier=Modifier.weight(1f),fontSize=12.sp)
+                Switch(checked=presentation.maskPrivateCenter,enabled=allowed,onCheckedChange={presentation=presentation.copy(maskPrivateCenter=it)})
+            }
+            Text("Android tarafından gizli bildirilen kartların içeriği açılmaz. Misafir ve çocuk profiline cihaz sahibinin bildirimi gösterilmez.",fontSize=11.sp)
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                Text("Seçtiğim kategorileri önce göster",modifier=Modifier.weight(1f),fontSize=13.sp)
                 Switch(checked=presentation.priority,enabled=allowed,onCheckedChange={presentation=presentation.copy(priority=it)})
             }
+            if(presentation.priority){NotificationCategoryPolicy.Group.entries.forEach{category->
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                    Text(category.label,modifier=Modifier.weight(1f),fontSize=11.sp)
+                    Checkbox(category in presentation.priorityGroups,{checked->presentation=presentation.copy(priorityGroups=if(checked)presentation.priorityGroups+category else presentation.priorityGroups-category)},enabled=allowed)
+                }
+            }}
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                 Text("HayalOS kartı için kısa ek uyarı sesi",modifier=Modifier.weight(1f),fontSize=13.sp)
                 Switch(checked=presentation.chime,enabled=allowed,onCheckedChange={presentation=presentation.copy(chime=it)})
@@ -43,6 +71,11 @@ import androidx.compose.ui.unit.sp
                 Text(if(hasVibrator)"Ana profil • kısa titreşim" else "Bu cihazda titreşim motoru yok",modifier=Modifier.weight(1f),fontSize=13.sp)
                 Switch(checked=presentation.vibration,enabled=allowed&&hasVibrator,onCheckedChange={presentation=presentation.copy(vibration=it)})
             }
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                Text("Sessiz aralıkta yalnız doğrulanan HayalOS kritik durum göstergesi",modifier=Modifier.weight(1f),fontSize=12.sp)
+                Switch(checked=presentation.showCriticalLocal,enabled=allowed,onCheckedChange={presentation=presentation.copy(showCriticalLocal=it)})
+            }
+            Text("Kritik göstergede yalnız gerçek güvenli başlangıç veya ölçülen çok düşük disk alanı yer alır. Sessizdir; dış uygulama kategorisi istisna oluşturmaz.",fontSize=11.sp)
             Text("İsteğe bağlı ek ses Android sessiz ve rahatsız etmeyin modlarını aşmaz. Bu, uygulamanın kendi bildirim sesinden ayrıdır.",fontSize=11.sp)
             if(!allowed)Text("Yalnız ana kullanıcı değiştirebilir.",fontSize=11.sp)
             if(feedback.isNotBlank())Text(feedback,fontSize=11.sp)

@@ -80,8 +80,8 @@ fun NotificationHeadsUp(ui: UiCtx, visible: Boolean, playerPage: Boolean = false
         "bottom_start", "bottom_end" -> Modifier.padding(bottom = 20.dp)
         else -> Modifier.padding(top = 20.dp)
     }
-    var current by remember(presentationActive) { mutableStateOf<HayalNotificationListener.Companion.Notice?>(null) }
-    LaunchedEffect(presentationActive,quietWindow,presentation.priority) {
+    var current by remember(presentationActive,presentation.categoryPrivacy,presentation.revealPrivateHeadsUp) { mutableStateOf<HayalNotificationListener.Companion.Notice?>(null) }
+    LaunchedEffect(presentationActive,quietWindow,presentation.priority,presentation.priorityGroups,presentation.categoryPrivacy,presentation.revealPrivateHeadsUp) {
         // Do not collect a backlog while the notification center or quiet player is visible.
         var cursor = HayalNotificationListener.latestEventId()
         var pending = emptyList<HayalNotificationListener.Companion.Notice>()
@@ -101,7 +101,7 @@ fun NotificationHeadsUp(ui: UiCtx, visible: Boolean, playerPage: Boolean = false
                 pending, events.map { it.notice }.filter { it != current }, { it.key }, valid
             )
             if (current == null && pending.isNotEmpty()) {
-                val ordered=NotificationPresentationPolicy.order(pending,presentation.priority){it.category}
+                val ordered=NotificationPresentationPolicy.order(pending,presentation.priority,presentation.priorityGroups){it.category}
                 current = ordered.first()
                 pending = ordered.drop(1)
             }
@@ -138,9 +138,11 @@ fun NotificationHeadsUp(ui: UiCtx, visible: Boolean, playerPage: Boolean = false
         if (current == shown) current = null
     }
 
+    if(owner&&visible&&headsUpEnabled&&presentation.showCriticalLocal&&(quietHoursActive||(playerPage&&quietPlayer)))LocalCriticalNotification(ui)
     val notice = current
     if (!presentationActive || notice == null || !HayalNotificationListener.isHeadsUpCurrent(notificationContext, notice)) return
 
+    val display=NotificationPrivacyPolicy.headsUp(notice.visibility,presentation.mode(notice.category),presentation.revealPrivateHeadsUp,notice.title,notice.body)
     val app = ui.apps.firstOrNull { it.pkg == notice.packageName }
     val theme = LocalTheme.current
     val cardWidth = remember(prefRevision, theme.id) {
@@ -173,7 +175,7 @@ fun NotificationHeadsUp(ui: UiCtx, visible: Boolean, playerPage: Boolean = false
         ) {
             if (showAppIcon) {
                 if (app != null) {
-                    if (notice.image != null) {
+                    if (display.imageAllowed&&notice.image != null) {
                         Image(notice.image.asImageBitmap(), null, Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)))
                     } else {
                         Image(app.icon, app.label, Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)))
@@ -198,16 +200,16 @@ fun NotificationHeadsUp(ui: UiCtx, visible: Boolean, playerPage: Boolean = false
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    notice.title,
+                    display.title,
                     color = if (theme.isArtReferenceTheme() || theme.isSignatureTheme()) homeInk(theme) else Color.White,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (showBodyPreview && notice.body.isNotBlank()) {
+                if (showBodyPreview && display.body.isNotBlank()) {
                     Text(
-                        notice.body,
+                        display.body,
                         color = if (theme.isArtReferenceTheme()) homeMuted(theme) else themeColor(Color(0xFFD0D9E8), theme),
                         fontSize = 10.sp,
                         maxLines = bodyMaxLines,
@@ -238,6 +240,40 @@ fun NotificationHeadsUp(ui: UiCtx, visible: Boolean, playerPage: Boolean = false
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.OpenInNew, "Bildirimi aç", tint = themeColor(Color(0xFFB7D3FF), LocalTheme.current), modifier = Modifier.size(17.dp))
                 }
+            }
+        }
+    }
+}
+
+
+/** Explicitly opted-in silent local notice while ordinary HayalOS heads-up cards are suppressed. */
+@Composable
+private fun LocalCriticalNotification(ui:UiCtx){
+    val ctx=LocalContext.current
+    if(!ui.store.mayManageLibrary())return
+    var finding by remember{mutableStateOf<NotificationCriticalPolicy.Finding?>(null)}
+    LaunchedEffect(Unit){
+        while(ui.store.mayManageLibrary()){
+            finding=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
+                val safe=runCatching{HayalDiagnostics.isSafeModeActive(ctx)}.getOrNull()
+                val free=runCatching{android.os.StatFs(ctx.filesDir.path).availableBytes}.getOrNull()
+                NotificationCriticalPolicy.actual(safe,free)
+            }
+            delay(30_000L)
+        }
+    }
+    val item=finding?:return
+    if(!ui.store.mayManageLibrary())return
+    Box(Modifier.fillMaxSize()){
+        Row(Modifier.align(Alignment.TopStart).padding(18.dp).widthIn(max=480.dp).clip(RoundedCornerShape(16.dp))
+            .background(homePanel(LocalTheme.current)).border(1.dp,Color(0xFFF87171),RoundedCornerShape(16.dp)).padding(10.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Column(Modifier.weight(1f)){
+                Text(item.title,color=homeInk(LocalTheme.current),fontSize=12.sp,fontWeight=FontWeight.Bold)
+                Text(item.detail,color=homeMuted(LocalTheme.current),fontSize=10.sp)
+            }
+            GlassButton("İncele",Icons.Rounded.OpenInNew){
+                if(ui.store.mayManageLibrary()&&HayalSections.pageEnabled(ctx,item.route))ui.go(item.route)
             }
         }
     }

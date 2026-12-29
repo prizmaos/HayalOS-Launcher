@@ -7,6 +7,9 @@ import java.util.UUID
 import java.security.MessageDigest
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 
 /**
  * Private-cache staging area for HayCast uploads.
@@ -47,6 +50,26 @@ internal class HayCastFileTransferStore(
     )
 
     private val entries = LinkedHashMap<String, Entry>()
+    @Volatile private var quotaContext:Context?=null
+    private val payloadReservations=linkedMapOf<String,StorageCategoryQuota.Reservation>()
+    @Synchronized fun setQuotaContext(context:Context){quotaContext=context.applicationContext}
+    private fun reservePayload(id:String,bytes:Long):Boolean {
+        val context=quotaContext?:return true // Pure local-store tests and legacy initialization; production wiring attaches context before writes.
+        if(payloadReservations.containsKey(id))return true
+        val reservation=runBlocking(Dispatchers.IO){StorageCategoryQuota.tryReserveGrowth(context,"transfer_payloads",bytes)}?:return false
+        payloadReservations[id]=reservation
+        return true
+    }
+    private fun reserveInterrupted():Boolean{
+        var all=true
+        entries.values.forEach{entry->
+            val remaining=(entry.transfer.totalBytes-entry.partFile.length()).coerceAtLeast(0)
+            if(!reservePayload(entry.transfer.id,remaining))all=false
+        }
+        return all
+    }
+    private fun consumePayload(id:String,bytes:Long){payloadReservations[id]?.let{reservation->runBlocking(Dispatchers.IO){reservation.written(bytes)}}}
+    private fun releasePayload(id:String){payloadReservations.remove(id)?.let{reservation->runBlocking(Dispatchers.IO){reservation.close()}}}
     private val completedDirectory = File(root, "received")
     private val history=HayCastTransferHistory(completedDirectory)
     private data class ReadProgress(val owner:String,val served:Long,val atNanos:Long)
@@ -108,11 +131,12 @@ internal class HayCastFileTransferStore(
         require(storedBytes + reservedBytes + totalBytes <= maxStoredBytes) { "HayCast özel depolama alanı dolu. Önce eski aktarımları temizleyin." }
         val safeName = sanitizeFileName(fileName)
         require(isSupportedMedia(safeName, mimeType)) { "Bu dosya türü HayCast aktarımında desteklenmiyor." }
+        require(reserveInterrupted()){"Mevcut yarım aktarımlar için yerel kota dolu; önce alanı veya kota sınırını kontrol edin."}
 
         val id = UUID.randomUUID().toString().replace("-", "")
         val part = File(root, "$id.part")
         val metadata = File(root, "$id.meta")
-        check(part.createNewFile()) { "Aktarım dosyası oluşturulamadı." }
+        require(reservePayload(id,totalBytes)){"HayCast yerel aktarım kotası dolu veya alan doğrulanamadı."}
         val transfer = Transfer(
             id = id,
             fileName = safeName,
@@ -123,13 +147,17 @@ internal class HayCastFileTransferStore(
             sha256 = digest, owner = owner, outgoing = outgoing
         )
         val entry = Entry(transfer, part, metadata)
+        var partCreated=false
         try {
+            check(!metadata.exists()){"Aktarım kimliği zaten var."}
+            partCreated=part.createNewFile()
+            check(partCreated) { "Aktarım dosyası oluşturulamadı." }
             persist(entry)
             entries[id] = entry
             return transfer
         } catch (error: Exception) {
-            part.delete()
-            metadata.delete()
+            if(partCreated){part.delete();metadata.delete()}
+            releasePayload(id)
             throw error
         }
     }
@@ -168,6 +196,8 @@ internal class HayCastFileTransferStore(
             "Aktarım konumu uyuşmuyor. Devam noktası: $currentLength"
         }
         require(currentLength + chunk.size <= entry.transfer.totalBytes) { "Dosya boyutu bildirilen sınırı aşıyor." }
+        reserveInterrupted() // Restored transfers reserve remaining bytes before an upload resumes.
+        require(reservePayload(id,entry.transfer.totalBytes-currentLength)){"HayCast yerel aktarım kotası dolu; mevcut yarım dosya korunuyor."}
 
         RandomAccessFile(entry.partFile, "rw").use { output ->
             output.seek(currentLength)
@@ -190,6 +220,8 @@ internal class HayCastFileTransferStore(
             throw error
         }
         entries[id] = updated
+        // Only release credit after the exact written bytes and durable offset are confirmed.
+        if(entry.partFile.length()==currentLength+chunk.size)consumePayload(id,chunk.size.toLong())
         return updated.transfer
     }
 
@@ -247,6 +279,7 @@ internal class HayCastFileTransferStore(
         }
         entry.metadataFile.delete()
         entries.remove(id)
+        releasePayload(id)
         if(entry.transfer.owner.isNotBlank())recordHistory(id,entry.transfer.owner,"stored",entry.transfer.fileName,actualLength,entry.transfer.outgoing)
         return destination
     }
@@ -256,6 +289,7 @@ internal class HayCastFileTransferStore(
         val entry = entries.remove(id) ?: return false
         entry.partFile.delete()
         entry.metadataFile.delete()
+        releasePayload(id)
         return true
     }
 

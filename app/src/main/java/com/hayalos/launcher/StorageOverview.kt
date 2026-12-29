@@ -90,6 +90,7 @@ internal object StorageOverview {
     suspend fun categoryMeasurement(context:Context,id:String):Category?=withContext(Dispatchers.IO){
         if(!allowed(context))return@withContext null
         val root=if(id=="capture_wav")Root("capture_wav","HayCast sistem sesi WAV",listOfNotNull(File(context.filesDir,"HayCast"),context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)?.let{File(it,"HayCast")})){file->file.name.startsWith("HayCast_SystemAudio_")&&file.extension.equals("wav",true)}
+            else if(id=="transfer_payloads")Root("transfer_payloads","HayCast aktarım içerikleri",listOfNotNull(File(context.cacheDir,"haycast-transfers"),context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let{File(it,"haycast-transfers")})){file->file.name.matches(Regex("[a-f0-9]{32}\\.part"))||file.name.matches(Regex("[a-f0-9]{32}-.+"))}
             else roots(context).firstOrNull{it.id==id}?:return@withContext null
         val result=scan(root)
         if(allowed(context))result else null
@@ -195,6 +196,14 @@ internal object StorageOverview {
                                 }
                                 GlassButton("Uyarı eşiği",Icons.Rounded.Settings,Modifier.fillMaxWidth(),enabled=!busy){
                                     if(StorageOverview.allowed(context))warningCategory=row.id
+                                }
+                            }
+                            if(row.id=="transfers"){
+                                val limit=remember(warningRevision){StorageCategoryQuota.limit(context,"transfer_payloads")}
+                                Text("Kesin yerel aktarım içerik kotası: "+limit+" GiB (0=kapalı). Yarım yüklemeler ve tamamlanan içerikler dahil; küçük kimlik/işlem kayıtları hariç. Mevcut dosyalar korunur.",color=homeMuted(LocalTheme.current),fontSize=11.sp)
+                                GlassButton("Aktarım içerik kotası",Icons.Rounded.Settings,Modifier.fillMaxWidth(),enabled=!busy){
+                                    val limits=StorageCategoryQuotaPolicy.limits
+                                    scope.launch{if(StorageCategoryQuota.configure(context,"transfer_payloads",limits[(limits.indexOf(limit)+1)%limits.size])){warningRevision++;message="Yeni aktarım kotası kaydedildi."}else message="Etkin aktarım varken daha düşük kota uygulanamaz."}
                                 }
                             }
                             if(row.id=="captures"){
