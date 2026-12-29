@@ -312,6 +312,13 @@ fun WallpaperCenterPage(ui: UiCtx, onBack: () -> Unit) {
             }
         }
     }
+    var paletteSelection by remember { mutableStateOf<Pair<String,WallpaperPalettePolicy.Swatch>?>(null) }
+    var paletteMessage by remember { mutableStateOf("") }
+    var paletteRevision by remember { mutableIntStateOf(0) }
+    var pendingPaletteUndo by remember { mutableStateOf<ThemeAppearanceChangePolicy.Undo?>(null) }
+    val paletteUndo=remember(videoTheme,videoOwner,paletteRevision){
+        if(videoOwner&&videoTheme!=null)ThemeElementAppearancePrefs.presetUndo(ctx,videoTheme)else null
+    }
     val preview = rememberWallpaperBitmap(uri)
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PageHeader("Duvar kâğıdı merkezi", "Ücretsiz Wikimedia Commons görsellerini kategoriye göre keşfet; otomatik indir ve tema arka planı yap.", onBack)
@@ -384,9 +391,18 @@ fun WallpaperCenterPage(ui: UiCtx, onBack: () -> Unit) {
                                 fontSize = 10.sp
                             )
                         }
+                        if (videoOwner&&videoTheme!=null&&uri!=null&&uri==WallpaperState.uri){
+                            GlassButton("${swatch.role} uygula",Icons.Rounded.Image){
+                                uri?.takeIf{it==WallpaperState.uri}?.let{paletteSelection=it to swatch}
+                            }
+                        }
                     }
                 }
             }
+            if (paletteUndo!=null&&videoOwner)GlassButton("Son görünümü geri al",Icons.Rounded.Refresh){
+                pendingPaletteUndo=paletteUndo
+            }
+            if(paletteMessage.isNotBlank())Text(paletteMessage,color=homeMuted(LocalTheme.current),fontSize=10.sp)
             if (uri != null && preview == null) Text("Önizleme hazırlanıyor; açılamıyorsa dosyayı yeniden seç.", color = homeMuted(LocalTheme.current), fontSize = 11.sp)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(10, 22, 35, 55).forEach { value ->
@@ -420,6 +436,23 @@ fun WallpaperCenterPage(ui: UiCtx, onBack: () -> Unit) {
         }
         if(videoStatus.isNotBlank())Text(videoStatus,color=homeMuted(LocalTheme.current),fontSize=10.sp)
         Text("Commons kataloğunda yalnız tanınan açık lisans veya kamu malı etiketleri listelenir. Kaynak sayfasındaki kullanım koşullarını kontrol et.", color = Ink.muted, fontSize = 8.sp)
+    }
+    paletteSelection?.let{(requestedUri,swatch)->
+        if(videoOwner&&videoTheme!=null)WallpaperPaletteReviewDialog(videoTheme,requestedUri,swatch,ui.store.guestMode,
+            onResult={ok->paletteMessage=if(ok)"Seçilen bileşen renkleri kaydedildi." else "Görünüm değişti; işlem uygulanmadı.";paletteRevision++},
+            onClose={paletteSelection=null})
+    }
+    pendingPaletteUndo?.let{undo->
+        HayalDialogFocusGuard("wallpaper_palette_undo")
+        androidx.compose.material3.AlertDialog(onDismissRequest={pendingPaletteUndo=null},
+            title={Text("Son görünümü geri al")},
+            text={Text("${undo.fields.size} görünüm değeri önceki durumuna dönecek. Bu değerler sonradan değiştiyse işlem yapılmaz.")},
+            confirmButton={androidx.compose.material3.TextButton(onClick={
+                val ok=videoOwner&&videoTheme!=null&&ThemeAppearanceScope.currentId()==videoTheme&&
+                    ThemeElementAppearancePrefs.undoReviewedPreset(ctx,videoTheme,undo)
+                paletteMessage=if(ok)"Önceki görünüm geri yüklendi."else"Geri alma kaydı değişti."
+                pendingPaletteUndo=null;paletteRevision++
+            }){Text("Geri al")}},dismissButton={androidx.compose.material3.TextButton(onClick={pendingPaletteUndo=null}){Text("Vazgeç")}})
     }
     if (showWallpaperSchedule) WallpaperScheduleDialog { showWallpaperSchedule = false }
     if (showSectionWallpapers) SectionWallpaperDialog { showSectionWallpapers = false }

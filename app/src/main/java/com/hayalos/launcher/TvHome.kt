@@ -3930,6 +3930,15 @@ private fun MosaicContentShelf(
                 // Kategoriler dock ile aynı çok tonlu, parlak gradyan dilini kullanır.
                 val categoryElementId = "shelf-category.$shelfId.$category"
                 val categoryAppearance = ThemeElementAppearancePrefs.get(shelfContext, LocalTheme.current.id, categoryElementId, defaultRadius = 0)
+                val sharedPaletteId="shelf-palette.$shelfId"
+                val sharedPalette=ThemeElementAppearancePrefs.get(shelfContext,homeTheme.id,sharedPaletteId)
+                val ownCategoryBackground=ThemeElementAppearancePrefs.isPropertyCustomized(shelfContext,homeTheme.id,categoryElementId,"background")
+                val ownCategoryForeground=ThemeElementAppearancePrefs.isPropertyCustomized(shelfContext,homeTheme.id,categoryElementId,"foreground")
+                val sharedAllowed=!ownCategoryBackground&&!ownCategoryForeground
+                val effectiveBackground=WallpaperAppearancePalettePolicy.effective(categoryAppearance.background,
+                    ownCategoryBackground,sharedPalette.background,sharedAllowed&&ThemeElementAppearancePrefs.isPropertyCustomized(shelfContext,homeTheme.id,sharedPaletteId,"background"))
+                val effectiveForeground=WallpaperAppearancePalettePolicy.effective(categoryAppearance.foreground,
+                    ownCategoryForeground,sharedPalette.foreground,sharedAllowed&&ThemeElementAppearancePrefs.isPropertyCustomized(shelfContext,homeTheme.id,sharedPaletteId,"foreground"))
                 val categoryShape = RoundedCornerShape(listOf(0.dp, 4.dp, 8.dp, 12.dp, 18.dp)[shelfAppearance.categoryRadius])
                 // Segmentlerin arka planı birbirine tam birleşir. Yalnız şeridin dış uçları yuvarlatılır.
                 val corner = if(ThemeElementAppearancePrefs.isPropertyCustomized(shelfContext,homeTheme.id,categoryElementId,"radius")) listOf(0.dp,6.dp,12.dp,20.dp,28.dp,50.dp)[categoryAppearance.radius.coerceIn(0,5)] else listOf(0.dp,4.dp,8.dp,12.dp,18.dp)[shelfAppearance.categoryRadius.coerceIn(0,4)]
@@ -3945,12 +3954,12 @@ private fun MosaicContentShelf(
                     onLongClick = { categoryAppearanceTarget = categoryElementId to categoryLabel },
                     onClick = { selectedCategory = category }) { focused ->
                     val activeGradient = hayalRibbonBrush(homeTheme, categoryColor, focused)
-                    val chipInk = if (homeTheme.light && (!shelfAppearance.categoryBackground || homeTheme.isSignatureTheme() || homeTheme.isArtReferenceTheme())) homeInk(homeTheme) else Color.White
+                    val chipInk = effectiveForeground?.let { Color(it) } ?: if (homeTheme.light && (!shelfAppearance.categoryBackground || homeTheme.isSignatureTheme() || homeTheme.isArtReferenceTheme())) homeInk(homeTheme) else Color.White
                     Box(
                         Modifier.fillMaxSize()
                             .shadow(0.dp, categoryElementShape)
                             .clip(categoryElementShape)
-                            .background(if (categoryAppearance.background != 0x332A3548) Brush.linearGradient(listOf(Color(categoryAppearance.background), Color(categoryAppearance.background))) else if (shelfAppearance.categoryBackground) activeGradient else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)))
+                            .background(if (effectiveBackground != null) Brush.linearGradient(listOf(Color(effectiveBackground), Color(effectiveBackground))) else if (shelfAppearance.categoryBackground) activeGradient else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)))
                             .border(
                                 if (focused) 1.7.dp else if (shelfAppearance.categoryOutline) 1.dp else 0.dp,
                                 if (focused) chipInk else if (shelfAppearance.categoryOutline) categoryColor.copy(alpha = 0.72f) else Color.Transparent,
@@ -3964,7 +3973,7 @@ private fun MosaicContentShelf(
                                 Box(Modifier.size(if (compact) 4.dp else 5.dp).clip(RoundedCornerShape(50))
                                     .background(if (selected || focused) chipInk else categoryColor))
                             }
-                            Text(categoryLabel, color = if (categoryAppearance.foreground != 0xFFFFFFFF.toInt()) Color(categoryAppearance.foreground) else if (shelfAppearance.categoryTextColor == 9 && (homeTheme.isSignatureTheme() || homeTheme.isArtReferenceTheme())) homeInk(homeTheme) else if (homeTheme.light && shelfAppearance.categoryTextColor == 9) chipInk else titleTextPalette[shelfAppearance.categoryTextColor],
+                            Text(categoryLabel, color = if (effectiveForeground != null) Color(effectiveForeground) else if (shelfAppearance.categoryTextColor == 9 && (homeTheme.isSignatureTheme() || homeTheme.isArtReferenceTheme())) homeInk(homeTheme) else if (homeTheme.light && shelfAppearance.categoryTextColor == 9) chipInk else titleTextPalette[shelfAppearance.categoryTextColor],
                                 fontFamily = categoryFont,
                                 fontSize = categoryFontSize,
                                 fontWeight = if (selected || focused) FontWeight.Black else FontWeight.SemiBold,
