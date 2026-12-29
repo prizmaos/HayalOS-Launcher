@@ -1075,7 +1075,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                             BookShelfHeader(genre,items.size)
                             BookShelfRow("cat_${genre}_${if(expanded)currentPage else 0}"){
                                 HayBookLibrary.catalogPage(items,if(expanded)currentPage else 0,if(expanded)24 else 5).forEach{item->
-                                    BookShelfTile(item.title,item.author,HayBookLibrary.coverUrl(item),item.language.uppercase()+" • İndir / oku",wide,contentId="cat_${genre}_${item.id}_${item.language}"){download(item)}
+                                    BookShelfTile(item.title,item.author,HayBookLibrary.coverUrl(item),(if(item.wikiPage.isNotBlank())"Vikikaynak" else item.language.uppercase())+" • İndir / oku",wide,contentId="cat_${genre}_${item.id}_${item.language}"){download(item)}
                                 }
                                 BookKey(if(expanded)"Tüm raflar" else "Tümünü gör",Icons.Rounded.ArrowForward,Modifier.width(100.dp).height(54.dp)){genreFilter=if(expanded)"Tümü" else genre}
                             }

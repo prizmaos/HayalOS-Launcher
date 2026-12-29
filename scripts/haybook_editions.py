@@ -92,6 +92,7 @@ def recover_from_original_sources(target, plan, missing, fetch=fetch_original):
         try:
             data = fetch(ids[key])
             if not isinstance(data, bytes) or len(data) > 40_000_000 or hashlib.sha256(data).hexdigest() != pins[name]:
+                print("::warning::HayBook özgün özeti eşleşmedi veya dosya alınamadı:", name, flush=True)
                 return None
             existing.write_bytes(data)
             return name
@@ -148,7 +149,7 @@ def publish(target, plan=None):
         gh("upload", TAG, *(str(target / name) for name in ready[i:i+6]))
     pending = set(missing) - set(ready)
     if pending:
-        raise RuntimeError(f"{len(pending)} HayBook basımı eksik: yalnız birebir doğrulanan basımlar yayımlandı.")
+        raise RuntimeError(f"{len(pending)} HayBook basımı eksik: yalnız birebir doğrulanan basımlar yayımlandı. Eksik: {', '.join(sorted(pending))}")
 
 
 INDEX = json.loads((ROOT / "editions.json").read_text())

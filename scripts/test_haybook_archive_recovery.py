@@ -39,7 +39,7 @@ class RecoveryTest(unittest.TestCase):
     def test_partial_recovery_never_reports_complete(self):
         with patch.object(e,'INDEX',self.index),patch.object(e,'gh',side_effect=['[]',OSError('missing APK'),'','']) as gh,patch.object(e,'recover_from_original_sources',return_value=['pg11.txt']):
             (self.path/'pg11.txt').write_bytes(self.good)
-            with self.assertRaisesRegex(RuntimeError,'1.*eksik'):e.publish(self.path,self.plan)
+            with self.assertRaisesRegex(RuntimeError,'1.*eksik.*pg12.txt'):e.publish(self.path,self.plan)
             calls=[c.args for c in gh.call_args_list]
             self.assertTrue(any(a[0]=='upload' and a[-1].endswith('pg11.txt') for a in calls))
             self.assertFalse(any('pg12.txt' in str(a) for a in calls))

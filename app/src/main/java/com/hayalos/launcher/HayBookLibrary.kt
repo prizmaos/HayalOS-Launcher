@@ -258,14 +258,17 @@ internal object HayBookLibrary{
         "cbz"->ZipFile(File(b.file)).use{decode(zipRead(it,content.images[index],20_000_000),1600)}
         else->null
     }}
-    private fun ingest(c:Context,name:String,format:String,origin:String,input:InputStream,authorHint:String="",persist:Boolean=true):HayBookRecord{
+    private fun ingest(c:Context,name:String,format:String,origin:String,input:InputStream,authorHint:String="",persist:Boolean=true,minimumTextChars:Int?=null):HayBookRecord{
         if(format !in bookTypes+audioTypes) input.close()
         require(format in bookTypes+audioTypes){"Desteklenenler: PDF, EPUB, TXT, FB2, CBZ, HTML, Markdown, DOCX ve ses dosyaları. DRM/MOBI/AZW/DOC/CBR için önce açık biçime dönüştür."}
         val id=UUID.randomUUID().toString();val f=File(root(c),id+"."+format);val cover=File(root(c),id+".jpg")
         try{input.use{f.outputStream().use{out->copy(it,LIMIT,out)}};var title=name.substringBeforeLast('.',name);var author=authorHint
+            if(minimumTextChars!=null&&format=="epub")ZipFile(f).use{z->require(zipRead(z,"mimetype",128).contentEquals("application/epub+zip".toByteArray(Charsets.US_ASCII))){"Geçerli EPUB dosyası alınamadı."}}
             val meta=when(format){"epub"->epub(f,cover);"fb2"->fb2(f);else->null};if(meta!=null){title=meta.first.ifBlank{title};author=meta.second.ifBlank{author}}
             val b=HayBookRecord(id,title.take(160),author.take(100),format,f.absolutePath,cover.takeIf{it.isFile}?.absolutePath.orEmpty(),origin,if(origin=="Yerel dosya")HayBookCatalogIdentityPolicy.sourceName(name).orEmpty()else "")
-            if(!isAudio(b)){val content=load(b);require(content.count>0){"Okunabilir sayfa bulunamadı."};if(!cover.exists()&&format in setOf("pdf","cbz"))runCatching{image(b,content,0)?.let{bmp->cover.outputStream().use{bmp.compress(Bitmap.CompressFormat.JPEG,78,it)};bmp.recycle()}}}
+            if(!isAudio(b)){val content=meta?.let{HayBookContent(it.third)}?:load(b);require(content.count>0){"Okunabilir sayfa bulunamadı."}
+                if(minimumTextChars!=null)require(HayBookCatalogDownloadPolicy.complete(content.pages,minimumTextChars)){"Kaynak kısa veya eksik metin içeriyor."}
+                if(!cover.exists()&&format in setOf("pdf","cbz"))runCatching{image(b,content,0)?.let{bmp->cover.outputStream().use{bmp.compress(Bitmap.CompressFormat.JPEG,78,it)};bmp.recycle()}}}
             return b.copy(cover=cover.takeIf{it.isFile}?.absolutePath.orEmpty()).also{if(persist)add(c,it)}
         }catch(e:Throwable){f.delete();cover.delete();throw e}
     }
@@ -580,9 +583,9 @@ internal object HayBookLibrary{
         try{
             val bytes=read(conn.inputStream,40_000_000)
             require(bytes.size>1000&&bytes[0]==80.toByte()&&bytes[1]==75.toByte()){"Tam EPUB dosyası alınamadı"}
-            val record=ingest(c,b.title+".epub","epub",catalogOrigin(b),bytes.inputStream(),b.author)
             val minimum=runCatching{val plan=JSONArray(c.assets.open("haybook/starter_plan.json").bufferedReader().use{it.readText()});(0 until plan.length()).map{plan.getJSONObject(it)}.firstOrNull{it.optString("wikiPage")==b.wikiPage}?.optInt("minChars",3000)?:3000}.getOrDefault(3000)
-            if(load(record).pages.sumOf{it.length}<minimum){removeRecord(c,record);error("Kaynak kısa veya eksik metin içeriyor.")}
+            // Validate EPUB and actual reading length before its first persistent index write.
+            val record=ingest(c,b.title+".epub","epub",catalogOrigin(b),bytes.inputStream(),b.author,minimumTextChars=minimum)
             tags(c,record.id,HayBookTags("Belirtilmemiş","Türkçe",b.category))
             return record
         }finally{conn.disconnect()}
