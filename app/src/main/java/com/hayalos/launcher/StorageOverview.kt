@@ -87,13 +87,14 @@ internal object StorageOverview {
         }
         return Category(root.id,root.title,bytes,files,largest,partial,largestFiles)
     }
-    suspend fun categoryMeasurement(context:Context,id:String):Category?=withContext(Dispatchers.IO){
-        if(!allowed(context))return@withContext null
+    suspend fun categoryMeasurement(context:Context,id:String,requireOwner:Boolean=true):Category?=withContext(Dispatchers.IO){
+        if(requireOwner&&!allowed(context))return@withContext null
         val root=if(id=="capture_wav")Root("capture_wav","HayCast sistem sesi WAV",listOfNotNull(File(context.filesDir,"HayCast"),context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)?.let{File(it,"HayCast")})){file->file.name.startsWith("HayCast_SystemAudio_")&&file.extension.equals("wav",true)}
             else if(id=="transfer_payloads")Root("transfer_payloads","HayCast aktarım içerikleri",listOfNotNull(File(context.cacheDir,"haycast-transfers"),context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let{File(it,"haycast-transfers")})){file->file.name.matches(Regex("[a-f0-9]{32}\\.part"))||file.name.matches(Regex("[a-f0-9]{32}-.+"))}
+            else if(id=="book_payloads")Root("book_payloads","HayBook kitap içerikleri",listOf(File(context.filesDir,"haybook"))){file->StorageCategoryQuotaPolicy.bookPayload(file.name)}
             else roots(context).firstOrNull{it.id==id}?:return@withContext null
         val result=scan(root)
-        if(allowed(context))result else null
+        if(!requireOwner||allowed(context))result else null
     }
     fun categoryIds(context:Context):List<String> = roots(context).map{it.id}
     suspend fun report(context:Context,selected:Set<String>?=null):Report=withContext(Dispatchers.IO){
@@ -198,6 +199,18 @@ internal object StorageOverview {
                                 }
                                 GlassButton("Uyarı eşiği",Icons.Rounded.Settings,Modifier.fillMaxWidth(),enabled=!busy){
                                     if(StorageOverview.allowed(context))warningCategory=row.id
+                                }
+                            }
+                            if(row.id in setOf("recordings","books")){
+                                val id=if(row.id=="books")"book_payloads" else "recordings"
+                                val limit=remember(warningRevision){StorageCategoryQuota.limit(context,id)}
+                                Text(if(id=="books")"Kitap içeriği için yerel kota: "+limit+" GiB (0=kapalı); kapak ve örnek kitap hariç. Yeni aktarım en fazla 150 MiB ayırır." else "Yerel kayıt toplam kotası: "+limit+" GiB (0=kapalı); yeni kayıt başına ayarlanan üst sınır ve sonlandırma alanı önceden ayrılır.",color=homeMuted(LocalTheme.current),fontSize=11.sp)
+                                GlassButton("Toplam içerik kotası",Icons.Rounded.Settings,Modifier.fillMaxWidth(),enabled=!busy){
+                                    val limits=StorageCategoryQuotaPolicy.limits
+                                    scope.launch {
+                                        if(StorageCategoryQuota.configure(context,id,limits[(limits.indexOf(limit)+1)%limits.size])){warningRevision++;message="Kota kaydedildi; mevcut dosyalar korunur."}
+                                        else message="Etkin yazım sürüyor veya kota kaydedilemedi."
+                                    }
                                 }
                             }
                             if(row.id=="recordings"){
