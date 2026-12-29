@@ -26,7 +26,7 @@ internal object HayTvSceneBookmarkPolicy {
 
     fun mediaKey(sourceId: String, itemId: String, kind: String): String? {
         if (kind !in setOf("movie", "episode") || sourceId.isBlank() || itemId.isBlank() ||
-            sourceId in setOf("external-share", "haytv-recording")) return null
+            sourceId in setOf("external-share", "haytv-recording",HAYTV_LOCAL_SAF_SOURCE)) return null
         val material = "${sourceId.length}:$sourceId${itemId.length}:$itemId${kind.length}:$kind"
         return MessageDigest.getInstance("SHA-256").digest(material.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 255) }

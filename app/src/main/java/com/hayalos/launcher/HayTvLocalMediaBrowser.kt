@@ -122,6 +122,36 @@ private object HayTvLocalMediaSaf {
             }
         }.also { jobContext.ensureActive(); requireAccess(context,tree) }
     }
+    /** Recheck the actual local document grant whenever Player owns the URI. */
+    fun playbackAllowed(context:Context,entry:IptvEntry):Boolean=runCatching{
+        if(entry.sourceId!=HAYTV_LOCAL_SAF_SOURCE||entry.kind !in setOf("movie","radio")||!mayBrowseHayTvLocalMedia(context))return false
+        val uri=Uri.parse(entry.streamUrl)
+        if(uri.scheme!="content"||uri.authority !in authorities||uri.query!=null||uri.fragment!=null||
+            uri.pathSegments.size!=4||uri.pathSegments[0]!="tree"||uri.pathSegments[2]!="document"||
+            !DocumentsContract.isDocumentUri(context,uri))return false
+        val tree=DocumentsContract.buildTreeDocumentUri(uri.authority.orEmpty(),DocumentsContract.getTreeDocumentId(uri))
+        if(!validTree(context,tree)||!canRead(context,tree)||!canRead(context,uri))return false
+        val key=MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray(Charsets.UTF_8))
+            .joinToString(""){"%02x".format(Locale.ROOT,it.toInt() and 0xff)}
+        entry.id=="saf:$key"
+    }.getOrDefault(false)
+    suspend fun verifyPlayback(context:Context,entry:IptvEntry):Boolean=withContext(Dispatchers.IO){
+        if(!playbackAllowed(context,entry))return@withContext false
+        try{
+            val uri=Uri.parse(entry.streamUrl);val resolver=context.contentResolver
+            val columns=arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME,DocumentsContract.Document.COLUMN_MIME_TYPE,DocumentsContract.Document.COLUMN_FLAGS)
+            val expected=if(entry.kind=="radio")HayTvLocalMediaPolicy.Kind.AUDIO else HayTvLocalMediaPolicy.Kind.VIDEO
+            val matched=resolver.query(uri,columns,null,null,null)?.use{cursor->
+                cursor.moveToFirst()&&HayTvLocalMediaPolicy.displayName(cursor.getString(0).orEmpty())==entry.name&&
+                    (cursor.getInt(2) and DocumentsContract.Document.FLAG_VIRTUAL_DOCUMENT)==0&&
+                    HayTvLocalMediaPolicy.kind(cursor.getString(0).orEmpty(),cursor.getString(1).orEmpty())==expected
+            }==true
+            if(!matched)return@withContext false
+            resolver.openFileDescriptor(uri,"r")?.use{}?:return@withContext false
+            coroutineContext.ensureActive()
+            playbackAllowed(context,entry)
+        }catch(cancel:CancellationException){throw cancel}catch(_:Exception){false}
+    }
     suspend fun open(context:Context,tree:Uri,item:HayTvLocalMediaPolicy.Entry):IptvEntry = withContext(Dispatchers.IO) {
         requireAccess(context,tree)
         val uri = DocumentsContract.buildDocumentUriUsingTree(tree,item.id)
@@ -145,6 +175,8 @@ private object HayTvLocalMediaSaf {
 }
 
 internal const val HAYTV_LOCAL_SAF_SOURCE = "haytv-local-saf"
+internal fun mayPlayHayTvLocalMedia(context:Context,entry:IptvEntry)=HayTvLocalMediaSaf.playbackAllowed(context,entry)
+internal suspend fun verifyHayTvLocalMedia(context:Context,entry:IptvEntry)=HayTvLocalMediaSaf.verifyPlayback(context,entry)
 
 /** Integration: display only from owner-only library action; pass the returned real content URI to openEntry. */
 @Composable

@@ -38,7 +38,7 @@ internal object HayTvLocalMediaPolicy {
         if(type in setOf("","application/octet-stream","binary/octet-stream")) return expected
         return expected.takeIf { if(it == Kind.VIDEO) type in videoMimes else type in audioMimes }
     }
-    private fun normalizeName(value:String) = value.take(240).map { if(it.isISOControl() || it == '/' || it == '\\' ||
+    fun displayName(value:String) = value.take(240).map { if(it.isISOControl() || it == '/' || it == '\\' ||
         it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069') ' ' else it }.joinToString("").trim().ifBlank { "Adsız" }
     private fun fold(value:String) = Normalizer.normalize(value.lowercase(Locale.forLanguageTag("tr-TR")).replace('ı','i'),
         Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
@@ -59,7 +59,7 @@ internal object HayTvLocalMediaPolicy {
             val exhausted = children(folder.id) { row ->
                 examined++
                 if(row.id.isNotEmpty() && row.id.length <= 8192 && !row.virtual) {
-                    val name = normalizeName(row.name)
+                    val name = displayName(row.name)
                     if(row.mime == DIRECTORY) {
                         if(row.id !in folders) {
                             if(folder.depth >= limits.depth || folders.size >= limits.directories) truncated = true

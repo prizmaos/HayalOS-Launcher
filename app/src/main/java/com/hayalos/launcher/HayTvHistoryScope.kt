@@ -16,7 +16,7 @@ internal object HayTvHistoryScope {
     fun mayReadDeviceHistory(profile: String) = profile == "MAIN"
 
     fun resumeKey(profile: String, source: String, item: String): String? {
-        if (source.isBlank() || item.isBlank()) return null
+        if (source==HAYTV_LOCAL_SAF_SOURCE||source.isBlank() || item.isBlank()) return null
         if (profile == "MAIN") return "resume_${source}_${item}"
         if (profile != "CHILD") return null
         val identity = "${source.length}:$source${item.length}:$item"

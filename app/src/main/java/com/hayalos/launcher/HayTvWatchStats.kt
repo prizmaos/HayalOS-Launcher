@@ -41,13 +41,13 @@ internal object HayTvWatchStats {
     }
     @Synchronized fun sample(context:Context,profile:String,item:IptvEntry,elapsed:Long){
         val key=key(context,profile)?:return
-        if(item.sourceId.isBlank()||item.sourceId in setOf("external-share","haytv-recording")||item.kind !in HayTvWatchStatsPolicy.kinds||elapsed !in 1L..HayTvWatchStatsPolicy.MAX_SAMPLE_MS)return
+        if(item.sourceId.isBlank()||item.sourceId in setOf("external-share","haytv-recording",HAYTV_LOCAL_SAF_SOURCE)||item.kind !in HayTvWatchStatsPolicy.kinds||elapsed !in 1L..HayTvWatchStatsPolicy.MAX_SAMPLE_MS)return
         val old=read(context,key)?:return
         write(context,profile,key,HayTvWatchStatsPolicy.addTime(old,day(),item.kind,elapsed))
     }
     @Synchronized fun completed(context:Context,profile:String,item:IptvEntry){
         val key=key(context,profile)?:return
-        if(item.sourceId.isBlank()||item.id.isBlank()||item.sourceId in setOf("external-share","haytv-recording")||item.kind !in setOf("movie","episode"))return
+        if(item.sourceId.isBlank()||item.id.isBlank()||item.sourceId in setOf("external-share","haytv-recording",HAYTV_LOCAL_SAF_SOURCE)||item.kind !in setOf("movie","episode"))return
         val identity="${item.sourceId.length}:${item.sourceId}${item.id.length}:${item.id}"
         val digest=MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it.toInt() and 255)}
         val old=read(context,key)?:return
