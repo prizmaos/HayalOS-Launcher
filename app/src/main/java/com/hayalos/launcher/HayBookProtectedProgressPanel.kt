@@ -135,7 +135,7 @@ private data class ProtectedProgressRequest(val local:HayBookLibrary.ProgressTra
                 if(additions.size>3)Text("İlk 3 yeni not gösteriliyor; toplam "+additions.size+".",color=homeMuted(theme))
             }
             GlassButton("Gelen okuma konumunu kullan",Icons.Rounded.CheckCircle,Modifier.fillMaxWidth(),selected=replacePosition,enabled=!busy){replacePosition=!replacePosition}
-            GlassButton("Seçilen farkları onayla",Icons.Rounded.Security,Modifier.fillMaxWidth(),enabled=!busy&&(importMarks||importNotes||replacePosition)){
+            GlassButton("Seçilen farkları onayla",Icons.Rounded.Security,Modifier.fillMaxWidth(),enabled=!busy&&(importMarks||importNotes||replacePosition)&&review.merged!=baseline.snapshot){
                 if(authorized()&&beginApply()){
                     busy=true;scope.launch(start=kotlinx.coroutines.CoroutineStart.UNDISPATCHED){
                         try{

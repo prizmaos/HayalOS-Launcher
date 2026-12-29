@@ -90,7 +90,7 @@ import kotlinx.coroutines.withContext
                 }
                 if(available.size>40)Text("Daha fazla kitap için arama yap.")
                 childPlan?.let{child->
-                    Text("Çocuk kulübü • ayrı izinli içerik planı: "+child.stories.size+" onaylı plan kaydı, hedef "+child.goal+".")
+                    Text("Çocuk kulübü • ayrı izinli içerik planı: "+child.stories.size+" plan kaydı (çocuk izinleri ayrı kontrol edilir), hedef "+child.goal+".")
                     Text("Çocuk hikâyesi, notlar veya kişisel ilerleme bu öneri listesine aktarılmaz.")
                 }
             }
