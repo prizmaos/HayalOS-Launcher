@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
@@ -3635,6 +3636,15 @@ private fun MosaicContentShelf(
     val shelfContext = androidx.compose.ui.platform.LocalContext.current
     val sectionSize = remember(shelfContext, homeTheme.id) { UnifiedHomeSections(shelfContext, homeTheme.id) }
         .sizeScale(when (shelfId) { "movie" -> "movies"; "live" -> "channels"; else -> shelfId })
+    val shelfPlacement=remember(homeTheme.id,shelfId,HomeShelfGeometryPrefs.revision){
+        HomeShelfGeometryPrefs.read(shelfContext,homeTheme.id,shelfId)?:HomeShelfGeometryPolicy.Placement()
+    }
+    val shelfFraction=HomeShelfGeometryPolicy.renderFraction(shelfPlacement,availableWidth.value)
+    val shelfAnchor=when(shelfPlacement.anchor){
+        HomeShelfGeometryPolicy.Anchor.START->Alignment.Start
+        HomeShelfGeometryPolicy.Anchor.CENTER->Alignment.CenterHorizontally
+        HomeShelfGeometryPolicy.Anchor.END->Alignment.End
+    }
     val mobilePreviewInput = !shelfContext.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     var touchPreviewItemId by remember(categoryType) { mutableStateOf<String?>(null) }
     var selectedMediaDetails by remember(categoryType) { mutableStateOf<MosaicMediaEntry?>(null) }
@@ -3728,7 +3738,7 @@ private fun MosaicContentShelf(
     val dimensionScale = listOf(.75f, .88f, 1f, 1.14f, 1.28f)
     val horizontalReferenceShelf = homeTheme.id in setOf("skin-aurora-tv", "skin-gold-vista", "skin-web-aurora-experience", "skin-web-signature-studio", "skin-aurora-glass", "skin-obsidian-cinema", "skin-solar-luxe")
     val shelfRailWidth = if(horizontalReferenceShelf) 0.dp else if(homeTheme.isSignatureTheme()) (if(compact) 42.dp else 58.dp) * dimensionScale[shelfAppearance.railWidth] else if (homeTheme.isParchmentTheme() || (homeTheme.id == "watercolor" && categoryType == "live")) 0.dp else if (homeTheme.id == "watercolor") (if (compact) 92.dp else 120.dp) else (if (compact) 44.dp else 52.dp) * dimensionScale[shelfAppearance.railWidth]
-    val innerWidth = (availableWidth - shelfRailWidth - 9.dp).coerceAtLeast(180.dp)
+    val innerWidth = (availableWidth*shelfFraction - shelfRailWidth - 9.dp).coerceAtLeast(180.dp)
     val visibleCards = if (horizontalReferenceShelf && categoryType != "live") 5 else 6
     val visibleCategories = 8
     val cardGap = listOf(2.dp, 5.dp, 9.dp, 13.dp, 18.dp)[shelfAppearance.cardGap]
@@ -3765,7 +3775,10 @@ private fun MosaicContentShelf(
     val railRadius = listOf(4.dp, 8.dp, 12.dp, 18.dp, 24.dp)[shelfAppearance.radius]
     val railShape = RoundedCornerShape(topStart = railRadius, bottomStart = railRadius, topEnd = (railRadius - 4.dp).coerceAtLeast(0.dp), bottomEnd = (railRadius - 4.dp).coerceAtLeast(0.dp))
     val railOpacity = listOf(.08f, .14f, .20f, .28f, .38f)[shelfAppearance.opacity]
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (homeTheme.isParchmentTheme()) 3.dp else 0.dp)) {
+    val shelfModifier=if(shelfFraction<1f)
+        Modifier.fillMaxWidth().wrapContentWidth(shelfAnchor).fillMaxWidth(shelfFraction)
+        else Modifier.fillMaxWidth()
+    Column(shelfModifier, verticalArrangement = Arrangement.spacedBy(if (homeTheme.isParchmentTheme()) 3.dp else 0.dp)) {
     if (horizontalReferenceShelf || homeTheme.isParchmentTheme() || (homeTheme.id == "watercolor" && categoryType == "live")) {
         FocusBox(Modifier.fillMaxWidth().height(if (compact) 19.dp else 28.dp), RoundedCornerShape(5.dp), bareSurface = true,
             onClick = { showShelfAppearance = true }, onLongClick = { showShelfAppearance = true }) { focused ->

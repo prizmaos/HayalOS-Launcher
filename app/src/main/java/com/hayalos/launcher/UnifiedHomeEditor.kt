@@ -102,6 +102,8 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
     val undoStack = remember { SettingsUndoStack() }
     var undoCount by remember { mutableIntStateOf(0) }
     var confirmHomeReset by rememberSaveable { mutableStateOf(false) }
+    var copyGeometry by remember { mutableStateOf(false) }
+    var geometryShelf by remember { mutableStateOf("movies") }
 
     val colorSwatches = remember {
         listOf(
@@ -125,6 +127,7 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
     fun resetAllHomeAppearance() {
         if (!sections.canEditLayout()) return
         sections.reset()
+        HomeShelfGeometryPrefs.resetAll(context,theme.id)
         TopMenuFramePrefs.reset(context)
         FocusAppearanceState.reset(context)
         dockPrefs.edit().clear().apply()
@@ -413,6 +416,20 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
                             }
                         }
                         2 -> { // Konum ve yerleşim
+                            if(lockOwner){
+                                val selectedShelf=target.shelfKey?.let(HomeShelfGeometryPolicy::canonical)
+                                if(selectedShelf!=null)HomeShelfGeometryEditor(theme,selectedShelf,ui.store.guestMode)
+                                else if(target.id=="all"){
+                                    val labels=HayalSettingsCatalog.shelfLabels.toMap()
+                                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                                        HomeShelfGeometryPolicy.shelves.forEach{key->
+                                            GlassButton(labels[key]?:key,Icons.Rounded.CheckCircle,selected=geometryShelf==key){geometryShelf=key}
+                                        }
+                                    }
+                                    HomeShelfGeometryEditor(theme,geometryShelf,ui.store.guestMode)
+                                    GlassButton("Başka temadan bölüm yerleşimi",Icons.Rounded.Settings){copyGeometry=true}
+                                }
+                            }
                             Text("RAF SIRALAMASI VE YERLEŞİM", color = theme.hues.c, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             val labels = HayalSettingsCatalog.shelfLabels.toMap()
                             sections.shelfOrder().forEachIndexed { index, key ->
@@ -779,6 +796,9 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
         }
     }
 
+    if(copyGeometry)HomeComponentGeometryCopyDialog(theme,sections,ui.store.guestMode,
+        onResult={ok->if(ok){revision++;Toast.makeText(context,"Seçilen bölüm yerleşimi kaydedildi.",Toast.LENGTH_SHORT).show()}},
+        onClose={copyGeometry=false})
     if (confirmHomeReset) {
         HayalDialogFocusGuard("unified_home_reset")
         AlertDialog(onDismissRequest = { confirmHomeReset = false },
