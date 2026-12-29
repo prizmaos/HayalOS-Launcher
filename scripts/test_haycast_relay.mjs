@@ -666,3 +666,15 @@ await new Function("return(async()=>{let approved=true,guestSession=null,disconn
 const protectedBookPolicy111=swSource.slice(swSource.indexOf('/* HAYCAST_NATIVE_SHARE_POLICY_BEGIN */'),swSource.indexOf('/* HAYCAST_NATIVE_SHARE_POLICY_END */'));
 await new Function(protectedBookPolicy111+"return(async()=>{const mk=(name='a.haysecure',type='application/octet-stream',size=protectedBookMagic.length+45,good=true)=>({name,type,size,arrayBuffer:async()=>new ArrayBuffer(size),slice:()=>({arrayBuffer:async()=>Uint8Array.from(protectedBookMagic,c=>good?c.charCodeAt(0):0).buffer})});const good=mk();if(protectedBookMagic.length!==30||!nativeShareFileValid(good)||!await protectedBookHeaderValid(good)||!nativeShareFileValid(mk('a.haysecure',''))||nativeShareFileValid(mk('a.haysecure','application/pdf'))||nativeShareFileValid(mk('a.bin'))||nativeShareFileValid(mk('a.haysecure','',74))||nativeShareFileValid(mk('a.haysecure','',4000075))||await protectedBookHeaderValid(mk('a.haysecure','',75,false)))throw Error('protected HayBook gate');return true})()")();
 console.log('HayBook protected envelope extension/MIME, bounds, header and generic binary rejection passed.');
+
+const bootstrap112=pwaHtml.indexOf('// Bootstrap only after every scope, input, workspace and reader state is initialized.');
+assert.ok(bootstrap112>0);
+for(const fn of ['applyPrefs','paintKeyboard','renderShortcuts','applyGrantedScopes','begin']){
+ const topLevelCalls=[...pwaHtml.matchAll(new RegExp('^'+fn+'\\(\\);$','gm'))];
+ assert.equal(topLevelCalls.length,1,fn+' startup invocation must be unique');
+ assert.ok(topLevelCalls[0].index>bootstrap112,fn+' must execute after all scope and reader state declarations');
+}
+for(const state of ['let pdfControl=','let resumeEditor=','let tvPointerMode=','let keyboardShift=','const primaryOrderKey=','const shortcutDefaults=','const padGestureMachine=']){
+ assert.ok(pwaHtml.indexOf(state)>=0&&pwaHtml.indexOf(state)<bootstrap112,state+' must initialize before startup rendering');
+}
+console.log('HayCast startup rendering runs after all scope, reader, workspace and input state initialization.');

@@ -826,7 +826,7 @@ function newClientId(){return Array.from(crypto.getRandomValues(new Uint8Array(1
 function readStored(key){try{return localStorage.getItem(key)||''}catch{return ''}}
 function writeStored(key,value){try{localStorage.setItem(key,value)}catch{}}
 function removeStored(key){try{localStorage.removeItem(key)}catch{}}
-const pwaVersion='111';
+const pwaVersion='112';
 let notificationSummaryRequest=null, notificationSummarySequence=0;
 function clearNotificationSummary(message='Bildirim özeti kapalı.'){
  notificationSummarySequence++;notificationSummaryRequest?.abort();notificationSummaryRequest=null;
@@ -1189,7 +1189,7 @@ css.setProperty('--remote-accent',themeGolds[p.theme]);css.setProperty('--remote
 css.setProperty('--remote-surface',['linear-gradient(145deg,#303c49,#111923 55%,#080d13)','linear-gradient(145deg,#586470,#222c37 60%,#111820)','linear-gradient(145deg,#385777,#17283f 65%,#0b1524)','linear-gradient(145deg,#6b5143,#362820 65%,#19110e)'][p.theme]);
 doc.dataset.remoteHand=p.hand;if($('pwaEdge'))$('pwaEdge').textContent=p.hand==='right'?'‹':'›';if($('pwaClose'))$('pwaClose').textContent=p.hand==='right'?'›':'‹';doc.dataset.keyStyle=p.style;arrangeRemote(p.style,currentWorkspace()?.order||readPrimaryOrder());const scenic=p.followTvStyle&&Object.prototype.hasOwnProperty.call(tvRemoteStyles,tvThemeId)?tvThemeId:'';if(scenic){doc.dataset.tvScenicTheme=scenic;const brand=$('remoteThemeName');if(brand)brand.textContent=tvRemoteThemeNames[scenic].toLocaleUpperCase('tr-TR');}else delete doc.dataset.tvScenicTheme;doc.dataset.hideLabels=String(!p.labels);doc.dataset.noMotion=String(!p.motion);applyTheme(p.theme,false);applyBackground(p.background,false);if(p.background===1)css.setProperty('--remote-shell','radial-gradient(ellipse at top,#5c4b2c66,transparent 60%),linear-gradient(145deg,#283341,#111923)');else if(p.background===2)css.setProperty('--remote-shell','#090b0e');else if(p.background===3)css.setProperty('--remote-shell','linear-gradient(145deg,#030406,#0d1118)');}
 function savePrefs(next){const normalized=normalizePrefs(next);try{localStorage.setItem(prefsKey,JSON.stringify(normalized))}catch{status('Tarayıcı ayarları kaydedemedi');return false}pwaPrefs=normalized;applyPrefs();paintKeyboard();applyGrantedScopes();renderShortcuts();return true}
-applyPrefs();
+
 const mayMigrateLegacy=!readStored(legacyMigrationKey());
 if(mayMigrateLegacy&&!readStored(forgetKey())&&!readStored(tokenKey())&&!readStored(clientKey())&&readStored(legacyForgetKey())&&!initialPair&&!token&&!pairCode)writeStored(forgetKey(),'1');
 if(initialPair||token||pairCode)removeStored(forgetKey());
@@ -1339,7 +1339,7 @@ function showHayCastGuide(){
 $('pwaGuide').onclick=()=>pwaOpen(showHayCastGuide);
 $('pwaContact').onclick=()=>pwaOpen(()=>openDialog('İLETİŞİM','<p>HayalOS geliştirici ve proje bağlantıları:</p><p><a href="https://github.com/yataypak" target="_blank" rel="noopener noreferrer">Geliştirici profili</a></p><p><a href="https://github.com/yataypak/HayalOS-Launcher/issues" target="_blank" rel="noopener noreferrer">Destek ve geri bildirim</a></p><p class="muted"><a href="mailto:info@hayalos.tech">info@hayalos.tech</a> · <a href="https://hayalos.tech" target="_blank" rel="noopener noreferrer">hayalos.tech</a></p>'));
 $('pwaReport').onclick=()=>pwaOpen(()=>{openDialog('HATA BİLDİR','<p>Hatanın adımlarını, cihaz modelini ve beklenen davranışı yazın. Eşleştirme kodu, token veya özel bilgileri eklemeyin.</p><textarea id="pwaBugText" rows="5" placeholder="Hata açıklaması"></textarea><div class="dialogGrid"><button class="wide" id="pwaBugOpen">GITHUB HATA FORMUNU AÇ</button></div>');$('pwaBugOpen').onclick=()=>{const body=$('pwaBugText').value.trim();const url=new URL('https://github.com/yataypak/HayalOS-Launcher/issues/new');url.searchParams.set('title','HayCast PWA hata bildirimi');url.searchParams.set('body','PWA kaynak sürümü: v'+pwaVersion+'\n\n'+body.slice(0,1500));const a=document.createElement('a');a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';a.click();status('GitHub formunda bildiriminizi kontrol edip gönderebilirsiniz.')}});
-applyGrantedScopes();
+
 // Only fixed diagnostic categories are retained. Never retain arbitrary server or browser errors.
 const remoteErrorLog=[];
 const diagnosticWarningLabels=Object.freeze({
@@ -1751,7 +1751,7 @@ async function showShortcutSettings(){
 $('pwaShortcuts').onclick=()=>{setPwaDrawer(false);showShortcutSettings()};
 $('pwaCustomRemote').onclick=()=>pwaOpen(showCustomRemote);
 $('pwaPortableProfile').onclick=()=>pwaOpen(showPortableProfile);$('pwaIncomingShare').onclick=()=>pwaOpen(showIncomingNativeShare);$('pwaAlbum').onclick=()=>pwaOpen(showAlbumImport);$('pwaWatchQueue').onclick=()=>pwaOpen(showWatchPhoneQueue);$('pwaLayoutProposal').onclick=()=>pwaOpen(showLayoutProposalEditor);
-renderShortcuts();
+
  async function launchInstalledApp(app){
   if(!approved||!grantedScopes.has('apps')){commandFeedback('TV eşleştirmesi ve Uygulamalar izni gerekli',true,true,'permission');return}try{const r=await api('/launch-app',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({packageName:app.packageName})});const data=await r.json();if(!r.ok)throw Error(data.error||'Uygulama açılamadı');setNow(app.displayLabel+' açılıyor…')}
   catch(e){setNow(e.message||'Uygulama başlatılamadı')}
@@ -2486,7 +2486,7 @@ const symbolRows=[['!','@','#','$','%','&','*','(',')','-','_','+'],['[',']','{'
 function insertRemoteText(value,erase=false){const t=$('text');let a=t.selectionStart??t.value.length,b=t.selectionEnd??a;if(erase&&a===b)a=Math.max(0,a-1);if(t.value.length-(b-a)+value.length>512){commandFeedback('Metin en fazla 512 karakter olabilir',true,true,'textInput');return}t.setRangeText(value,a,b,'end');}
 $('keyboard').addEventListener('pointerdown',e=>{if(e.target.closest('button'))e.preventDefault()});
 function paintKeyboard(){const rows=keyboardSymbols?symbolRows:pwaPrefs.layout==='trf'?[['F','G','Ğ','I','O','D','R','N','H','P','Q','W'],['U','İ','E','A','Ü','T','K','M','L','Y','Ş'],['J','Ö','V','C','Ç','Z','S','B','X']]:pwaPrefs.layout==='en'?[['Q','W','E','R','T','Y','U','I','O','P'],['A','S','D','F','G','H','J','K','L'],['Z','X','C','V','B','N','M']]:alphaRows;rows.forEach((row,i)=>{const box=$('row'+(i+1));box.replaceChildren();box.style.setProperty('--n',String(row.length));row.forEach(letter=>{const b=document.createElement('button');b.className='key';const value=keyboardSymbols?letter:(keyboardShift!==keyboardCaps?letter:letter.toLocaleLowerCase(pwaPrefs.layout==='en'?'en-US':'tr-TR'));b.textContent=value;b.onclick=()=>{insertRemoteText(value);if(keyboardShift&&!keyboardSymbols){keyboardShift=false;paintKeyboard()}};box.appendChild(b)})})}
-paintKeyboard();
+
 $('row0').addEventListener('click',e=>{const b=e.target.closest('[data-key]');if(b)insertRemoteText(b.dataset.key)});
 $('row5').addEventListener('click',e=>{const k=e.target.closest('[data-key]')?.dataset.key,t=$('text');if(k==='CAPS'){keyboardCaps=!keyboardCaps;paintKeyboard();e.target.setAttribute('aria-pressed',String(keyboardCaps))}else if(k==='DEL'){if(t.selectionStart===t.selectionEnd)t.setSelectionRange(t.selectionStart,Math.min(t.value.length,t.selectionEnd+1));insertRemoteText('')}else if(k==='LEFT'||k==='RIGHT'){const n=Math.max(0,Math.min(t.value.length,k==='LEFT'?t.selectionStart-1:t.selectionEnd+1));t.setSelectionRange(n,n)}else if(k==='ENTER')sendText(t.value);else if(k==='ESC')setInputFold(false)});
 $('row4').addEventListener('click',e=>{const b=e.target.closest('[data-key]');if(!b)return;const k=b.dataset.key;if(k==='⌫')insertRemoteText('',true);else if(k==='BOŞLUK')insertRemoteText(' ');else if(k==='TAB')insertRemoteText('\t');else if(k==='GÖNDER')sendText($('text').value);else if(k==='⇧'){keyboardShift=!keyboardShift;b.setAttribute('aria-pressed',String(keyboardShift));paintKeyboard()}else if(k==='?123'||k==='SEMBOL'){keyboardSymbols=!keyboardSymbols;paintKeyboard()}});
@@ -3591,6 +3591,11 @@ function startVoiceRecognition(){
  try{rec.start()}catch{request.finished=true;clearTimeout(request.timer);$('voiceResult').textContent='Mikrofon başlatılamadı. Tekrar dinle.'}
 }
 $('voice').onclick=startVoiceRecognition;
+// Bootstrap only after every scope, input, workspace and reader state is initialized.
+applyPrefs();
+paintKeyboard();
+renderShortcuts();
+applyGrantedScopes();
 begin();
 })();
 </script>
