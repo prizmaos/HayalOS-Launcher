@@ -4458,21 +4458,29 @@ private fun HayalTopNavItem(
                     TopIconAppearancePrefs.shape(context, iconKey)
                 ) else Modifier),
                 contentAlignment = Alignment.Center) {
-                if (iconAppearance.customGlyph.isNotBlank()) {
-                    Text(iconAppearance.customGlyph, color = TopIconAppearancePrefs.tint(context, iconKey, iconAccent),
-                        fontSize = (if (ultraCompact) 16 else if (compact) 18 else 21).sp * iconScale)
-                } else if (brandIcon != 0) Icon(
-                    painter = androidx.compose.ui.res.painterResource(brandIcon), contentDescription = label,
-                    tint = Color.Unspecified, modifier = Modifier.size((if (ultraCompact) 17.dp else if (compact) 20.dp else 23.dp) * iconScale)
-                        .rotate(iconAppearance.rotation.toFloat())
-                ) else StyledTopIcon(
-                    icon = if (suStyle) Icons.Rounded.WaterDrop else icon,
-                    contentDescription = null,
-                    tint = if (suStyle) themeColor(Color(0xFF79F0DC), LocalTheme.current) else if (active) homeFocus(LocalTheme.current) else themeElementIconTint(elementAppearance, if (elementAppearance.foreground != 0xFFFFFFFF.toInt()) Color(elementAppearance.foreground) else TopIconAppearancePrefs.tint(context, iconKey, homeInk(LocalTheme.current)), iconAccent),
-                    style = iconAppearance.iconStyle,
-                    size = (if (ultraCompact) 16.dp else if (compact) 18.dp else 21.dp) * iconScale,
-                    rotation = iconAppearance.rotation.toFloat()
-                )
+                val importedIconSize = (if (brandIcon != 0) {
+                    if (ultraCompact) 17.dp else if (compact) 20.dp else 23.dp
+                } else {
+                    if (ultraCompact) 16.dp else if (compact) 18.dp else 21.dp
+                }) * iconScale
+                HayalImportedNavigationIcon(LocalTheme.current.id, iconKey,
+                    Modifier.size(importedIconSize).rotate(iconAppearance.rotation.toFloat()), label) {
+                    if (iconAppearance.customGlyph.isNotBlank()) {
+                        Text(iconAppearance.customGlyph, color = TopIconAppearancePrefs.tint(context, iconKey, iconAccent),
+                            fontSize = (if (ultraCompact) 16 else if (compact) 18 else 21).sp * iconScale)
+                    } else if (brandIcon != 0) Icon(
+                        painter = androidx.compose.ui.res.painterResource(brandIcon), contentDescription = label,
+                        tint = Color.Unspecified, modifier = Modifier.size((if (ultraCompact) 17.dp else if (compact) 20.dp else 23.dp) * iconScale)
+                            .rotate(iconAppearance.rotation.toFloat())
+                    ) else StyledTopIcon(
+                        icon = if (suStyle) Icons.Rounded.WaterDrop else icon,
+                        contentDescription = null,
+                        tint = if (suStyle) themeColor(Color(0xFF79F0DC), LocalTheme.current) else if (active) homeFocus(LocalTheme.current) else themeElementIconTint(elementAppearance, if (elementAppearance.foreground != 0xFFFFFFFF.toInt()) Color(elementAppearance.foreground) else TopIconAppearancePrefs.tint(context, iconKey, homeInk(LocalTheme.current)), iconAccent),
+                        style = iconAppearance.iconStyle,
+                        size = (if (ultraCompact) 16.dp else if (compact) 18.dp else 21.dp) * iconScale,
+                        rotation = iconAppearance.rotation.toFloat()
+                    )
+                }
                 if (suStyle) Icon(Icons.Rounded.AutoAwesome, null, tint = themeColor(Color(0xFFFFD66B), LocalTheme.current),
                     modifier = Modifier.align(Alignment.TopEnd).size(if (ultraCompact) 8.dp else 10.dp))
             }
@@ -4497,6 +4505,7 @@ private fun HayalTopNavItem(
                 color = if (elementAppearance.foreground != 0xFFFFFFFF.toInt()) Color(elementAppearance.foreground) else if (active) homeFocus(LocalTheme.current) else homeInk(LocalTheme.current),
                 fontSize = if (ultraCompact) 7.sp else if (compact) 9.sp else 11.sp,
                 fontFamily = when (elementAppearance.font) {
+                    0 -> HayalImportedThemeFont(LocalTheme.current.id) ?: androidx.compose.ui.text.font.FontFamily.SansSerif
                     2 -> androidx.compose.ui.text.font.FontFamily.Serif
                     3 -> androidx.compose.ui.text.font.FontFamily.Monospace
                     4 -> androidx.compose.ui.text.font.FontFamily.Cursive
@@ -5136,12 +5145,15 @@ private fun NovaCommandNavigation(
                             if (focused) homeFocus(theme) else TopIconAppearancePrefs.outlineColor(context, appearanceKey, tint), itemShape)
                         .padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         val iconSize = 19.dp * TopIconAppearancePrefs.scale(context, appearanceKey)
-                        if (appearance.customGlyph.isNotBlank()) Text(appearance.customGlyph, color = tint, fontSize = iconSize.value.sp)
-                        else StyledTopIcon(icon = icon, contentDescription = label, tint = if (focused) homeFocus(theme) else tint,
-                            style = appearance.iconStyle, size = iconSize, rotation = appearance.rotation.toFloat(),
-                            modifier = if (appearance.ring) Modifier.border(1.dp, tint, androidx.compose.foundation.shape.CircleShape) else Modifier)
+                        HayalImportedNavigationIcon(theme.id,key,Modifier.size(iconSize).rotate(appearance.rotation.toFloat())
+                            .then(if (appearance.ring) Modifier.border(1.dp,tint,androidx.compose.foundation.shape.CircleShape) else Modifier),label) {
+                            if (appearance.customGlyph.isNotBlank()) Text(appearance.customGlyph, color = tint, fontSize = iconSize.value.sp)
+                            else StyledTopIcon(icon = icon, contentDescription = label, tint = if (focused) homeFocus(theme) else tint,
+                                style = appearance.iconStyle, size = iconSize, rotation = appearance.rotation.toFloat(),
+                                modifier = if (appearance.ring) Modifier.border(1.dp, tint, androidx.compose.foundation.shape.CircleShape) else Modifier)
+                        }
                         if (appearance.labelVisible && !appearance.iconOnly) Text(appearance.customLabel.ifBlank { label },
-                            color = homeInk(theme), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            color = homeInk(theme), fontFamily=HayalImportedThemeFont(theme.id), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -5247,10 +5259,13 @@ private fun ScenicHomeNavigation(ui: UiCtx, theme: AppTheme, sections: UnifiedHo
                         .background(if(focused || item.key == "home") hayalSurfaceBrush(theme, true) else Brush.horizontalGradient(listOf(Color.Transparent,Color.Transparent)))
                         .border(if(focused) 2.dp else if(item.key=="home") 1.dp else 0.dp, edge, tileShape).padding(horizontal=4.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
-                        StyledTopIcon(icon = item.icon, contentDescription = item.label, tint = if(focused) edge else TopIconAppearancePrefs.tint(context,prefKey,homeInk(theme)),
-                            style = appearance.iconStyle, size = (if(compact) 15.dp else 19.dp)*TopIconAppearancePrefs.scale(context,prefKey), rotation = appearance.rotation.toFloat())
+                        val importedSize=(if(compact) 15.dp else 19.dp)*TopIconAppearancePrefs.scale(context,prefKey)
+                        HayalImportedNavigationIcon(theme.id,item.key,Modifier.size(importedSize).rotate(appearance.rotation.toFloat()),item.label) {
+                            StyledTopIcon(icon = item.icon, contentDescription = item.label, tint = if(focused) edge else TopIconAppearancePrefs.tint(context,prefKey,homeInk(theme)),
+                                style = appearance.iconStyle, size = (if(compact) 15.dp else 19.dp)*TopIconAppearancePrefs.scale(context,prefKey), rotation = appearance.rotation.toFloat())
+                        }
                         if(appearance.labelVisible && !appearance.iconOnly) Text(appearance.customLabel.ifBlank { item.label },
-                            color = homeInk(theme), fontSize = if(navWidth < 80.dp) 9.sp else if(compact) 10.sp else 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            color = homeInk(theme), fontFamily=HayalImportedThemeFont(theme.id), fontSize = if(navWidth < 80.dp) 9.sp else if(compact) 10.sp else 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -5346,17 +5361,19 @@ private fun SignatureHomeHeader(ui: UiCtx, theme: AppTheme, compact: Boolean, ti
                             val size = (if(tiny)14.dp else if(ivory)21.dp else 18.dp) * TopIconAppearancePrefs.scale(context,appearanceKey)
                             val iconModifier = Modifier.size(size).rotate(appearance.rotation.toFloat())
                                 .then(if(appearance.ring) Modifier.border(1.dp,tint,androidx.compose.foundation.shape.CircleShape) else Modifier)
-                            if (appearance.customGlyph.isNotBlank()) Text(appearance.customGlyph,color=tint.copy(alpha=tint.alpha*TopIconAppearancePrefs.styleAlpha(context,appearanceKey)),fontSize=size.value.sp)
-                            else StyledTopIcon(
-                                icon = icon,
-                                contentDescription = label,
-                                tint = if(nativeActive)activeInk else if (focused) homeFocus(theme) else tint,
-                                style = appearance.iconStyle,
-                                size = size,
-                                rotation = appearance.rotation.toFloat(),
-                                modifier = if (appearance.ring) Modifier.border(1.dp, tint, androidx.compose.foundation.shape.CircleShape) else Modifier
-                            )
-                            if(!tiny && appearance.labelVisible && !appearance.iconOnly) Text(appearance.customLabel.ifBlank{label},color=if(nativeActive)activeInk else homeInk(theme),fontSize=if(compact) 10.sp else 14.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            HayalImportedNavigationIcon(theme.id,key,iconModifier,label) {
+                                if (appearance.customGlyph.isNotBlank()) Text(appearance.customGlyph,color=tint.copy(alpha=tint.alpha*TopIconAppearancePrefs.styleAlpha(context,appearanceKey)),fontSize=size.value.sp)
+                                else StyledTopIcon(
+                                    icon = icon,
+                                    contentDescription = label,
+                                    tint = if(nativeActive)activeInk else if (focused) homeFocus(theme) else tint,
+                                    style = appearance.iconStyle,
+                                    size = size,
+                                    rotation = appearance.rotation.toFloat(),
+                                    modifier = if (appearance.ring) Modifier.border(1.dp, tint, androidx.compose.foundation.shape.CircleShape) else Modifier
+                                )
+                            }
+                            if(!tiny && appearance.labelVisible && !appearance.iconOnly) Text(appearance.customLabel.ifBlank{label},color=if(nativeActive)activeInk else homeInk(theme),fontFamily=HayalImportedThemeFont(theme.id),fontSize=if(compact) 10.sp else 14.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
                         }
                         if(ivory)Column(navModifier.testTag("premium-home-ivory-nav-icon"),horizontalAlignment=Alignment.CenterHorizontally,
                             verticalArrangement=Arrangement.spacedBy(2.dp,Alignment.CenterVertically)){itemContent()}
@@ -5457,10 +5474,13 @@ private fun ArtReferenceSidebar(ui: UiCtx, theme: AppTheme, modifier: Modifier =
                     Row(Modifier.fillMaxSize().clip(RoundedCornerShape(50)).then(if(gold && (focused || selected)) Modifier.background(Brush.horizontalGradient(listOf(Color(0xFFB17B32),Color(0xFFF1CB7B),Color(0xFFE6BA67)))).artFrame(theme,true) else if(!gold && focused) Modifier.background(Color(0xFF739BAB).copy(alpha=.18f)) else Modifier).padding(horizontal=3.dp),
                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=if(gold) Arrangement.spacedBy(4.dp) else Arrangement.Center) {
                         val brand = when(entry.route) { "home" -> R.drawable.ic_hayalos_logo; "haytv" -> R.drawable.ic_hayplayer; "haybook" -> R.drawable.ic_haybook; "haycast" -> R.drawable.ic_haycast; "apps" -> R.drawable.ic_hayapps; else -> 0 }
-                        if(brand!=0) Icon(androidx.compose.ui.res.painterResource(brand),entry.label,tint=Color.Unspecified,modifier=Modifier.size(27.dp))
-                        else if(entry.referenceIndex>=0) ReferenceArtNavIcon(theme,entry.referenceIndex,Modifier.size(if(gold) 27.dp else 28.dp),selected||focused)
-                        else Icon(entry.icon,entry.label,tint=homeInk(theme),modifier=Modifier.size(19.dp))
-                        if(gold) Text(entry.label,color=homeInk(theme),fontFamily=artTitleFont(theme),fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        val importedSize=if(brand!=0)27.dp else if(entry.referenceIndex>=0){if(gold)27.dp else 28.dp}else 19.dp
+                        HayalImportedNavigationIcon(theme.id,entry.route,Modifier.size(importedSize),entry.label) {
+                            if(brand!=0) Icon(androidx.compose.ui.res.painterResource(brand),entry.label,tint=Color.Unspecified,modifier=Modifier.size(27.dp))
+                            else if(entry.referenceIndex>=0) ReferenceArtNavIcon(theme,entry.referenceIndex,Modifier.size(if(gold) 27.dp else 28.dp),selected||focused)
+                            else Icon(entry.icon,entry.label,tint=homeInk(theme),modifier=Modifier.size(19.dp))
+                        }
+                        if(gold) Text(entry.label,color=homeInk(theme),fontFamily=HayalImportedThemeFont(theme.id)?:artTitleFont(theme),fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                     }
                 }
             }
