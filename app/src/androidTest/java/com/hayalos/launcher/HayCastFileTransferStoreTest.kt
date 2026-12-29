@@ -64,6 +64,59 @@ class HayCastFileTransferStoreTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test
+    fun historyIsOwnerScopedAndAcknowledgmentRequiresContiguousReads() {
+        val root=temporaryRoot()
+        try {
+            val store=HayCastFileTransferStore(root)
+            val owner="private-phone-a"
+            val data=byteArrayOf(1,2,3,4,5,6)
+            val transfer=store.begin("private-family-name.mp4","video/mp4",data.size.toLong(),owner=owner,outgoing=true)
+            store.append(transfer.id,0,data);store.complete(transfer.id)
+            assertEquals(listOf("stored"),store.transferHistory(owner).map{it.state})
+            assertTrue(store.transferHistory("phone-b").isEmpty())
+            assertFalse(store.acknowledgeDownload(transfer.id,owner,6,"picker_written"))
+            store.readChunk(transfer.id,owner,3,3)
+            assertFalse(store.acknowledgeDownload(transfer.id,owner,6,"picker_written"))
+            store.readChunk(transfer.id,owner,0,3)
+            store.readChunk(transfer.id,owner,3,3)
+            assertFalse(store.acknowledgeDownload(transfer.id,"phone-b",6,"picker_written"))
+            assertFalse(store.acknowledgeDownload(transfer.id,owner,5,"picker_written"))
+            assertFalse(store.acknowledgeDownload(transfer.id,owner,6,"unverified_saved"))
+            assertTrue(store.acknowledgeDownload(transfer.id,owner,6,"picker_written"))
+            assertTrue(store.acknowledgeDownload(transfer.id,owner,6,"picker_written"))
+            assertEquals(1,store.transferHistory(owner).count{it.state=="picker_written"})
+            assertTrue(store.deleteCompletedFileById(transfer.id))
+            val restarted=HayCastFileTransferStore(root)
+            assertEquals(setOf("stored","picker_written","deleted"),restarted.transferHistory(owner).map{it.state}.toSet())
+            assertTrue(restarted.transferHistory("phone-b").isEmpty())
+            val audit=File(root,"received/transfer-history.properties").readText()
+            assertFalse(audit.contains(owner));assertFalse(audit.contains("private-family-name"))
+            assertFalse(audit.contains(root.absolutePath))
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test
+    fun auditHistoryFiltersExpiredRowsAndEnforcesBoundedRecordCount() {
+        val root=temporaryRoot()
+        try {
+            val history=HayCastTransferHistory(root)
+            val owner="private-owner"
+            val now=System.currentTimeMillis()
+            val old=now-15L*86400000L
+            val event=HayCastTransferHistory.Event("a".repeat(32),"stored","video",10,false,old)
+            assertTrue(history.record(owner,event,old))
+            assertTrue(history.events(owner,now).isEmpty())
+            repeat(125){i->
+                val id=i.toString(16).padStart(32,'0')
+                assertTrue(history.record(owner,HayCastTransferHistory.Event(id,"stored","video",10,false,now+i),now+i))
+            }
+            assertEquals(120,history.events(owner,now+125).size)
+            assertTrue(history.events("another-owner",now+125).isEmpty())
+            assertFalse(File(root,"transfer-history.properties").readText().contains(owner))
+        }finally{root.deleteRecursively()}
+    }
+
     private fun temporaryRoot(): File {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         return File(context.cacheDir, "haycast-transfer-test-${UUID.randomUUID()}").apply { mkdirs() }

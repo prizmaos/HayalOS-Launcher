@@ -48,6 +48,10 @@ internal class HayCastFileTransferStore(
 
     private val entries = LinkedHashMap<String, Entry>()
     private val completedDirectory = File(root, "received")
+    private val history=HayCastTransferHistory(completedDirectory)
+    private data class ReadProgress(val owner:String,val served:Long,val atNanos:Long)
+    private val readProgress=LinkedHashMap<String,ReadProgress>()
+    private val readProgressTtlNanos=15L*60*1000000000L
 
     init {
         require(maxFileBytes > 0L)
@@ -243,6 +247,7 @@ internal class HayCastFileTransferStore(
         }
         entry.metadataFile.delete()
         entries.remove(id)
+        if(entry.transfer.owner.isNotBlank())recordHistory(id,entry.transfer.owner,"stored",entry.transfer.fileName,actualLength,entry.transfer.outgoing)
         return destination
     }
 
@@ -345,9 +350,16 @@ internal class HayCastFileTransferStore(
     private fun removeCompleted(target: File): Boolean {
         val current=completedFileById(target.name.substringBefore('-'))?:return false
         if(current!=target)return false
+        val id=target.name.substringBefore('-')
+        val meta=ownership(id)
+        val ownerId=meta?.getProperty("owner").orEmpty()
+        val name=target.name.substringAfter('-')
+        val size=target.length()
         val removed = target.delete()
         if (removed) {
-            val owner=File(completedDirectory,target.name.substringBefore('-')+".owner")
+            readProgress.remove(id)
+            if(ownerId.isNotBlank())recordHistory(id,ownerId,"deleted",name,size,meta?.getProperty("outgoing")=="true")
+            val owner=File(completedDirectory,id+".owner")
             if(!Files.isSymbolicLink(owner.toPath())&&owner.canonicalFile.parentFile==completedDirectory.canonicalFile)owner.delete()
         }
         return removed
@@ -378,10 +390,48 @@ internal class HayCastFileTransferStore(
         require(ownedBy(id, owner)) { "Dosya bu cihaza ait değil." }
         val file = completedFileById(id) ?: throw IllegalArgumentException("Dosya bulunamadı.")
         require(offset in 0 until file.length() && limit in 1..256 * 1024) { "İndirme konumu geçersiz." }
-        return RandomAccessFile(file, "r").use { input ->
+        val bytes=RandomAccessFile(file, "r").use { input ->
             input.seek(offset)
             ByteArray(minOf(limit.toLong(), file.length() - offset).toInt()).also { input.readFully(it) }
         }
+        // A last-range request alone proves nothing. Record only contiguous bytes
+        // actually read from offset zero, with a process-local expiry.
+        val now=System.nanoTime()
+        readProgress.entries.removeAll{now-it.value.atNanos !in 0L..readProgressTtlNanos}
+        val previous=readProgress[id]
+        if(offset==0L)readProgress[id]=ReadProgress(owner,bytes.size.toLong(),now)
+        else if(previous?.owner==owner&&previous.served==offset)readProgress[id]=ReadProgress(owner,offset+bytes.size,now)
+        return bytes
+    }
+
+    /** Event history is available only to the matching authorized owner. */
+    @Synchronized
+    fun transferHistory(owner:String):List<HayCastTransferHistory.Event> =
+        if(validCompletedRoot())history.events(owner)else emptyList()
+
+    /**
+     * Explicit browser acknowledgment. A completed contiguous range delivery by
+     * the TV is required; never infer that a browser's download manager saved data.
+     * picker_written means the browser reported a successful writable close.
+     */
+    @Synchronized
+    fun acknowledgeDownload(id:String,owner:String,bytes:Long,state:String):Boolean {
+        if(state!="picker_written"&&state!="browser_received"||!ownedBy(id,owner))return false
+        val file=completedFileById(id)?:return false
+        if(bytes<=0||file.length()!=bytes)return false
+        val old=history.events(owner).any{it.id==id&&it.state==state&&it.bytes==bytes}
+        if(old)return true // idempotent retry of a previously recorded event
+        val progress=readProgress[id]?:return false
+        if(progress.owner!=owner||progress.served!=bytes||System.nanoTime()-progress.atNanos !in 0L..readProgressTtlNanos)return false
+        val result=recordHistory(id,owner,state,file.name.substringAfter('-'),bytes,isOutgoing(id))
+        if(result)readProgress.remove(id)
+        return result
+    }
+
+    private fun recordHistory(id:String,owner:String,state:String,name:String,bytes:Long,outgoing:Boolean):Boolean {
+        if(!validCompletedRoot())return false
+        val now=System.currentTimeMillis()
+        return history.record(owner,HayCastTransferHistory.Event(id,state,HayCastStorageCategory.of(name).folder,bytes,outgoing,now),now)
     }
 
     @Synchronized
