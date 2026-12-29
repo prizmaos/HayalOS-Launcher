@@ -998,7 +998,6 @@ fun ThemeElementAppearanceDialog(
             }
             }
             }
-            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FocusBox(Modifier.weight(1f).height(42.dp), RoundedCornerShape(8.dp),
                     onClick = { resetConfirm = true }) {

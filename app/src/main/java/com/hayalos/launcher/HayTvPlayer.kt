@@ -805,12 +805,6 @@ internal fun HayTvPlayerPage(
 ) {
     val context = LocalContext.current
     val historyProfile = AdvancedPrefs.get(context).profile.name
-    // Cache only a previously observed selected live stream MIME, never another provider connection.
-    val zapMimeMemory=remember(context) {
-        val lowRam=runCatching { (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice==true }.getOrDefault(true)
-        HayTvZapMimeMemory(capacity=if(lowRam)2 else 8)
-    }
-    LaunchedEffect(historyProfile) { zapMimeMemory.clear() }
     val session = remember(context, historyProfile) { HayTvPlayerSession(context, initialCatalog, initialSources, historyProfile) }
     val prefs = remember(context) {
         context.getSharedPreferences("haytv_player", android.content.Context.MODE_PRIVATE)
@@ -865,6 +859,12 @@ private fun HayTvPlayerSession.PlayerContent(
     initialSources: List<IptvSource>?,
     initialPrograms: List<IptvProgram>?
 ) {
+    // Cache only a previously observed selected live stream MIME, never another provider connection.
+    val zapMimeMemory=remember(context) {
+        val lowRam=runCatching { (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice==true }.getOrDefault(true)
+        HayTvZapMimeMemory(capacity=if(lowRam)2 else 8)
+    }
+    LaunchedEffect(historyProfile) { zapMimeMemory.clear() }
     val detailPlayback=remember{HayalDetailDiscovery.consumePlayback()}
     val effectiveStreamUrl=detailPlayback?.first?:initialStreamUrl
     DisposableEffect(Unit) {
