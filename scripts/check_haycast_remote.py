@@ -58,8 +58,9 @@ assert "isNativeGamepadAction" in server and "dispatchNativeRemoteGamepad" in Pa
 assert "gamepad_l3" in html and "axis_" in html
 
 # Premium layouts must retain every control group and restore the original order.
-assert "function arrangeRemote(style)" in html
-assert "arrangeRemote(p.style)" in html
+assert "function arrangeRemote(style,customOrder=null)" in html
+assert "reorderRemoteGroups(shell,name,customOrder)" in html
+assert "arrangeRemote(p.style,currentWorkspace()?.order||readPrimaryOrder())" in html
 layouts = ("classic", "orbit", "mosaic", "frost", "nova-command", "mosaic-pro", "ivory-lounge")
 orders = []
 for mode in layouts:

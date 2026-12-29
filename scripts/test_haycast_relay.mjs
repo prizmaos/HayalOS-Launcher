@@ -242,7 +242,8 @@ console.log('HayCast nine main group orders preserve the original nodes; browser
 // Execute the actual PWA download code with a mock TV; check bytes, progress,
 // cancellation and that a revoked scope cannot begin a request.
 const transferDecl=pwaHtml.slice(pwaHtml.indexOf('let downloadAbort=null'),pwaHtml.indexOf('function cookieMode()'));
-const transferSource=transferDecl+pwaHtml.slice(pwaHtml.indexOf('function captureMediaSession'),pwaHtml.indexOf('let mirrorTimer=null'));
+const protectedBookTransferPolicy=pwaHtml.slice(pwaHtml.indexOf('/* HAYCAST_PROTECTED_BOOK_FILE_BEGIN */'),pwaHtml.indexOf('/* HAYCAST_PROTECTED_BOOK_FILE_END */'));
+const transferSource=protectedBookTransferPolicy+transferDecl+pwaHtml.slice(pwaHtml.indexOf('function captureMediaSession'),pwaHtml.indexOf('let mirrorTimer=null'));
 const transmitted=new Uint8Array(300000).map((_,i)=>i%251),writes=[],reports=[],progress={value:0};
 let calls=0,aborted=false,closed=false,fail=false;
 const transferContext=vm.createContext({
@@ -303,7 +304,7 @@ const makeFileNode=(value='')=>({value,style:{},children:[],disabled:false,textC
 const fileNodes={fileList:makeFileNode(),fileListSummary:makeFileNode(),fileSearch:makeFileNode(),fileCategory:makeFileNode('all'),fileState:makeFileNode('all'),fileDirection:makeFileNode('all'),fileSort:makeFileNode('category')};
 let filePanelRequests=0;
 const filePanelContext=vm.createContext({
- approved:true,disconnecting:false,connectionGeneration:0,document:{hidden:false,createElement:()=>makeFileNode()},grantedScopes:new Set(['media']),base:'https://example.test/v1/tv/',token:'fixture',
+ approved:true,guestSession:null,disconnecting:false,connectionGeneration:0,document:{hidden:false,createElement:()=>makeFileNode()},grantedScopes:new Set(['media']),base:'https://example.test/v1/tv/',token:'fixture',
  AbortController,window:{confirm:()=>true},confirm:()=>true,$:id=>fileNodes[id]||null,status:()=>{},
  api:async()=>{filePanelRequests++;return {ok:true,json:async()=>({ok:true,...transferRowsFixture})}}
 });
