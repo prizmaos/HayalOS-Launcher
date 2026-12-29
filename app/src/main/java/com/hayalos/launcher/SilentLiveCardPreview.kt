@@ -82,7 +82,15 @@ internal fun SilentLiveCardPreview(streamUrl: String, modifier: Modifier = Modif
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { viewContext ->
-                        PlayerView(viewContext).apply {
+                        // The Compose card alone owns touch and D-pad events.
+                        object:PlayerView(viewContext){
+                            override fun dispatchTouchEvent(event:android.view.MotionEvent):Boolean=false
+                            override fun dispatchKeyEvent(event:android.view.KeyEvent):Boolean=false
+                        }.apply {
+                            isFocusable=false
+                            isFocusableInTouchMode=false
+                            isClickable=false
+                            descendantFocusability=android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
                             useController = false
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)

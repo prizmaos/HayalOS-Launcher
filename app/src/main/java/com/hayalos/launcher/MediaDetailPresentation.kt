@@ -23,9 +23,26 @@ internal object MediaDetailPresentation {
         val wide = widthDp >= 620f
         val compact = !wide || heightDp < 300f
         val base = when (themeId) {
+            "midnight" -> MediaDetailLayout(wide, !wide, false, !wide, false, compact, 22, if(wide) 22 else 14, 14, .21f)
+            "skin-nature" -> MediaDetailLayout(wide, !wide, wide, true, false, compact, 20, if(wide) 26 else 14, 14, .33f)
+            "skin-islamic" -> MediaDetailLayout(wide, !wide, false, !wide, true, compact, 14, if(wide) 25 else 14, 16, .26f)
+            "skin-space" -> MediaDetailLayout(wide, !wide, false, true, false, compact, 24, if(wide) 20 else 12, 12, .37f)
             "skin-nova-command" -> MediaDetailLayout(wide, !wide, false, !wide, false, compact, 12, if(wide) 24 else 14, 12, .24f)
             "skin-mosaic-pro" -> MediaDetailLayout(wide, !wide, false, true, false, true, 18, if(wide) 22 else 14, 12, .40f)
             "skin-ivory-lounge" -> MediaDetailLayout(wide, !wide, wide, !wide, true, compact, 10, if(wide) 24 else 14, 14, .22f)
+            "skin-aurora-tv" -> MediaDetailLayout(wide, !wide, false, true, false, compact, 18, if(wide) 24 else 14, 13, .36f)
+            "skin-gold-vista" -> MediaDetailLayout(wide, !wide, wide, !wide, true, compact, 16, if(wide) 26 else 14, 14, .27f)
+            "skin-aurora-glass" -> MediaDetailLayout(wide, !wide, false, true, false, compact, 28, if(wide) 26 else 14, 14, .35f)
+            "skin-obsidian-cinema" -> MediaDetailLayout(wide, !wide, false, true, false, true, 10, if(wide) 26 else 12, 14, .43f)
+            "skin-solar-luxe" -> MediaDetailLayout(wide, !wide, wide, !wide, false, compact, 20, if(wide) 28 else 14, 16, .29f)
+            "skin-web-aurora-experience" -> MediaDetailLayout(wide, !wide, false, true, false, compact, 26, if(wide) 28 else 14, 16, .41f)
+            "skin-web-signature-studio" -> MediaDetailLayout(wide, !wide, wide, !wide, false, compact, 12, if(wide) 25 else 14, 12, .31f)
+            "skin-eclipse-orbit" -> MediaDetailLayout(wide, !wide, false, true, false, compact, 20, if(wide) 22 else 12, 12, .38f)
+            "skin-terra-atelier" -> MediaDetailLayout(wide, !wide, wide, !wide, true, compact, 12, if(wide) 20 else 12, 15, .30f)
+            "skin-gold-aurora" -> MediaDetailLayout(wide, !wide, wide, true, false, compact, 22, if(wide) 24 else 14, 15, .34f)
+            "skin-sky-cloud" -> MediaDetailLayout(wide, !wide, false, true, false, true, 30, if(wide) 27 else 14, 17, .39f)
+            "skin-neon-circuit" -> MediaDetailLayout(wide, !wide, false, !wide, true, compact, 8, if(wide) 22 else 12, 10, .25f)
+            "skin-grand-theater" -> MediaDetailLayout(wide, !wide, false, true, false, true, 14, if(wide) 28 else 12, 16, .44f)
             else -> MediaDetailLayout(wide, !wide, false, !wide, false, compact, 22, if(wide) 22 else 14, 14, .21f)
         }
         // Responsive constraints take precedence over user preference.

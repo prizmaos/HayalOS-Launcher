@@ -2537,6 +2537,15 @@ private fun MosaicMediaPanels(
         }
     }
 
+    fun resumeHomeMediaEntry(item:MosaicMediaEntry) {
+        if(item.sourceId.isNotBlank()&&item.sourceItemId.isNotBlank())openHomeMediaEntry(item)
+        else if(item.intentUri.isNotBlank())openMosaicContent(context,item)
+        else{
+            val resumed=item.kind=="media"&&MobileMediaContentRepository.resume(context,item.packageName,item.title)
+            val launched=resumed||(item.packageName.isNotBlank()&&launchPkg(context,item.packageName))
+            if(!launched)ui.go(if(item.kind=="media"||item.kind=="tv")"nowplaying"else"iptv")
+        }
+    }
     val featuredItems = remember(movieItems, seriesItems, preferredGenres, watchedTitles) {
         val interleaved = buildList {
             val maxLen = maxOf(movieItems.size, seriesItems.size)
@@ -2582,7 +2591,7 @@ private fun MosaicMediaPanels(
             }
         }
     }
-    val featuredPreviewFocused = featuredFocused || (mobilePreviewInput && featuredTouchPreviewIndex == featuredIndex)
+    val featuredPreviewFocused = heroDetails==null && (featuredFocused || (mobilePreviewInput && featuredTouchPreviewIndex == featuredIndex))
     LaunchedEffect(featuredIndex, featuredPreview?.id, featuredPreviewFocused, continuePreviewsEnabled, continuePreviewDelay, showHero) {
         featuredTrailerId = null
         featuredEpisodeStream = null
@@ -2673,12 +2682,8 @@ private fun MosaicMediaPanels(
                 if(premiumLayout.htmlReference)homeTheme.shape() else RoundedCornerShape(15.dp), bareSurface = true, showFocusBorder = false,
                 onLongClick = if (premiumLayout == PremiumHomeLayout.CLASSIC) null else onHomeEdit,
                 onClick = {
-                    if (mobilePreviewInput && (featured?.kind == "movie" || featured?.kind == "series") && featuredTouchPreviewIndex != featuredIndex) {
-                        featuredTouchPreviewIndex = featuredIndex
-                    } else {
-                        featuredTouchPreviewIndex = -1
-                        if(featured!=null) heroDetails=featured else ui.go("haytv")
-                    }
+                    featuredTouchPreviewIndex = -1
+                    if(featured!=null) heroDetails=featured else ui.go("haytv")
                 }
             ) { focused ->
                 SideEffect { featuredFocused = focused }
@@ -2826,22 +2831,10 @@ private fun MosaicMediaPanels(
                                 FocusBox(Modifier.weight(1f).fillMaxHeight().padding(horizontal = continueWidthInset / 2, vertical = continueHeightInset / 2), RoundedCornerShape(continueRadius),
                                     focusSection = "continue_shelf", focusKey = "continue_card_${cellIndex}", contentId = item.id, focusIndex = cellIndex,
                                     onLongClick = { continueMenuEntry = item }, onClick = {
-                                        if (mobilePreviewInput && item.kind in setOf("movie", "series") && touchContinuePreviewId != item.id) {
-                                            touchContinuePreviewId = item.id
-                                        } else {
-                                            touchContinuePreviewId = null
-                                            // Android TV Provider içeriklerinin intent_uri alanı
-                                            // doğrudan ilgili film/bölüm detayını açar.
-                                            if (item.sourceId.isNotBlank() && item.sourceItemId.isNotBlank()) openHomeMediaEntry(item)
-                                            else if (item.intentUri.isNotBlank()) openMosaicContent(context, item)
-                                            else {
-                                                val resumed = item.kind == "media" && MobileMediaContentRepository.resume(context, item.packageName, item.title)
-                                                val launched = resumed || (item.packageName.isNotBlank() && launchPkg(context, item.packageName))
-                                                if (!launched) ui.go(if (item.kind == "media" || item.kind == "tv") "nowplaying" else "iptv")
-                                            }
-                                        }
+                                        touchContinuePreviewId = null
+                                        heroDetails=item
                                     }) { focused ->
-                                    val previewFocused = focused || (mobilePreviewInput && touchContinuePreviewId == item.id)
+                                    val previewFocused = heroDetails==null && (focused || (mobilePreviewInput && touchContinuePreviewId == item.id))
                                     var continueTrailerId by remember(item.id) { mutableStateOf<String?>(null) }
                                     var continueTrailerStream by remember(item.id) { mutableStateOf<String?>(null) }
                                     LaunchedEffect(previewFocused, item.id, item.kind, continuePreviewsEnabled, continuePreviewDelay) {
@@ -3224,7 +3217,18 @@ private fun MosaicMediaPanels(
             }
         }
 
-        heroDetails?.let{media->HayalMediaDetailDialog(media,onDismiss={heroDetails=null},onPlay={chosen->heroDetails=null;openHomeMediaEntry(chosen)})}
+        heroDetails?.let{media->
+            val neighbors=when(media.kind){"movie"->movieItems;"series"->seriesItems;"live"->liveItems;else->emptyList()}
+            if(media.kind in setOf("movie","series","live")){
+                HayalMediaDetailDialog(media,onDismiss={heroDetails=null},onPlay={chosen->
+                    heroDetails=null
+                    if(chosen.sourceName=="YouTube"&&extractYouTubeVideoId(chosen.streamUrl)!=null)openHomeMediaEntry(chosen)
+                    else resumeHomeMediaEntry(chosen)
+                },shelfEntries=neighbors)
+            }else HomeSessionDetailDialog(media,onDismiss={heroDetails=null},onResume={
+                heroDetails=null;resumeHomeMediaEntry(media)
+            })
+        }
         continueMenuEntry?.let { item ->
             ContinueShelfItemDialog(
                 entry = item,
@@ -4057,7 +4061,7 @@ private fun MosaicContentShelf(
                             lastTouchTapAt = 0L
                             selectedMediaDetails = item
                         }) { focused ->
-                        val previewFocused = focused || (mobilePreviewInput && touchPreviewItemId == item.id)
+                        val previewFocused = selectedMediaDetails==null && (focused || (mobilePreviewInput && touchPreviewItemId == item.id))
                         val identity=shelfItemIds.getOrNull(index)?:item.id
                         SideEffect {
                             if(focused){focusedPosterIdentity=identity;focusedPosterIndex=index}
@@ -4173,7 +4177,7 @@ private fun MosaicContentShelf(
                             if (previewFocused && item.kind in setOf("live", "series") && livePreviewUrl != null) {
                                 SilentLiveCardPreview(livePreviewUrl!!, Modifier.fillMaxSize())
                             }
-                            if (focused && trailerVideoId != null) {
+                            if (previewFocused && trailerVideoId != null) {
                                 SilentYouTubeTrailerPreview(trailerVideoId!!, Modifier.fillMaxSize())
                             }
                             if (overlayCustomized) {
