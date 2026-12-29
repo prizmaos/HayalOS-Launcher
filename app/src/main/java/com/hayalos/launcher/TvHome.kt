@@ -2486,7 +2486,7 @@ private fun MosaicMediaPanels(
                     item.copy(logo=hayChannelLogoUrl(IptvEntry(item.id,item.title,"",group=item.group,logo=item.logo,kind="live",sourceId=item.sourceId)))
                 }
                 val allRadio = snapshot.third.filter { it.title.isNotBlank()&&hayRadioKind(it.kind,it.group,it.sourceId) }.distinctBy{it.sourceId+"|"+it.id}
-                radioItems = allRadio.map { item -> MosaicMediaEntry("iptv:${item.sourceId}:${item.id}", item.title, item.group.ifBlank { item.sourceName }, item.logo, "", "live", 0L, sourceId = item.sourceId, sourceItemId = item.id) }
+                radioItems = allRadio.map { item -> MosaicMediaEntry("iptv:${item.sourceId}:${item.id}", item.title, item.group.ifBlank { item.sourceName }, item.logo, "", "live", 0L, sourceId = item.sourceId, sourceItemId = item.id,sourceName=item.sourceName) }
                 val favoriteIds = IptvVault.favorites(context)
                 val shownLive = allLive.sortedByDescending { item -> IptvVault.isFavorite(favoriteIds, item.id, item.sourceId) }
                 favoriteTvItems = allLive.filter { IptvVault.isFavorite(favoriteIds, it.id, it.sourceId) }
@@ -2496,7 +2496,7 @@ private fun MosaicMediaPanels(
                 favoriteRadioItems = allRadio.filter { IptvVault.isFavorite(favoriteIds, it.id, it.sourceId) }
                     .map { item -> MosaicMediaEntry("iptv:${item.sourceId}:${item.id}", item.title,
                         item.group.ifBlank { item.sourceName }, item.logo, "", "live", 0L,
-                        sourceId = item.sourceId, sourceItemId = item.id) }
+                        sourceId = item.sourceId, sourceItemId = item.id,sourceName=item.sourceName) }
                 // Öneri sinyali yalnızca Android TV Provider'ın gerçek Watch Next
                 // kayıtlarından ve yayımladığı tür bilgisinden çıkarılır; uygulama adı,
                 // sanatçı veya IPTV grup adları film türüymüş gibi yorumlanmaz.
@@ -2667,6 +2667,7 @@ private fun MosaicMediaPanels(
             val featured = featuredPreview
 
         val heroContent: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+            CompositionLocalProvider(LocalComponentFocusGroup provides ComponentFocusStylePolicy.Group.HERO){
             if (showHero) FocusBox(
                 Modifier.weight(heroSize * when(homeTheme.id) { "skin-aurora-glass" -> 1.7f; "skin-obsidian-cinema" -> 2.35f; "skin-solar-luxe" -> .9f; else -> if (homeTheme.isParchmentTheme()) 5.8f else if (homeTheme.isArtReferenceTheme()) 2.8f else 1f }).fillMaxHeight(if (homeTheme.id == "watercolor" || premiumLayout != PremiumHomeLayout.CLASSIC) 1f else (heroSize / mediaRowSize).coerceIn(0f, 1f))
                     .homeLayoutProbe("hero")
@@ -2795,6 +2796,7 @@ private fun MosaicMediaPanels(
             }
 
 
+            }
         }
         val continueContent: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
             if (showContinue) Column(Modifier.weight(1.05f * continueSize).homeLayoutProbe("continue").fillMaxHeight(if (homeTheme.id == "watercolor" || premiumLayout != PremiumHomeLayout.CLASSIC) 1f else (continueSize / mediaRowSize).coerceIn(0f, 1f)).clip(RoundedCornerShape(13.dp)).background(hayalSurfaceBrush(homeTheme)).border(1.dp, hayalOutline(homeTheme), RoundedCornerShape(13.dp)).padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -4304,7 +4306,10 @@ private fun MosaicContentShelf(
     }
     }
     selectedMediaDetails?.let { media ->
-        HayalMediaDetailDialog(media,onDismiss={selectedMediaDetails=null},onPlay={chosen->
+        if(radioShelf) HomeRadioDetailDialog(media,filteredEntries,onPlay={chosen->
+            selectedMediaDetails=null;onEntryClick?.invoke(chosen)?:onAction()
+        },onClose={selectedMediaDetails=null})
+        else HayalMediaDetailDialog(media,onDismiss={selectedMediaDetails=null},onPlay={chosen->
             selectedMediaDetails=null
             onEntryClick?.invoke(chosen) ?: onAction()
         }, shelfEntries = filteredEntries)
@@ -4523,6 +4528,7 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
     val mapOwner=AdvancedPrefs.get(homeContext).profile==HayalProfile.MAIN&&!ui.store.guestMode
     val mapEnabled=mapOwner&&remember(theme.id,mapOwner,HomeLayoutMapPrefs.revision){HomeLayoutMapPrefs.enabled(homeContext,theme.id)}
     val mapRegistry=if(mapEnabled)remember(theme.id){HomeLayoutMapRegistry()}else null
+    val componentFocusStyles=rememberComponentFocusStyles(theme.id)
     val homeMotion=rememberHomeMotionSettings(theme.id)
     val smartBackdrop=rememberSmartBackdrop(theme.id)
     val backdropLowRam=remember(homeContext){(homeContext.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice==true}
@@ -4573,7 +4579,7 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
         backgroundAppearance.background != 0x332A3548 -> Brush.linearGradient(listOf(Color(backgroundAppearance.background), Color(backgroundAppearance.background)))
         else -> defaultHomeBackground
     }
-    CompositionLocalProvider(LocalHomeMotionSettings provides homeMotion,LocalHomeMotionActive provides motionActive,LocalHomeFocusTracker provides focusTracker,LocalHomeLayoutMap provides mapRegistry){
+    CompositionLocalProvider(LocalHomeMotionSettings provides homeMotion,LocalHomeMotionActive provides motionActive,LocalHomeFocusTracker provides focusTracker,LocalHomeLayoutMap provides mapRegistry,LocalComponentFocusStyles provides componentFocusStyles){
     BoxWithConstraints(Modifier.fillMaxSize().background(homeBackground).then(if(focusTracker!=null||mapRegistry!=null)Modifier.onGloballyPositioned{focusTracker?.viewport(it.boundsInRoot());mapRegistry?.viewport(it.boundsInRoot())}else Modifier)) {
         val premiumLayout = PremiumHomeLayout.forWindow(theme.id, maxWidth.value, maxHeight.value)
         // The persistent reopen control works for horizontal headers only;

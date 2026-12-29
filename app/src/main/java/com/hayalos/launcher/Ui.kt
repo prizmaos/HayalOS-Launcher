@@ -320,7 +320,33 @@ fun FocusBox(
     val grow = listOf(1.00f, 1.015f, 1.03f)[FocusAppearanceState.scale]
     val focusMotionDuration = if (isTvOs) listOf(110, 160, 220)[FocusAppearanceState.speed]
         else listOf(75, 115, 175)[FocusAppearanceState.speed]
-    val scale = if (!LocalDecorativeMotionEnabled.current) 1f else animateFloatAsState(if (focused && scaleOnFocus) grow else 1f, tween(if(television) 0 else focusMotionDuration), label = "focusScale").value
+    val componentGroup=ComponentFocusStylePolicy.group(activeSection,region,LocalComponentFocusGroup.current)
+    val componentStyle=componentGroup?.let{LocalComponentFocusStyles.current[it]}?.takeUnless{it==ComponentFocusStylePolicy.Settings()}
+    val customCurve=componentStyle?.takeIf{it.curve!=ComponentFocusStylePolicy.Curve.ORIGINAL}
+    val decorate=LocalDecorativeMotionEnabled.current
+    val scaleTarget=if(focused&&scaleOnFocus)grow else 1f
+    val scale=if(!decorate)1f else if(customCurve==null)
+        animateFloatAsState(scaleTarget,tween(if(television)0 else focusMotionDuration),label="focusScale").value
+        else {
+            var delayedScale by remember{mutableStateOf(1f)}
+            LaunchedEffect(scaleTarget,customCurve){
+                if(scaleTarget>1f)kotlinx.coroutines.delay(customCurve.delay.toLong())
+                delayedScale=scaleTarget
+            }
+            animateFloatAsState(delayedScale,componentMotionSpec(customCurve),label="componentFocusScale").value.coerceIn(.995f,1.04f)
+        }
+    val componentState=ComponentFocusStylePolicy.state(isInteractive,focused,selected,(pressed||pressedByPointer),hovered)
+    val componentMark=componentState?.let{componentStyle?.mark(it)}?:ComponentFocusStylePolicy.Mark.INHERIT
+    val markTarget=if(componentMark==ComponentFocusStylePolicy.Mark.INHERIT)0f else 1f
+    val markAlpha=if(markTarget==0f||!decorate||componentStyle==null)markTarget else {
+        var delayedMark by remember{mutableStateOf(0f)}
+        LaunchedEffect(componentState,componentStyle){
+            delayedMark=0f
+            kotlinx.coroutines.delay(componentStyle.delay.toLong())
+            delayedMark=1f
+        }
+        animateFloatAsState(delayedMark,componentMotionSpec(componentStyle),label="componentFocusMark").value.coerceIn(0f,1f)
+    }
     val focusAlpha = listOf(0.08f, 0.15f, 0.22f)[focusIntensity]
     val focusTint = FocusAppearanceState.tint(h.a, LocalTheme.current.isBaseVisualTheme())
     val focusBorderWidth = if (television) listOf(1.5f, 2f, 3f)[FocusAppearanceState.borderThickness] else listOf(0.8f, 0.95f, 1.5f)[FocusAppearanceState.borderThickness]
@@ -403,6 +429,22 @@ fun FocusBox(
                     )
                 }
             }
+            .then(if(componentMark!=ComponentFocusStylePolicy.Mark.INHERIT&&markAlpha>0f)Modifier.drawWithContent{
+                drawContent()
+                val markTint=when(componentState){
+                    ComponentFocusStylePolicy.State.PRESSED->h.c
+                    ComponentFocusStylePolicy.State.SELECTED->h.c
+                    else->focusTint
+                }
+                when(componentMark){
+                    ComponentFocusStylePolicy.Mark.OUTLINE->drawRoundRect(markTint.copy(alpha=.90f*markAlpha),
+                        cornerRadius=CornerRadius(8.dp.toPx()),style=Stroke(width=2.dp.toPx()))
+                    ComponentFocusStylePolicy.Mark.LINE->drawLine(markTint.copy(alpha=.95f*markAlpha),
+                        Offset(2.dp.toPx(),size.height-2.dp.toPx()),Offset((size.width-2.dp.toPx()).coerceAtLeast(2.dp.toPx()),size.height-2.dp.toPx()),strokeWidth=3.dp.toPx(),cap=StrokeCap.Round)
+                    ComponentFocusStylePolicy.Mark.TINT->drawRoundRect(markTint.copy(alpha=.12f*markAlpha),cornerRadius=CornerRadius(8.dp.toPx()))
+                    else->Unit
+                }
+            }else Modifier)
             .then(if (showFocusBorder && !bareSurface) Modifier.artFrame(focusTheme, focused || selected) else Modifier)
             .onPreviewKeyEvent { e ->
                 val n = e.nativeKeyEvent

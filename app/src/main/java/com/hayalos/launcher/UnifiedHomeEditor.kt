@@ -59,8 +59,8 @@ internal val editorAllTabs = listOf(
 
 internal val editorComponentTargets = listOf(
     EditorComponentTarget("all", "Tüm ekran", null, (0..13).toSet()),
-    EditorComponentTarget("top", "Üst menü", null, setOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 13)),
-    EditorComponentTarget("dock", "Alt menü / Dock", null, setOf(0, 1, 3, 4, 5, 6, 7, 10, 11, 13)),
+    EditorComponentTarget("top", "Üst menü", null, setOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13)),
+    EditorComponentTarget("dock", "Alt menü / Dock", null, setOf(0, 1, 3, 4, 5, 6, 7, 9, 10, 11, 13)),
     EditorComponentTarget("movies", "Film rafı", "movies", setOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 13)),
     EditorComponentTarget("series", "Dizi rafı", "series", setOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 13)),
     EditorComponentTarget("channels", "TV rafı", "channels", setOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 13)),
@@ -665,6 +665,7 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
                         9 -> { // Animasyon
                             val motionNames = listOf("Yavaş", "Dengeli", "Canlı")
                             Text("ANİMASYON VE HAREKET", color = theme.hues.c, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            if(lockOwner)ComponentFocusStyleEditor(theme,ui.store.guestMode)
                             EditorToggleRow(theme, "Arayüz animasyonları", if (c.anim.value) "Açık" else "Kapalı", c.anim.value) {
                                 val prev = c.anim.value
                                 pushUndo("Animasyonlar") { c.setBool("anim", c.anim, prev) }; c.flip("anim", c.anim)
