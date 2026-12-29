@@ -661,6 +661,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
         var allowContent by remember(device.id) { mutableStateOf("content" in device.scopes) }
         var allowMedia by remember(device.id) { mutableStateOf("media" in device.scopes) }
         var allowNotifications by remember(device.id) { mutableStateOf("notifications" in device.scopes) }
+        var allowNotificationRead by remember(device.id) { mutableStateOf("notifications_read" in device.scopes) }
         HayalDialogFocusGuard("haycast_edit_${device.id}")
         AlertDialog(
             onDismissRequest = { editingDevice = null },
@@ -708,6 +709,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                             Text(entry.first, fontSize = 12.sp)
                         }
                     }
+                    if(!device.isRelay&&device.guestMinutes==0)NotificationReadGrantRow(allowNotificationRead){allowNotificationRead=it}
                 }
             },
             confirmButton = {
@@ -720,13 +722,14 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                         if (allowContent) add("content")
                         if (allowMedia) add("media")
                         if (allowNotifications) add("notifications")
+                        if(allowNotificationRead&&!device.isRelay&&device.guestMinutes==0) add("notifications_read")
                     }
                     if (scopes.isEmpty()) {
                         Toast.makeText(context, "En az bir izin açık kalmalı. Cihazı tamamen kapatmak için iznini kaldır.", Toast.LENGTH_LONG).show()
                     } else {
                         uiScope.launch {
                             val updated = withContext(Dispatchers.IO) {
-                                HayTvPhoneRemote.updatePairedDeviceScopes(device.id, scopes)
+                                HayTvPhoneRemote.updatePairedDeviceScopes(device.id, scopes,context)
                             }
                             if (updated) {
                                 pairedDevices = HayTvPhoneRemote.pairedDevices()
@@ -756,6 +759,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
         var allowContent by remember(pairing.id) { mutableStateOf(false) }
         var allowMedia by remember(pairing.id) { mutableStateOf(false) }
         var allowNotifications by remember(pairing.id) { mutableStateOf(false) }
+        var allowNotificationRead by remember(pairing.id) { mutableStateOf(false) }
         HayalDialogFocusGuard("haycast_pair_${pairing.id}")
         AlertDialog(
             onDismissRequest = {
@@ -806,6 +810,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                             Text(label, fontSize = 12.sp)
                         }
                     }
+                    if(guestMinutes==0&&!pairing.isRelay)NotificationReadGrantRow(allowNotificationRead){allowNotificationRead=it}
                 }
             },
             confirmButton = {
@@ -832,11 +837,12 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                         if (allowContent) add("content")
                         if (allowMedia) add("media")
                         if (allowNotifications) add("notifications")
+                        if(allowNotificationRead&&!pairing.isRelay) add("notifications_read")
                     }
                     if (scopes.isEmpty()) {
                         HayTvPhoneRemote.rejectPairing(pairing.id)
                     } else {
-                        HayTvPhoneRemote.approvePairing(pairing.id, scopes)
+                        HayTvPhoneRemote.approvePairing(pairing.id, scopes,context)
                     }
                     pendingPairings = pendingPairings.filterNot { it.id == pairing.id }
                 }) { Text(if (guestApproving) "Onaylanıyor…" else if (guestMinutes>0) "Misafir olarak $guestMinutes dk bağlan" else "Seçilen izinlerle bağlan") }
@@ -1088,3 +1094,15 @@ private fun HayCastTransferPanel(context: Context, devices: List<HayCastPairedDe
 }
 
 class HayCastTransferFileProvider : FileProvider()
+
+/** Independent opt-in: never silently upgrades the count-only notification scope. */
+@Composable private fun NotificationReadGrantRow(checked:Boolean,onToggle:(Boolean)->Unit){
+    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(value=checked,role=Role.Checkbox,onValueChange=onToggle).padding(horizontal=4.dp),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        Checkbox(checked=checked,onCheckedChange=null)
+        Column(Modifier.weight(1f)){
+            Text("Bildirim okundu durumunu yönet · ayrı izin",fontSize=12.sp)
+            Text("Yerel ağda yalnız geçici kimlik ve okundu bilgisi paylaşılır. İzinli cihaz bu durumu TV'de açıkça değiştirebilir; içerik, uygulama adı veya mesaj paylaşılmaz. Güvenilen özel ağda kullanın.",fontSize=10.sp)
+        }
+    }
+}

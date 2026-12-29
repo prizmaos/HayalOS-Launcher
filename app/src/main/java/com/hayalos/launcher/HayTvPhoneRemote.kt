@@ -130,7 +130,9 @@ internal object HayTvPhoneRemote {
         val liveId by lazy { "10ca1000" + java.util.UUID.randomUUID().toString().replace("-", "") +
             java.util.UUID.randomUUID().toString().replace("-", "").take(24) }
         val signals = java.util.concurrent.ArrayBlockingQueue<JSONObject>(128)
+        val notificationReadLease=NotificationPhoneLease<HayalNotificationListener.Companion.Notice>()
         fun closeLive() {
+            notificationReadLease.clear()
             if (isRelay) return
             signals.clear()
             publishRelaySignal(JSONObject().put("phoneHash", liveId).put("kind", "ice")
@@ -827,6 +829,55 @@ internal object HayTvPhoneRemote {
                             }
                         }
                     }
+                    path == "/notification-read-state" && session.method in setOf(Method.GET,Method.POST) -> {
+                        fun reply(status:Response.Status,json:JSONObject)=newFixedLengthResponse(status,"application/json",json.toString()).apply{addHeader("Cache-Control","no-store")}
+                        val denied=JSONObject().put("ok",false)
+                        val app=context?.applicationContext
+                        val device=browserDeviceSession(session)
+                        // Local-only separately granted capability; count-only permission is never enough.
+                        fun authorized()=app!=null&&device!=null&&!device.isRelay&&device.guestMinutes==0&&
+                            AdvancedPrefs.get(app).profile==HayalProfile.MAIN&&HayalSections.enabled(app,"cast")&&
+                            deviceSessions[device.id]===device&&token==accessToken&&isExpectedHost(session)&&
+                            session.headers["x-haycast-read-state"]=="1"&&
+                            (session.headers["origin"]==null||isSameOrigin(session))&&
+                            (session.method!=Method.POST||isSameOrigin(session))&&
+                            isAuthorized(session,SCOPE_NOTIFICATION_READ)
+                        if(app==null||device==null||!authorized())reply(Response.Status.FORBIDDEN,denied)
+                        else {
+                            val data=if(session.method==Method.POST)runCatching {
+                                require((session.headers["content-length"]?.toLongOrNull()?:0L) in 1L..512L&&session.headers["content-type"]?.substringBefore(';')?.trim()?.equals("application/json",true)==true)
+                                val files=HashMap<String,String>();session.parseBody(files)
+                                JSONObject(files["postData"].orEmpty()).also{body->
+                                    require(body.length()==3&&body.opt("snapshot") is String&&body.opt("id") is String&&body.opt("read") is Boolean)
+                                }
+                            }.getOrNull() else null
+                            synchronized(HayTvPhoneRemote){
+                                if(!authorized())reply(Response.Status.FORBIDDEN,denied)
+                                else if(session.method==Method.GET){
+                                    val rows=HayalNotificationListener.phoneReadRows(app)
+                                    if(rows==null||!authorized()){
+                                        device.notificationReadLease.clear()
+                                        reply(Response.Status.FORBIDDEN,denied)
+                                    }else{
+                                        val snapshot=device.notificationReadLease.issue(rows,android.os.SystemClock.elapsedRealtime())
+                                        val publicRows=JSONArray()
+                                        snapshot.rows.forEach{row->publicRows.put(JSONObject().put("id",row.id).put("read",row.read))}
+                                        if(!authorized()){device.notificationReadLease.clear();reply(Response.Status.FORBIDDEN,denied)}
+                                        else reply(Response.Status.OK,JSONObject().put("ok",true).put("snapshot",snapshot.token).put("items",publicRows))
+                                    }
+                                }else if(data==null)reply(Response.Status.BAD_REQUEST,denied)
+                                else{
+                                    val snapshot=data.getString("snapshot");val id=data.getString("id")
+                                    val wanted=data.getBoolean("read")
+                                    val entry=if(snapshot.matches(Regex("[a-f0-9]{48}"))&&id.matches(Regex("[a-f0-9]{48}")))
+                                        device.notificationReadLease.take(snapshot,id,android.os.SystemClock.elapsedRealtime()) else null
+                                    if(entry==null||!authorized()||!HayalNotificationListener.applyPhoneRead(app,entry.value,entry.expectedRead,wanted,::authorized))
+                                        reply(Response.Status.BAD_REQUEST,denied.put("refresh",true))
+                                    else reply(Response.Status.OK,JSONObject().put("ok",true).put("read",wanted))
+                                }
+                            }
+                        }
+                    }
                     path == "/status" && session.method == Method.GET -> {
                         val canViewPlayer = isAuthorized(session, SCOPE_PLAYER)
                         val canRemote = isAuthorized(session, SCOPE_REMOTE)
@@ -1292,10 +1343,10 @@ internal object HayTvPhoneRemote {
     internal fun sanitizeApprovedScopes(scopes: Set<String>): Set<String> = scopes.intersect(ALL_SCOPES)
 
     @Synchronized
-    fun approvePairing(requestId: String, scopes: Set<String> = setOf(SCOPE_REMOTE)) {
+    fun approvePairing(requestId: String, scopes: Set<String> = setOf(SCOPE_REMOTE), ownerContext:Context?=null) {
         val device = deviceSessions[requestId] ?: return
         if (!device.approved && !device.processing && device.guestMinutes == 0 && (device.isRelay || (invitationActive()&&isLocalCookieValid(false, device.createdAt, sessionExpiresAt, System.currentTimeMillis())))) {
-            device.scopes = sanitizeApprovedScopes(scopes)
+            device.scopes = localReadScopes(device,scopes,ownerContext)
             if (device.isRelay && device.scopes.isNotEmpty()) {
                 device.processing = true
                 Thread({
@@ -1404,7 +1455,7 @@ internal object HayTvPhoneRemote {
             val scopesJson = item.optJSONArray("scopes") ?: JSONArray()
             val scopes = buildSet {
                 for (scopeIndex in 0 until scopesJson.length()) {
-                    scopesJson.optString(scopeIndex).takeIf { it in ALL_SCOPES }?.let { add(it) }
+                    scopesJson.optString(scopeIndex).takeIf { it in ALL_SCOPES&&it!=SCOPE_NOTIFICATION_READ }?.let { add(it) }
                 }
             }
             val guestMinutes = item.optInt("guestMinutes", 0)
@@ -1453,27 +1504,29 @@ internal object HayTvPhoneRemote {
             .put("signal", JSONObject().put("type", "viewer_disconnected")))
     }
 
-    fun revokePairedDevice(deviceId: String): Boolean {
+    @Synchronized fun revokePairedDevice(deviceId: String): Boolean {
         val device = deviceSessions[deviceId] ?: return true
         if (device.isRelay) {
             val hash = device.relayTokenHash ?: return false
             if (!HayCastRelayClient.revokeDevice(hash)) return false
             removeRevokedRelayDevice(hash)
         }
+        device.notificationReadLease.clear()
         deviceSessions.remove(deviceId, device)
         device.closeLive()
         return true
     }
 
-    fun updatePairedDeviceScopes(deviceId: String, scopes: Set<String>): Boolean {
+    @Synchronized fun updatePairedDeviceScopes(deviceId: String, scopes: Set<String>, ownerContext:Context?=null): Boolean {
         val device = deviceSessions[deviceId] ?: return false
-        val cleanScopes = sanitizeApprovedScopes(scopes)
+        val cleanScopes = localReadScopes(device,scopes,ownerContext)
         if (cleanScopes.isEmpty() || !device.guestActive() || device.guestMinutes > 0 && cleanScopes != setOf(SCOPE_REMOTE)) return false
         if (device.isRelay) {
             val hash = device.relayTokenHash ?: device.id
             if (!HayCastRelayClient.updateDeviceScopes(hash, cleanScopes)) return false
         }
         val removedScreen = SCOPE_SCREEN in device.scopes && SCOPE_SCREEN !in cleanScopes
+        device.notificationReadLease.clear()
         device.scopes = cleanScopes
         if (removedScreen) {
             device.closeLive()
@@ -1627,7 +1680,13 @@ internal object HayTvPhoneRemote {
     private const val SCOPE_CONTENT = "content"
     private const val SCOPE_MEDIA = "media"
     private const val SCOPE_NOTIFICATIONS = "notifications"
-    private val ALL_SCOPES = setOf(SCOPE_REMOTE, SCOPE_SCREEN, SCOPE_APPS, SCOPE_PLAYER, SCOPE_CONTENT, SCOPE_MEDIA, SCOPE_NOTIFICATIONS)
+    private const val SCOPE_NOTIFICATION_READ = "notifications_read"
+    private val ALL_SCOPES = setOf(SCOPE_REMOTE, SCOPE_SCREEN, SCOPE_APPS, SCOPE_PLAYER, SCOPE_CONTENT, SCOPE_MEDIA, SCOPE_NOTIFICATIONS,SCOPE_NOTIFICATION_READ)
+    private fun localReadScopes(device:BrowserDeviceSession,scopes:Set<String>,context:Context?):Set<String>{
+        val clean=sanitizeApprovedScopes(scopes)
+        val owner=context!=null&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&HayalSections.enabled(context,"cast")
+        return if(NotificationPhoneLease.grantAllowed(owner,!device.isRelay,device.guestMinutes>0,SCOPE_NOTIFICATION_READ in clean))clean else clean-SCOPE_NOTIFICATION_READ
+    }
     private val APP_ACTIONS = setOf("apps", "recent", "open_hayapps", "open_haygame")
     private val PLAYER_ACTIONS = setOf("epg", "pip", "sources", "tools", "library", "settings", "search", "mute", "play_pause", "prev", "next", "channel_prev", "channel_next", "item_prev", "item_next", "seek_back", "seek_forward", "aspect", "subtitle_toggle", "audio_track", "sleep_timer", "speed", "quality", "lock_controls", "info", "favorite_toggle", "stop", "page_next", "page_prev")
     private val NATIVE_GAMEPAD_ACTIONS = setOf("gamepad_a", "gamepad_b", "gamepad_x", "gamepad_y", "gamepad_l1", "gamepad_r1", "gamepad_l2", "gamepad_r2", "gamepad_l3", "gamepad_r3", "gamepad_start", "gamepad_select", "gamepad_up", "gamepad_down", "gamepad_left", "gamepad_right")

@@ -65,9 +65,7 @@ class HayalNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn?.let { item ->
-            items.removeAll { it.key == item.key }
-            stateStore.removeKey(item.key)
-            persist(applicationContext)
+            removeLiveNotice(item.key,applicationContext)
         }
     }
 
@@ -164,19 +162,19 @@ class HayalNotificationListener : NotificationListenerService() {
             }
         }
         fun isRead(key: String): Boolean = stateStore.isRead(key)
-        fun markRead(key: String) {
+        @Synchronized fun markRead(key: String) {
             if (stateStore.markRead(key)) {
                 recordReadSync(key, true)
                 persistState()
             }
         }
-        fun markUnread(key: String) {
+        @Synchronized fun markUnread(key: String) {
             if (items.any { it.key == key } && stateStore.markUnread(key)) {
                 recordReadSync(key, false)
                 persistState()
             }
         }
-        fun markReadKeys(keys: Collection<String>) {
+        @Synchronized fun markReadKeys(keys: Collection<String>) {
             val currentKeys = items.map { it.key }.toSet()
             val matched = keys.filter { it in currentKeys }
             if (stateStore.markAllRead(matched)) {
@@ -196,7 +194,7 @@ class HayalNotificationListener : NotificationListenerService() {
         }
 
         /** Deterministically merges remote hashed read-states without mutating Android OS notifications. */
-        fun mergeRemoteReadState(context: Context, payload: String): Int {
+        @Synchronized fun mergeRemoteReadState(context: Context, payload: String): Int {
             if (AdvancedPrefs.get(context).profile != HayalProfile.MAIN) return 0
             ensureStateLoaded(context.applicationContext)
             val remote = NotificationReadSyncPolicy.decode(payload) ?: return 0
@@ -261,6 +259,25 @@ class HayalNotificationListener : NotificationListenerService() {
             val counts = phoneSummaryCounts(visibleItems(context), stateStore)
             return if (ownerHasAccess(context)) counts else null
         }
+        /** Only live, unmuted current notices; identify in process and never serialize Notice. */
+        @Synchronized internal fun phoneReadRows(context:Context):List<Pair<Notice,Boolean>>? {
+            if(!ownerHasAccess(context))return null
+            ensureStateLoaded(context.applicationContext)
+            val active=runCatching{instance?.activeNotifications?.associateBy{it.key}}.getOrNull()?:return null
+            val rows=items.filter{notice-> !notice.cached&&!notice.isMediaPlayback&&!stateStore.isMuted(notice.packageName)&&
+                active[notice.key]?.let{it.packageName==notice.packageName&&it.postTime==notice.time}==true
+            }.distinctBy{it.key}.take(MAX_ITEMS).map{it to stateStore.isRead(it.key)}
+            return rows.takeIf{ownerHasAccess(context)}
+        }
+        /** Compare the exact current row and prior read state before a single explicit local change. */
+        @Synchronized internal fun applyPhoneRead(context:Context,notice:Notice,before:Boolean,next:Boolean,authorized:()->Boolean):Boolean {
+            if(!authorized()||!ownerHasAccess(context)||before==next)return false
+            if(items.none{it===notice}||notice.cached||notice.isMediaPlayback||stateStore.isMuted(notice.packageName))return false
+            if(stateStore.isRead(notice.key)!=before)return false
+            if(currentNotification(notice.key,notice.packageName)?.postTime!=notice.time||!ownerHasAccess(context)||!authorized())return false
+            if(next)markRead(notice.key) else markUnread(notice.key)
+            return stateStore.isRead(notice.key)==next
+        }
         internal fun phoneSummaryCounts(
             notices: List<Notice>,
             states: com.hayalos.launcher.NotificationStateStore
@@ -281,6 +298,9 @@ class HayalNotificationListener : NotificationListenerService() {
         @Synchronized private fun publishEvent(notice: Notice) {
             eventHistory.add(NoticeEvent(eventSequence.incrementAndGet(), notice))
             while (eventHistory.size > MAX_ITEMS) eventHistory.removeAt(0)
+        }
+        @Synchronized private fun removeLiveNotice(key:String,context:Context){
+            items.removeAll{it.key==key};stateStore.removeKey(key);persist(context)
         }
         @Synchronized private fun storeNotice(notice: Notice) {
             items.removeAll { it.key == notice.key }
