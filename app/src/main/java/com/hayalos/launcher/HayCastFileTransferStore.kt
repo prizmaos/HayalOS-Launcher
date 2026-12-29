@@ -203,6 +203,12 @@ internal class HayCastFileTransferStore(
         require(actualLength == entry.transfer.totalBytes && actualLength == entry.transfer.receivedBytes) {
             "Aktarım tamamlanmadı; ${entry.transfer.totalBytes - actualLength} bayt kaldı."
         }
+        // Reject replaced paths before reading the payload or computing its hash.
+        require(entry.partFile.isFile && !Files.isSymbolicLink(entry.partFile.toPath())) { "Aktarım dosyası güvenli değil." }
+        if (!HayCastContentTypePolicy.matches(entry.partFile, entry.transfer.fileName)) {
+            cancel(id)
+            throw IllegalArgumentException("Dosya içeriği uzantısıyla uyuşmuyor veya desteklenen kapsayıcı geçersiz. Aktarım kaldırıldı.")
+        }
         if (entry.transfer.sha256.isNotBlank() && hash(entry.partFile) != entry.transfer.sha256) {
             cancel(id)
             throw IllegalArgumentException("Dosya bütünlüğü doğrulanamadı (SHA-256 uyuşmuyor). Aktarım kaldırıldı.")
@@ -487,6 +493,7 @@ internal class HayCastFileTransferStore(
             "pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation",
             "apk" to "application/vnd.android.package-archive", "url" to "text/plain")
         val normalizedMime = mimeType.substringBefore(';').trim().lowercase()
+        if (!HayCastContentTypePolicy.declaredImageTypeMatches(extension, normalizedMime)) return false
         documents[extension]?.let { return normalizedMime == "application/octet-stream" || normalizedMime == it }
         val expectedPrefix = when (extension) {
             in video -> "video/"

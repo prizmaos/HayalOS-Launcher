@@ -6,6 +6,9 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.Properties
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +22,47 @@ class HayCastFileTransferStoreTest {
 
     private fun digest(vararg bytes: Byte) = MessageDigest.getInstance("SHA-256")
         .digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    private fun zipFixture(vararg names: String): ByteArray = ByteArrayOutputStream().use { bytes ->
+        ZipOutputStream(bytes).use { zip ->
+            names.forEach { name ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(byteArrayOf(1, 2, 3))
+                zip.closeEntry()
+            }
+        }
+        bytes.toByteArray()
+    }
+
+    @Test
+    fun rejectsStrongTypeMismatchWithoutPublishingPrivateFile() {
+        val root = temporaryRoot()
+        try {
+            val store = HayCastFileTransferStore(root)
+            val invalid = listOf(
+                Triple("picture.png", "image/png", byteArrayOf(1, 2, 3)),
+                Triple("not-a-video.mp4", "video/mp4", "%PDF-1.7".toByteArray()),
+                Triple("document.pdf", "application/pdf", "not a PDF".toByteArray()),
+                Triple("fake.apk", "application/vnd.android.package-archive", zipFixture("not-an-apk.txt")),
+                Triple("fake.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", zipFixture("[Content_Types].xml","xl/workbook.xml"))
+            )
+            for ((name, mime, data) in invalid) {
+                val transfer = store.begin(name, mime, data.size.toLong(), owner = "phone-a")
+                store.append(transfer.id, 0, data)
+                try { store.complete(transfer.id); fail("Wrong file content must not be published: $name") }
+                catch (_: IllegalArgumentException) {}
+                assertTrue(store.activeTransfers().isEmpty())
+                assertTrue(store.completedReceipts("phone-a").isEmpty())
+                assertFalse(File(root, "${transfer.id}.part").exists())
+            }
+            try { store.begin("image.png", "image/jpeg", 8); fail("PNG with JPEG MIME must be rejected") }
+            catch (_: IllegalArgumentException) {}
+            val pdf = "%PDF-1.7\n% header only, not a renderability claim\n".toByteArray()
+            val ok = store.begin("document.pdf","application/pdf",pdf.size.toLong(),owner="phone-a")
+            store.append(ok.id,0,pdf)
+            assertArrayEquals(pdf,store.complete(ok.id).readBytes())
+        } finally { root.deleteRecursively() }
+    }
 
     private fun temporaryRoot(): File {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -311,13 +355,14 @@ class HayCastFileTransferStoreTest {
 
             // The new HayCast supports APK transfer as private, device-owned
             // data; staging does not execute or install it.
-            val apk = store.begin("approved-file.apk", "application/vnd.android.package-archive", 1, owner = "phone-a")
-            store.append(apk.id, 0, byteArrayOf(42))
+            val apkBytes = zipFixture("AndroidManifest.xml")
+            val apk = store.begin("approved-file.apk", "application/vnd.android.package-archive", apkBytes.size.toLong(), owner = "phone-a")
+            store.append(apk.id, 0, apkBytes)
             val staged = store.complete(apk.id)
             assertEquals(File(root, "received/packages").canonicalFile, staged.parentFile.canonicalFile)
             assertEquals("approved-file.apk", apk.fileName)
             assertEquals("${apk.id}-approved-file.apk", staged.name)
-            assertArrayEquals(byteArrayOf(42), staged.readBytes())
+            assertArrayEquals(apkBytes, staged.readBytes())
             assertTrue(store.ownedBy(apk.id, "phone-a"))
             assertFalse(store.ownedBy(apk.id, "phone-b"))
 
@@ -327,7 +372,7 @@ class HayCastFileTransferStoreTest {
             assertEquals(staged.canonicalFile, restarted.completedFileById(apk.id)?.canonicalFile)
             assertTrue(restarted.ownedBy(apk.id, "phone-a"))
             assertFalse(restarted.ownedBy(apk.id, "phone-b"))
-            assertArrayEquals(byteArrayOf(42), restarted.readChunk(apk.id, "phone-a", 0, 1))
+            assertArrayEquals(apkBytes.copyOfRange(0, 1), restarted.readChunk(apk.id, "phone-a", 0, 1))
             try {
                 restarted.readChunk(apk.id, "phone-b", 0, 1)
                 fail("A different device must not read a staged APK")
