@@ -632,10 +632,14 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
         }
     }
     val sceneLifecycle=androidx.lifecycle.compose.LocalLifecycleOwner.current
-    LaunchedEffect(localSettingsRestored,page,advanced.profile,safeModeActive){
-        if(localSettingsRestored&&page=="home"&&advanced.profile==HayalProfile.MAIN&&!safeModeActive){
+    LaunchedEffect(localSettingsRestored,page,advanced.profile,safeModeActive,theme.id,store.guestMode){
+        if(localSettingsRestored&&page=="home"&&advanced.profile==HayalProfile.MAIN&&!safeModeActive&&!store.guestMode){
             while(page=="home"&&advanced.profile==HayalProfile.MAIN){
-                if(sceneLifecycle.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))LauncherSceneStore.applySchedule(ctx,cfg)
+                if(sceneLifecycle.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)&&!store.guestMode&&!HomeLayoutScheduleGate.editing()){
+                    LauncherSceneStore.applySchedule(ctx,cfg)
+                    val configuredTheme=Themes[cfg.theme.intValue.coerceIn(0,Themes.lastIndex)].id
+                    if(configuredTheme==theme.id&&ThemeAppearanceScope.currentId()==theme.id)HomeLayoutSceneStore.applySchedule(ctx,theme.id)
+                }
                 delay(30_000L)
             }
         }
