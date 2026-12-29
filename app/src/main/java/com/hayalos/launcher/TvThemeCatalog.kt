@@ -76,17 +76,17 @@ private val unifiedPalettes = mapOf(
     "watercolor" to listOf(0xFF164C75,0xFF214767,0xFF3E8896,0xFF87B6BB,0xFFC99B58,0xFFBD795B,0xFF375D70,0xFFB5A49B,0xFF29677C,0xFFDEC5A4).map { Color(it) },
     "orbit" to listOf(Color(0xFFA12DE0), Color(0xFF215BDC), Color(0xFF009BBC), Color(0xFF0C9D67), Color(0xFFD6A125), Color(0xFFDF672D), Color(0xFFDD2E64), Color(0xFFC53CCB), Color(0xFF435EE5), Color(0xFF249CB2)),
 )
-fun homePalette(theme: AppTheme): List<Color> = SignatureSkins[theme.id]?.palette ?: unifiedPalettes[theme.id] ?: unifiedPalettes.getValue("midnight")
-fun homeDockPalette(theme: AppTheme): List<Color> = when (theme.id) {
+fun homePalette(theme: AppTheme): List<Color> = theme.accessibleColors()?.rails?.map{Color(it)} ?: SignatureSkins[theme.id]?.palette ?: unifiedPalettes[theme.id] ?: unifiedPalettes.getValue("midnight")
+fun homeDockPalette(theme: AppTheme): List<Color> = theme.accessibleColors()?.rails?.take(8)?.map{Color(it)} ?: when (theme.id) {
     "mosaic-violet" -> listOf(0xFF16735F, 0xFF1D5745, 0xFF35765A, 0xFF1D6251, 0xFF8F7838, 0xFF28796E, 0xFF38634F, 0xFF637B65).map { Color(it) }
     "atlas" -> listOf(0xFF926342, 0xFF677A40, 0xFF345B3C, 0xFF637E3B, 0xFF9B783C, 0xFF366C58, 0xFF526348, 0xFF777B63).map { Color(it) }
     "horizon" -> listOf(0xFFB93761, 0xFFA52042, 0xFFAB4A61, 0xFF7F3455, 0xFFC37A62, 0xFF9A4D63, 0xFF683044, 0xFF7C6669).map { Color(it) }
     else -> listOf(6, 7, 1, 0, 4, 2, 8, 9, 3, 5).map { homePalette(theme)[it] }.let { it.take(7) + Color(0xFF697687) }
 }
-fun homeInk(theme: AppTheme): Color = when (theme.id) { "skin-ivory-lounge" -> Color(0xFF2F1921); "gold-parchment" -> Color(0xFF55351F); "watercolor" -> Color(0xFF10243A); else -> if (theme.light) Color(0xFF172338) else Color(0xFFF2F6FF) }
-fun homeMuted(theme: AppTheme): Color = when (theme.id) { "skin-ivory-lounge" -> Color(0xFF674D4D); "gold-parchment" -> Color(0xFF785C3A); "watercolor" -> Color(0xFF52616B); else -> if (theme.light) Color(0xFF42566D) else Color(0xFFB9C9DD) }
-fun homeFocus(theme: AppTheme): Color = if (theme.isArtReferenceTheme()) theme.hues.a else if (theme.id == "midnight") Color(0xFF9ED5E2) else if (theme.id in SignatureSkins) theme.hues.a else if (theme.light) Color(0xFF3768A4) else homeCardOutline(theme)
-fun homeCardOutline(theme: AppTheme): Color = if (theme.id in SignatureSkins) theme.border1 else when (theme.id) {
+fun homeInk(theme: AppTheme): Color = theme.accessibleColors()?.let{Color(it.ink)} ?: when (theme.id) { "skin-ivory-lounge" -> Color(0xFF2F1921); "gold-parchment" -> Color(0xFF55351F); "watercolor" -> Color(0xFF10243A); else -> if (theme.light) Color(0xFF172338) else Color(0xFFF2F6FF) }
+fun homeMuted(theme: AppTheme): Color = theme.accessibleColors()?.let{Color(it.muted)} ?: when (theme.id) { "skin-ivory-lounge" -> Color(0xFF674D4D); "gold-parchment" -> Color(0xFF785C3A); "watercolor" -> Color(0xFF52616B); else -> if (theme.light) Color(0xFF42566D) else Color(0xFFB9C9DD) }
+fun homeFocus(theme: AppTheme): Color = theme.accessibleColors()?.let{Color(it.focus)} ?: if (theme.isArtReferenceTheme()) theme.hues.a else if (theme.id == "midnight") Color(0xFF9ED5E2) else if (theme.id in SignatureSkins) theme.hues.a else if (theme.light) Color(0xFF3768A4) else homeCardOutline(theme)
+fun homeCardOutline(theme: AppTheme): Color = theme.accessibleColors()?.let{Color(it.border)} ?: if (theme.id in SignatureSkins) theme.border1 else when (theme.id) {
     "gold-parchment" -> Color(0xFFB88A48)
     "watercolor" -> Color(0xFF547C90)
     "midnight" -> Color(0xFF718A9D)
@@ -101,7 +101,7 @@ fun homeCardOutline(theme: AppTheme): Color = if (theme.id in SignatureSkins) th
     else -> theme.hues.a
 }
 fun homePanel(theme: AppTheme): Color = theme.panelFill
-fun homeBackgroundBrush(theme: AppTheme): Brush = Brush.verticalGradient(SignatureSkins[theme.id]?.let { listOf(androidx.compose.ui.graphics.lerp(it.base,theme.panelFill,.55f),it.base,androidx.compose.ui.graphics.lerp(it.base,theme.hues.a,.07f)) } ?: when (theme.id) {
+fun homeBackgroundBrush(theme: AppTheme): Brush = Brush.verticalGradient(theme.accessibleColors()?.let{listOf(Color(it.panel),Color(it.base),Color(it.base))} ?: SignatureSkins[theme.id]?.let { listOf(androidx.compose.ui.graphics.lerp(it.base,theme.panelFill,.55f),it.base,androidx.compose.ui.graphics.lerp(it.base,theme.hues.a,.07f)) } ?: when (theme.id) {
     "gold-parchment" -> listOf(Color(0xFFF8EDD4), Color(0xFFEBCFA1), Color(0xFFF5E5C7))
     "watercolor" -> listOf(Color(0xFFFAF7F1), Color(0xFFF2EDE6), Color(0xFFFAF7F1))
     "midnight" -> listOf(Color(0xFF142334), Color(0xFF0B1725), Color(0xFF091522))
@@ -499,6 +499,7 @@ internal fun hayalSurface(theme: AppTheme, video: Boolean = false): Color =
     if (video && theme.isParchmentTheme()) Color(0xF03C291C) else if (video && theme.id == "watercolor") Color(0xF0102D45) else if (video && theme.light) Color(0xF01C3047) else if (video) androidx.compose.ui.graphics.lerp(Color(0xFF071321), theme.panelFill, .52f).copy(alpha = .94f) else homePanel(theme)
 
 internal fun hayalSurfaceBrush(theme: AppTheme, selected: Boolean = false, video: Boolean = false, accent: Color = homeCardOutline(theme)): Brush {
+    if(!video&&theme.accessibleColors()!=null)return Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(theme.panelFill,theme.hues.a,if(selected).16f else .04f),theme.panelFill))
     val base = hayalSurface(theme, video)
     if (!video && theme.id in setOf("skin-aurora-glass", "skin-obsidian-cinema", "skin-solar-luxe")) {
         val mix = if(selected) .25f else .08f
@@ -523,6 +524,7 @@ internal fun hayalOutline(theme: AppTheme, active: Boolean = false): Color =
 
 /** Saturated but matte connected ribbon; distinct from neutral panels. */
 internal fun hayalRibbonBrush(theme: AppTheme, accent: Color, active: Boolean, video: Boolean = false): Brush {
+    if(!video&&theme.accessibleColors()!=null)return Brush.horizontalGradient(listOf(accent,androidx.compose.ui.graphics.lerp(accent,theme.panelFill,if(active).12f else .25f)))
     val base = hayalSurface(theme, video = true)
     if (theme.isSignatureTheme()) { val ribbonBase = if(theme.id == "midnight") Color(0xFF182B3B) else if(video) Color(0xFF1D3248) else theme.panelFill; return Brush.horizontalGradient(listOf(androidx.compose.ui.graphics.lerp(ribbonBase,accent,if(theme.light && !video) { if(active) .46f else .29f } else if(active) .76f else .50f),androidx.compose.ui.graphics.lerp(ribbonBase,accent,if(theme.light && !video) { if(active) .35f else .22f } else if(active) .64f else .43f))) }
     if (theme.isArtReferenceTheme()) return hayalSurfaceBrush(theme, selected = active, video = video)

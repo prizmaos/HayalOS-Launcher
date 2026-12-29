@@ -80,7 +80,8 @@ data class AppTheme(
     val dockPill: Boolean,
     val light: Boolean = false,
     val tile: Int = 0,
-    val dockStyle: Int = 0
+    val dockStyle: Int = 0,
+    val accessiblePalette:AccessiblePalettePolicy.Mode=AccessiblePalettePolicy.Mode.ORIGINAL
 ) {
     fun shape(extra: Dp = 0.dp): Shape = if (cut) CutCornerShape(corner + extra) else RoundedCornerShape(corner + extra)
 }

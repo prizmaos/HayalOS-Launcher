@@ -103,6 +103,7 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
     var undoCount by remember { mutableIntStateOf(0) }
     var confirmHomeReset by rememberSaveable { mutableStateOf(false) }
     var copyGeometry by remember { mutableStateOf(false) }
+    var accessibility by remember { mutableStateOf(false) }
     var geometryShelf by remember { mutableStateOf("movies") }
 
     val colorSwatches = remember {
@@ -462,6 +463,7 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
                         }
                         3 -> { // Renkler (with visual swatches)
                             Text("RENK PALETİ (CANLI ÖNİZLEMELİ)", color = theme.hues.c, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            if(lockOwner)GlassButton("Erişilebilir renk paleti",Icons.Rounded.Settings){accessibility=true}
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                 colorSwatches.forEachIndexed { idx, col ->
                                     FocusBox(Modifier.minimumInteractiveComponentSize().size(36.dp), CircleShape, onClick = {
@@ -796,6 +798,7 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
         }
     }
 
+    if(accessibility)AccessiblePaletteDialog(ui.store.guestMode){accessibility=false}
     if(copyGeometry)HomeComponentGeometryCopyDialog(theme,sections,ui.store.guestMode,
         onResult={ok->if(ok){revision++;Toast.makeText(context,"Seçilen bölüm yerleşimi kaydedildi.",Toast.LENGTH_SHORT).show()}},
         onClose={copyGeometry=false})

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -936,6 +937,7 @@ private fun StudioHomeContent(ui: UiCtx, onBack: () -> Unit) {
     val maxWidgetWidth = (screenWidthDp - 44).coerceIn(120, 640)
     var editingWidget by remember { mutableStateOf<String?>(null) }
     var showWidgetPicker by remember { mutableStateOf(false) }
+    var showPersonalWidgets by remember { mutableStateOf(false) }
     var showResetLayout by remember { mutableStateOf(false) }
     var layoutProfile by remember(themeId) { mutableStateOf("standart") }
     var widgetCategory by remember { mutableStateOf("Tümü") }
@@ -959,8 +961,9 @@ private fun StudioHomeContent(ui: UiCtx, onBack: () -> Unit) {
             Text("STUDIO • Düzenle: kalem • Uzun bas: taşı / düzenle • + / −: boyut", color = LocalTheme.current.hues.a, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             StatusIcons(ui)
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GlassButton("Widget ekle", Icons.Rounded.Add) { showWidgetPicker = true }
+            if(PersonalInfoWidgetPrefs.owner(context)&&!ui.store.guestMode)GlassButton("Kişisel kartlar",Icons.Rounded.Add){showPersonalWidgets=true}
             GlassButton("Varsayılan düzen", Icons.Rounded.Tune) { showResetLayout = true }
             Text(hiddenWidgetKeys.size.toString() + " widget kullanılabilir", color = Ink.muted, fontSize = 9.sp)
         }
@@ -998,6 +1001,8 @@ private fun StudioHomeContent(ui: UiCtx, onBack: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if(widgetCategory in setOf("Tümü","Bilgi")&&PersonalInfoWidgetPrefs.owner(context)&&!ui.store.guestMode)
+                item(key="personal_info_widget_rail",span={GridItemSpan(maxLineSpan)}){PersonalInfoWidgetRail(ui,LocalTheme.current,false)}
             items(categorizedVisible, key = { it }, span = { key -> GridItemSpan(if (WidgetLayoutState.width(key).coerceAtMost(maxWidgetWidth) > 210) maxLineSpan else 1) }) { key ->
                 val customWidth = WidgetLayoutState.width(key).coerceIn(120, maxWidgetWidth)
                 val customHeight = WidgetLayoutState.height(key)
@@ -1077,6 +1082,7 @@ private fun StudioHomeContent(ui: UiCtx, onBack: () -> Unit) {
         }
         if (ui.cfg.wDock.value) DockBar(ui, Modifier.fillMaxWidth().height(60.dp), 38.dp)
     }
+    if(showPersonalWidgets)PersonalInfoWidgetManager(ui,LocalTheme.current){showPersonalWidgets=false}
     if (showWidgetPicker) {
         WidgetAddDialog(ui, context, layoutId, hiddenWidgetKeys) { showWidgetPicker = false }
     }

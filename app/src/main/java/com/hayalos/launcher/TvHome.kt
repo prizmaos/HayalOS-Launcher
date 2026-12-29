@@ -3338,7 +3338,10 @@ private fun MosaicMediaPanels(
 
                     }
                     "widgets" -> { 
-        if (sections.visible("widgets")) ThemeExtraWidgets(ui, homeTheme, compact)
+        if (sections.visible("widgets")) {
+            ThemeExtraWidgets(ui, homeTheme, compact)
+            PersonalInfoWidgetRail(ui,homeTheme,compact)
+        }
                     }
                     else -> Unit
                 }
