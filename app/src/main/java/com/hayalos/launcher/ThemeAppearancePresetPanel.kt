@@ -39,6 +39,7 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
     var deleting by remember(theme.id) { mutableStateOf(false) }
     var reviewed by remember(theme.id) { mutableStateOf<ThemeAppearanceChangePolicy.Review?>(null) }
     var components by remember(theme.id) { mutableStateOf<Set<String>>(emptySet()) }
+    val history=remember(theme.id,revision){ThemeElementAppearancePrefs.presetHistory(context,theme.id)}
     val availableUndo=remember(theme.id,revision){ThemeElementAppearancePrefs.presetUndo(context,theme.id)}
     var pendingUndo by remember(theme.id){mutableStateOf<ThemeAppearanceChangePolicy.Undo?>(null)}
     fun freshOwner() = AdvancedPrefs.get(context).profile == HayalProfile.MAIN && !ui.store.guestMode
@@ -58,6 +59,10 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
     var importedName by remember(theme.id) { mutableStateOf("") }
     var importedOrigin by remember(theme.id){mutableStateOf("")}
     var catalogueOpen by remember(theme.id){mutableStateOf(false)}
+    var copyOpen by remember(theme.id){mutableStateOf(false)}
+    var copySource by remember(theme.id){mutableStateOf<ThemeAppearancePreset?>(null)}
+    var copyComponents by remember(theme.id){mutableStateOf<Set<String>>(emptySet())}
+    var historyOpen by remember(theme.id){mutableStateOf(false)}
     val config=LocalConfiguration.current
     val windowLayout=PremiumHomeLayout.forWindow(theme.id,config.screenWidthDp.toFloat(),config.screenHeightDp.toFloat())
     fun availableAreas():Set<ThemeAddonCatalog.Area> = buildSet{
@@ -122,6 +127,13 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
             GlassButton("Tema eklenti kataloğu", Icons.Rounded.Bookmark) {
                 if(freshOwner()&&activeId()==theme.id)catalogueOpen=true
             }
+            GlassButton("Diğer temadan bileşen kopyala",Icons.Rounded.Bookmark){
+                if(freshOwner()&&activeId()==theme.id){copySource=null;copyComponents=emptySet();copyOpen=true}
+            }
+            if(history==null)Text("Görünüm geçmişi okunamadı; mevcut kayıtlar korunuyor.",color=homeMuted(theme))
+            else if(history.isNotEmpty())GlassButton("Görünüm geçmişi • ${history.size} / ${ThemeAppearanceRevisionHistory.LIMIT}",Icons.Rounded.Restore){
+                historyOpen=true
+            }
             if(availableUndo!=null)GlassButton("Son görünümü geri al • ${availableUndo.fields.size} ayar",Icons.Rounded.Restore){
                 if(freshOwner()&&activeId()==theme.id)pendingUndo=ThemeElementAppearancePrefs.presetUndo(context,theme.id)
             }
@@ -154,6 +166,64 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
             }) { Text("Kaydet") } },
             dismissButton = { TextButton(onClick = { adding = false }) { Text("Vazgeç") } }
         )
+    }
+    if(historyOpen){
+        HayalDialogFocusGuard("theme_revision_history")
+        AlertDialog(onDismissRequest={historyOpen=false},title={Text("Görünüm değişiklik geçmişi")},
+            text={
+                Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    Text("En son ${ThemeAppearanceRevisionHistory.LIMIT} onaylı görünüm işlemi. Geri alma en yeni işlemden sırasıyla yapılır.")
+                    history.orEmpty().forEachIndexed{index,record->
+                        val date=if(record.timestamp==0L)"Önceki sürüm kaydı"else java.text.DateFormat.getDateTimeInstance().format(java.util.Date(record.timestamp))
+                        Text("${index+1}. $date • ${record.undo.fields.size} alan")
+                        Text(record.undo.fields.map{it.component}.distinct().take(4).joinToString(", "))
+                    }
+                    if(availableUndo==null)Text("Son işlemden sonra ilgili alanlar değişmiş; geçmiş korundu ancak geri alma güvenli değil.")
+                }
+            },
+            confirmButton={TextButton(enabled=availableUndo!=null,onClick={
+                if(freshOwner()&&activeId()==theme.id){historyOpen=false;pendingUndo=ThemeElementAppearancePrefs.presetUndo(context,theme.id)}
+            }){Text("Son işlemi geri al")}},dismissButton={TextButton(onClick={historyOpen=false}){Text("Kapat")}})
+    }
+    if(copyOpen){
+        HayalDialogFocusGuard("theme_copy_components")
+        val source=copySource
+        val compatible=if(source==null)emptyMap()else ThemeComponentCopyPolicy.compatible(source.values,availableAreas())
+        AlertDialog(onDismissRequest={copyOpen=false},title={Text("Başka temadan bileşen görünümü")},
+            text={
+                Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    Text("Yalnız hedef yerleşimde kullanılan sabit bileşenlerin renk, boyut ve stil değerleri. İçerikler, kişisel medya, kaynaklar ve ana yerleşim taşınmaz.")
+                    if(source==null){
+                        val sources=data.orEmpty().filter{it.themeId!=theme.id&&ThemeComponentCopyPolicy.compatible(it.values,availableAreas()).isNotEmpty()}
+                        if(sources.isEmpty())Text("Başka temalarda uyumlu kayıt bulunamadı.")
+                        sources.forEach{preset->
+                            val sourceTitle=Themes.firstOrNull{it.id==preset.themeId}?.title?:preset.themeId
+                            GlassButton("$sourceTitle • ${preset.name}",Icons.Rounded.Bookmark){
+                                copySource=preset
+                                copyComponents=ThemeComponentCopyPolicy.compatible(preset.values,availableAreas()).keys.map{it.substringBeforeLast('.')}.toSet()
+                            }
+                        }
+                    }else{
+                        Text(source.name+" • "+compatible.size+" uyumlu ayar")
+                        compatible.keys.groupBy{it.substringBeforeLast('.')}.forEach{(component,fields)->
+                            GlassButton("$component • ${fields.size}",Icons.Rounded.Bookmark,selected=component in copyComponents){
+                                copyComponents=if(component in copyComponents)copyComponents-component else copyComponents+component
+                            }
+                        }
+                        TextButton(onClick={copySource=null;copyComponents=emptySet()}){Text("Kaynak değiştir")}
+                    }
+                }
+            },
+            confirmButton={TextButton(enabled=source!=null&&copyComponents.isNotEmpty(),onClick={
+                if(source!=null&&freshOwner()&&activeId()==theme.id&&ThemeAppearancePresetStore.list(context)?.singleOrNull{it.id==source.id}==source){
+                    val chosen=ThemeComponentCopyPolicy.select(ThemeComponentCopyPolicy.compatible(source.values,availableAreas()),copyComponents)
+                    if(chosen.isNotEmpty()){
+                        importedValues=chosen;importedName=("Kopya "+source.name).take(40)
+                        importedOrigin="Yerel tema kaydından seçilmiş bileşenler"
+                        copyOpen=false
+                    }
+                }else result(false)
+            }){Text("Farkları incele")}},dismissButton={TextButton(onClick={copyOpen=false}){Text("Vazgeç")}})
     }
     if(catalogueOpen){
         HayalDialogFocusGuard("theme_addon_catalogue")

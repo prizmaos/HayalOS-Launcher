@@ -380,6 +380,20 @@ object ThemeElementAppearancePrefs {
     private fun canEditPreset(context:Context,themeId:String)=
         AdvancedPrefs.get(context).profile==HayalProfile.MAIN && Themes.any{it.id==themeId}
     private fun presetUndoKey(themeId:String)="preset_undo_v1::$themeId"
+    private fun presetHistoryKey(themeId:String)="preset_history_v1::$themeId"
+    private fun readPresetHistory(prefs:android.content.SharedPreferences,themeId:String):List<ThemeAppearanceRevisionHistory.Revision>?=runCatching{
+        val raw=prefs.getString(presetHistoryKey(themeId),null)
+        if(raw!=null)ThemeAppearanceRevisionHistory.decode(raw,themeId)
+        else {
+            val legacy=prefs.getString(presetUndoKey(themeId),null)
+            if(legacy==null)emptyList()
+            else ThemeAppearanceUndoCodec.decode(legacy,themeId)?.let{listOf(ThemeAppearanceRevisionHistory.Revision(0L,it))}
+        }
+    }.getOrNull()
+    internal fun presetHistory(context:Context,themeId:String):List<ThemeAppearanceRevisionHistory.Revision>?{
+        if(!canEditPreset(context,themeId))return null
+        return readPresetHistory(context.getSharedPreferences(FILE,Context.MODE_PRIVATE),themeId)
+    }
 
     internal fun reviewPreset(context:Context,themeId:String,values:Map<String,Int>):ThemeAppearanceChangePolicy.Review?{
         if(!canEditPreset(context,themeId))return null
@@ -398,10 +412,12 @@ object ThemeElementAppearancePrefs {
         if(!canEditPreset(context,themeId)||review.themeId!=themeId)return false
         val prefs=context.getSharedPreferences(FILE,Context.MODE_PRIVATE)
         val undo=ThemeAppearanceChangePolicy.selected(review,prefs.all,components)?:return false
-        val encoded=ThemeAppearanceUndoCodec.encode(undo)?:return false
+        val history=readPresetHistory(prefs,themeId)?:return false
+        val next=ThemeAppearanceRevisionHistory.push(history,ThemeAppearanceRevisionHistory.Revision(System.currentTimeMillis(),undo))?:return false
+        val encoded=ThemeAppearanceRevisionHistory.encode(next,themeId)?:return false
         if(!canEditPreset(context,themeId))return false
         val prefix="$themeId::"
-        val editor=prefs.edit().putString(presetUndoKey(themeId),encoded)
+        val editor=prefs.edit().putString(presetHistoryKey(themeId),encoded).remove(presetUndoKey(themeId))
         for(field in undo.fields){
             editor.putInt(prefix+field.key,field.target)
             editor.putBoolean(prefix+field.key+"_explicit",true)
@@ -415,7 +431,7 @@ object ThemeElementAppearancePrefs {
         if(!canEditPreset(context,themeId))return null
         val prefs=context.getSharedPreferences(FILE,Context.MODE_PRIVATE)
         return runCatching{
-            ThemeAppearanceUndoCodec.decode(prefs.getString(presetUndoKey(themeId),null),themeId)
+            readPresetHistory(prefs,themeId)?.firstOrNull()?.undo
                 ?.takeIf{ThemeAppearanceChangePolicy.canUndo(it,prefs.all)}
         }.getOrNull()
     }
@@ -425,8 +441,11 @@ object ThemeElementAppearancePrefs {
         if(!canEditPreset(context,themeId)||expected.themeId!=themeId)return false
         val prefs=context.getSharedPreferences(FILE,Context.MODE_PRIVATE)
         if(presetUndo(context,themeId)!=expected||!ThemeAppearanceChangePolicy.canUndo(expected,prefs.all))return false
+        val history=readPresetHistory(prefs,themeId)?:return false
+        val next=ThemeAppearanceRevisionHistory.pop(history,expected)?:return false
+        val encoded=ThemeAppearanceRevisionHistory.encode(next,themeId)?:return false
         val prefix="$themeId::"
-        val editor=prefs.edit().remove(presetUndoKey(themeId))
+        val editor=prefs.edit().putString(presetHistoryKey(themeId),encoded).remove(presetUndoKey(themeId))
         for(field in expected.fields){
             val name=prefix+field.key
             val oldValue=field.before.value
