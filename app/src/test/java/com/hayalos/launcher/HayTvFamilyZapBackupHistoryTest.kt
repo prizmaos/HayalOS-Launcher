@@ -10,7 +10,7 @@ class HayTvFamilyZapBackupHistoryTest{
     private val target=primary.copy(sourceId="b",streamUrl="https://stream.example.invalid/b.m3u8")
     @Test fun childUnknownDeniedAndReviewBoundToExactEntry(){
         val policy=HayTvFamilyAgePolicy
-        val initial=policy.State()
+        val initial=HayTvFamilyAgePolicy.State()
         assertFalse(policy.allows("CHILD",initial,s,primary))
         assertTrue(policy.allows("MAIN",initial,s,primary))
         val key=requireNotNull(policy.reviewKey(s,primary))
@@ -60,23 +60,23 @@ class HayTvFamilyZapBackupHistoryTest{
         assertFalse(p.valid(listOf(ref,ref),pk))
         assertEquals(target,p.resolve(ref,listOf(primary,target),mapOf("a" to s,"b" to t)))
         assertNull(p.resolve(ref,listOf(target.copy(streamUrl="https://changed.invalid/live")),mapOf("b" to t)))
-        val session=p.Session(pk,listOf(ref),setOf(pk),pk)
+        val session=HayTvExplicitBackupPolicy.Session(pk,listOf(ref),setOf(pk),pk)
         assertTrue(session.advance(ref).remaining().isEmpty())
     }
     @Test fun durableHistoryRejectsSecretsStaleAndCoalescesSlider(){
         val p=HayTvSettingsHistoryPolicy
-        val first=p.Entry("1",1000L,"seek_seconds",null,20)
-        val second=p.Entry("2",1400L,"seek_seconds",20,30)
+        val first=HayTvSettingsHistoryPolicy.Entry("1",1000L,"seek_seconds",null,20)
+        val second=HayTvSettingsHistoryPolicy.Entry("2",1400L,"seek_seconds",20,30)
         assertTrue(p.add(emptyList(),first.copy(key="password")).isEmpty())
         assertTrue(p.add(emptyList(),first.copy(after="secret")).isEmpty())
         val combined=p.add(p.add(emptyList(),first),second)
         assertEquals(1,combined.size)
         assertNull(combined.single().before)
         assertEquals(30,combined.single().after)
-        assertTrue(p.canRestore(combined,combined.single(),p.Observation(30)))
-        assertFalse(p.canRestore(combined,combined.single(),p.Observation(25)))
-        assertFalse(p.canRestore(combined,first,p.Observation(20)))
-        val undo=p.Entry("3",1500L,"seek_seconds",30,null)
+        assertTrue(p.canRestore(combined,combined.single(),HayTvSettingsHistoryPolicy.Observation(30)))
+        assertFalse(p.canRestore(combined,combined.single(),HayTvSettingsHistoryPolicy.Observation(25)))
+        assertFalse(p.canRestore(combined,first,HayTvSettingsHistoryPolicy.Observation(20)))
+        val undo=HayTvSettingsHistoryPolicy.Entry("3",1500L,"seek_seconds",30,null)
         assertEquals(2,p.add(combined,undo,coalesce=false).size)
         assertTrue(p.add(combined,undo).isEmpty())
     }
