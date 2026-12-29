@@ -807,6 +807,8 @@ internal fun DailymotionEmbedSurface(
 /** Yalnızca kart odaktayken/üzerindeyken sessiz fragman oynatır; ayrılınca view serbest bırakılır. */
 @Composable
 internal fun SilentYouTubeTrailerPreview(videoId: String, modifier: Modifier = Modifier) {
+    val previewContext=androidx.compose.ui.platform.LocalContext.current
+    if(!HayTvFamilyPreviewPolicy.automaticAllowed(AdvancedPrefs.get(previewContext).profile.name))return
     // A detail dialog or another app owns focus. Dispose the muted WebView as well.
     if (!HayalImageCache.automaticPreviewsAllowed ||
         !androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused) return

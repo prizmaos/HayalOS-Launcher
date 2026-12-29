@@ -27,6 +27,13 @@ import coil.compose.AsyncImage
 /** Android media-session and TV-provider detail: no invented film metadata or external scrape. */
 @Composable
 internal fun HomeSessionDetailDialog(entry:MosaicMediaEntry,onDismiss:()->Unit,onResume:()->Unit){
+    val context=androidx.compose.ui.platform.LocalContext.current
+    if(AdvancedPrefs.get(context).profile==HayalProfile.CHILD){
+        androidx.compose.material3.AlertDialog(onDismissRequest=onDismiss,title={Text("Aile güvenli önizleme")},
+            text={Text("Harici uygulama oturumunun yaşı doğrulanamadığı için bu önizleme çocuk profilinde açılmaz.")},
+            confirmButton={androidx.compose.material3.TextButton(onClick=onDismiss){Text("Kapat")}})
+        return
+    }
     val theme=LocalTheme.current
     val focus=remember{FocusRequester()}
     val available=entry.packageName.isNotBlank()||entry.intentUri.isNotBlank()||

@@ -39,6 +39,7 @@ internal object CardPreviewCoordinator {
 @Composable
 internal fun SilentLiveCardPreview(streamUrl: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    if(!HayTvFamilyPreviewPolicy.automaticAllowed(AdvancedPrefs.get(context).profile.name))return
     // Keep the still image below this layer on small/low-RAM devices and
     // immediately dispose the decoder if policy or window focus changes.
     if (!HayalImageCache.automaticPreviewsAllowed ||
@@ -61,6 +62,7 @@ internal fun SilentLiveCardPreview(streamUrl: String, modifier: Modifier = Modif
         }
     
         LaunchedEffect(player, streamUrl) {
+            if(!HayTvFamilyPreviewPolicy.automaticAllowed(AdvancedPrefs.get(context).profile.name))return@LaunchedEffect
             failed = false
             player.volume = 0f
             player.setMediaItem(MediaItem.fromUri(streamUrl))

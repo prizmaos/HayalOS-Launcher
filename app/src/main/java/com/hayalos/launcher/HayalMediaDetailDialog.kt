@@ -62,6 +62,10 @@ internal fun HayalMediaDetailDialog(
     shelfEntries: List<MosaicMediaEntry> = emptyList()
 ) {
     val ctx = LocalContext.current
+    if(AdvancedPrefs.get(ctx).profile==HayalProfile.CHILD){
+        HayTvChildPreviewCard(media,media.kind,onDismiss,onPlay)
+        return
+    }
     val theme = LocalTheme.current
     val accent = theme.hues.a
 
@@ -1566,8 +1570,8 @@ internal fun HayalMediaDetailDialog(
                                         if (rating.isNotBlank()) DetailTag("IMDb $rating", gold = true)
                                         else if (activeMedia.rating.isNotBlank()) DetailTag(activeMedia.rating, gold = true)
                                         val ageInfo = HayTvAgeRatingPolicy.normalize(metadata?.ageRating)
-                                        if (ageInfo.known) DetailTag(ageInfo.label)
-                                        else if (!live && lookupDone && metadata != null) DetailTag(ageInfo.label)
+                                        if (ageInfo.known) DetailTag("Katalog: ${ageInfo.label}")
+                                        else if (!live && lookupDone) DetailTag(ageInfo.label)
                                         listOf(
                                             metadata?.year.orEmpty().ifBlank { activeMedia.releaseYear },
                                             metadata?.runtime.orEmpty()

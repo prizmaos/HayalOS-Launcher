@@ -21,6 +21,10 @@ import coil.compose.AsyncImage
 @Composable
 internal fun HomeRadioDetailDialog(entry:MosaicMediaEntry,entries:List<MosaicMediaEntry>,onPlay:(MosaicMediaEntry)->Unit,onClose:()->Unit){
     val context=LocalContext.current
+    if(AdvancedPrefs.get(context).profile==HayalProfile.CHILD){
+        HayTvChildPreviewCard(entry,"radio",onClose,onPlay)
+        return
+    }
     val theme=LocalTheme.current
     val openingProfile=remember(entry.id){AdvancedPrefs.get(context).profile}
     var selected by remember(entry.id){mutableStateOf(entry)}

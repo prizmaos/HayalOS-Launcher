@@ -1395,8 +1395,8 @@ private fun ActiveMediaRail(ui: UiCtx, mediaItems: List<MobileMediaContent>, com
     val context = LocalContext.current
     val previewPrefs = remember(context) { CardPreviewPrefs(context) }
     val lowDataPreviewMode = previewPrefs.lowDataMode()
-    val trailersEnabled = previewPrefs.trailersEnabled() && !lowDataPreviewMode
-    val livePreviewEnabled = previewPrefs.liveEnabled() && !lowDataPreviewMode
+    val trailersEnabled = HayTvFamilyPreviewPolicy.automaticAllowed(AdvancedPrefs.get(context).profile.name) && previewPrefs.trailersEnabled() && !lowDataPreviewMode
+    val livePreviewEnabled = HayTvFamilyPreviewPolicy.automaticAllowed(AdvancedPrefs.get(context).profile.name) && previewPrefs.liveEnabled() && !lowDataPreviewMode
     val previewDelayMs = previewPrefs.delayMs()
     val mobilePreviewInput = !context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     var touchPreviewItemId by remember { mutableStateOf<String?>(null) }
@@ -1520,8 +1520,8 @@ private fun IptvCatalogRail(
     val context = LocalContext.current
     val previewPrefs = remember(context) { CardPreviewPrefs(context) }
     val lowDataPreviewMode = previewPrefs.lowDataMode()
-    val trailersEnabled = previewPrefs.trailersEnabled() && !lowDataPreviewMode
-    val livePreviewEnabled = previewPrefs.liveEnabled() && !lowDataPreviewMode
+    val trailersEnabled = HayTvFamilyPreviewPolicy.automaticAllowed(AdvancedPrefs.get(context).profile.name) && previewPrefs.trailersEnabled() && !lowDataPreviewMode
+    val livePreviewEnabled = HayTvFamilyPreviewPolicy.automaticAllowed(AdvancedPrefs.get(context).profile.name) && previewPrefs.liveEnabled() && !lowDataPreviewMode
     val previewDelayMs = previewPrefs.delayMs()
     val mobilePreviewInput = !context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     var touchPreviewEntryId by remember(kind) { mutableStateOf<String?>(null) }
@@ -1653,7 +1653,7 @@ private fun PublishedContentRail(ui: UiCtx, compact: Boolean) {
     val context = LocalContext.current
     val mobile = !context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     val previewPrefs = remember(context) { CardPreviewPrefs(context) }
-    val previewsEnabled = previewPrefs.trailersEnabled() && !previewPrefs.lowDataMode()
+    val previewsEnabled = HayTvFamilyPreviewPolicy.automaticAllowed(AdvancedPrefs.get(context).profile.name) && previewPrefs.trailersEnabled() && !previewPrefs.lowDataMode()
     val previewDelay = previewPrefs.delayMs()
     var touchPreviewItemId by remember { mutableStateOf<String?>(null) }
     var programs by remember { mutableStateOf(emptyList<TvContentItem>()) }
@@ -2356,7 +2356,7 @@ private fun MosaicMediaPanels(
     var showContinueAppearance by remember { mutableStateOf(false) }
     val mobilePreviewInput = !context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     val continuePreviewPrefs = remember(context) { CardPreviewPrefs(context) }
-    val continuePreviewsEnabled = continuePreviewPrefs.trailersEnabled() && !continuePreviewPrefs.lowDataMode()
+    val continuePreviewsEnabled = HayTvFamilyPreviewPolicy.automaticAllowed(favoriteProfile.name) && continuePreviewPrefs.trailersEnabled() && !continuePreviewPrefs.lowDataMode()
     val continuePreviewDelay = continuePreviewPrefs.delayMs()
     var touchContinuePreviewId by remember { mutableStateOf<String?>(null) }
     ContinueShelfPrefs.load(context,homeTheme.id)
@@ -2562,6 +2562,9 @@ private fun MosaicMediaPanels(
 
     fun openHomeMediaEntry(item: MosaicMediaEntry?) {
         if (item == null) { ui.go("haytv"); return }
+        if(AdvancedPrefs.get(context).profile==HayalProfile.CHILD&&(item.sourceId.isBlank()||item.sourceItemId.isBlank())){
+            android.widget.Toast.makeText(context,"Aile koruması: Harici içerik açılamaz.",android.widget.Toast.LENGTH_SHORT).show();return
+        }
         if (item.sourceName=="YouTube"&&extractYouTubeVideoId(item.streamUrl)!=null) {
             ui.go("haytv")
         } else if (item.sourceId.isNotBlank() && item.sourceItemId.isNotBlank()) {
@@ -2573,6 +2576,9 @@ private fun MosaicMediaPanels(
     }
 
     fun resumeHomeMediaEntry(item:MosaicMediaEntry) {
+        if(AdvancedPrefs.get(context).profile==HayalProfile.CHILD&&(item.sourceId.isBlank()||item.sourceItemId.isBlank())){
+            android.widget.Toast.makeText(context,"Aile koruması: Harici içerik açılamaz.",android.widget.Toast.LENGTH_SHORT).show();return
+        }
         if(item.sourceId.isNotBlank()&&item.sourceItemId.isNotBlank())openHomeMediaEntry(item)
         else if(item.intentUri.isNotBlank())openMosaicContent(context,item)
         else{
@@ -3554,6 +3560,9 @@ private fun mediaShelfMatches(item: MosaicMediaEntry, type: String, category: St
 }
 
 private fun openMosaicContent(context: android.content.Context, item: MosaicMediaEntry) {
+    if(AdvancedPrefs.get(context).profile==HayalProfile.CHILD){
+        android.widget.Toast.makeText(context,"Aile koruması: Harici içerik açılamaz.",android.widget.Toast.LENGTH_SHORT).show();return
+    }
     val intent = runCatching {
         item.intentUri.takeIf { it.isNotBlank() }?.let { target ->
             if (target.startsWith("https://", true) || target.startsWith("http://", true)) {
@@ -3690,8 +3699,8 @@ private fun MosaicContentShelf(
     var selectedMediaDetails by remember(categoryType) { mutableStateOf<MosaicMediaEntry?>(null) }
     var lastTouchTapAt by remember(categoryType) { mutableStateOf(0L) }
     val previewPrefs = remember(shelfContext) { CardPreviewPrefs(shelfContext) }
-    val previewsEnabled = previewPrefs.trailersEnabled() && !previewPrefs.lowDataMode()
-    val livePreviewsEnabled = previewPrefs.liveEnabled() && !previewPrefs.lowDataMode()
+    val previewsEnabled = HayTvFamilyPreviewPolicy.automaticAllowed(AdvancedPrefs.get(shelfContext).profile.name) && previewPrefs.trailersEnabled() && !previewPrefs.lowDataMode()
+    val livePreviewsEnabled = HayTvFamilyPreviewPolicy.automaticAllowed(AdvancedPrefs.get(shelfContext).profile.name) && previewPrefs.liveEnabled() && !previewPrefs.lowDataMode()
     val previewDelay = previewPrefs.delayMs()
     val shelfAppearance = ShelfTitleAppearancePrefs.get(shelfContext, shelfId)
     val storedTitle = shelfAppearance.titleOverride.trim()
