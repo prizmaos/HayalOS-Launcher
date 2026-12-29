@@ -180,7 +180,8 @@ internal suspend fun verifyHayTvLocalMedia(context:Context,entry:IptvEntry)=HayT
 
 /** Integration: display only from owner-only library action; pass the returned real content URI to openEntry. */
 @Composable
-internal fun HayTvLocalMediaBrowser(onDismiss:()->Unit,onOpen:(IptvEntry)->Unit) {
+internal fun HayTvLocalMediaBrowser(onDismiss:()->Unit,onOpen:(IptvEntry)->Unit,
+                                     actionLabel:String="Aç",dialogTitle:String="Yerel medya klasörü") {
     val context = LocalContext.current
     if(!mayBrowseHayTvLocalMedia(context)) {
         LaunchedEffect(Unit) { onDismiss() }
@@ -229,7 +230,7 @@ internal fun HayTvLocalMediaBrowser(onDismiss:()->Unit,onOpen:(IptvEntry)->Unit)
         Surface(shape=RoundedCornerShape(20.dp),tonalElevation=8.dp,modifier=Modifier.widthIn(max=850.dp).fillMaxWidth(.94f).fillMaxHeight(.87f)) {
             Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    Text("Yerel medya klasörü",style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
+                    Text(dialogTitle,style=MaterialTheme.typography.titleLarge,modifier=Modifier.weight(1f))
                     TextButton(onClick=onDismiss) { Text("Kapat") }
                 }
                 Text("Yalnız seçtiğin yerel klasör okunur. Video ve ses; en fazla 6.000 belge, 256 klasör ve 1.200 medya. Dosyalar yüklenmez veya kopyalanmaz.",
@@ -282,6 +283,7 @@ internal fun HayTvLocalMediaBrowser(onDismiss:()->Unit,onOpen:(IptvEntry)->Unit)
                         },enabled=!busy&&!opening,modifier=Modifier.fillMaxWidth()) {
                             Column(Modifier.fillMaxWidth()) {
                                 Text(item.name,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                Text(actionLabel,style=MaterialTheme.typography.labelSmall)
                                 Text(listOfNotNull(if(item.kind==HayTvLocalMediaPolicy.Kind.AUDIO) "Ses" else "Video",
                                     item.relativeFolder.takeIf { it.isNotBlank() },item.bytes?.let { "${it/1024L} KB" }).joinToString(" • "),
                                     style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)

@@ -1015,6 +1015,8 @@ private fun HayCastTransferPanel(context: Context, devices: List<HayCastPairedDe
     var photoRoom by remember{mutableStateOf(false)}
     var openFile by remember { mutableStateOf<File?>(null) }
     var deleteFile by remember { mutableStateOf<File?>(null) }
+    var folderTargetId by remember { mutableStateOf<String?>(null) }
+    var pendingFolderShare by remember { mutableStateOf<Pair<String,IptvEntry>?>(null) }
     val target = eligible.firstOrNull { it.id == selected }
     LaunchedEffect(eligible) { if (target == null) selected = eligible.firstOrNull()?.id.orEmpty() }
     LaunchedEffect(Unit) {
@@ -1067,6 +1069,10 @@ private fun HayCastTransferPanel(context: Context, devices: List<HayCastPairedDe
         OutlinedButton(enabled = target != null && job?.isActive != true, onClick = { sharePicker.launch(arrayOf("video/*", "audio/*", "image/*", "application/pdf", "text/*", "application/vnd.android.package-archive", "application/msword", "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/octet-stream")) }) {
             Text("TV’den dosya seç ve paylaş")
         }
+        OutlinedButton(enabled=target!=null&&!target.isRelay&&HayTvPhoneRemote.localFolderTransferAllowed(context,target.id)&&job?.isActive!=true,onClick={
+            val current=target
+            if(current!=null&&HayTvPhoneRemote.localFolderTransferAllowed(context,current.id))folderTargetId=current.id
+        }){Text("İzinli yerel medya klasöründen paylaş")}
         if (job?.isActive == true) OutlinedButton(onClick = { job?.cancel() }) { Text("Aktarımı iptal et") }
         OutlinedTextField(value = link, onValueChange = { if (it.length <= 2048) link = it }, label = { Text("HTTP(S) bağlantısı") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedButton(enabled = target != null && link.isNotBlank() && job?.isActive != true, onClick = {
@@ -1122,6 +1128,57 @@ private fun HayCastTransferPanel(context: Context, devices: List<HayCastPairedDe
                     }) { Text("Telefona paylaş") }
                 }
             }
+        }
+    }
+    folderTargetId?.let{deviceId->
+        if(selected==deviceId&&job?.isActive!=true&&HayTvPhoneRemote.localFolderTransferAllowed(context,deviceId)){
+            HayTvLocalMediaBrowser(onDismiss={folderTargetId=null},onOpen={entry->
+                folderTargetId=null
+                if(selected==deviceId&&HayTvPhoneRemote.localFolderTransferAllowed(context,deviceId))
+                    pendingFolderShare=deviceId to entry
+                else message="Hedef cihaz veya izin değişti."
+            },actionLabel="Dosyayı seç",dialogTitle="HayCast • İzinli yerel medya")
+        }else LaunchedEffect(deviceId){folderTargetId=null}
+    }
+    pendingFolderShare?.let{(deviceId,entry)->
+        val confirmedDevice=eligible.firstOrNull{it.id==deviceId&&!it.isRelay}
+        if(confirmedDevice==null||selected!=deviceId||!HayTvPhoneRemote.localFolderTransferAllowed(context,deviceId)){
+            LaunchedEffect(deviceId){pendingFolderShare=null;message="Hedef cihaz veya izin değişti."}
+        }else{
+            HayalDialogFocusGuard("haycast_local_folder_share_review")
+            AlertDialog(onDismissRequest={pendingFolderShare=null},title={Text("Yerel dosyayı paylaş")},
+                text={Text("“${entry.name}” seçili “${confirmedDevice.deviceName}” cihazına aktarım deposundan sunulacak. Yalnız bu dosya gönderilir; klasör içeriği veya dosya yolu paylaşılmaz.")},
+                confirmButton={TextButton(enabled=job?.isActive!=true,onClick={
+                    pendingFolderShare=null
+                    if(selected!=deviceId||!HayTvPhoneRemote.localFolderTransferAllowed(context,deviceId))message="Cihaz veya izin değişti."
+                    else job=scope.launch {
+                        try{
+                            val result=withContext(Dispatchers.IO){
+                                require(verifyHayTvLocalMedia(context,entry)&&HayTvPhoneRemote.localFolderTransferAllowed(context,deviceId)){"Dosya veya cihaz izni değişti."}
+                                val uri=android.net.Uri.parse(entry.streamUrl)
+                                val resolver=context.contentResolver
+                                val metadata=resolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE),null,null,null)?.use{cursor->
+                                    require(cursor.moveToFirst()&&!cursor.isNull(1)){"Dosya boyutu belirlenemedi."}
+                                    HayTvLocalMediaPolicy.displayName(cursor.getString(0).orEmpty()) to cursor.getLong(1)
+                                }?:error("Dosya bilgileri okunamadı.")
+                                require(metadata.first==entry.name&&metadata.second in 1L..HayCastFileTransferStore.DEFAULT_MAX_FILE_BYTES){"Dosya değişti veya boyut sınırı dışında."}
+                                val mime=resolver.getType(uri)?.takeIf{it.isNotBlank()}?:"application/octet-stream"
+                                val ioContext=coroutineContext
+                                require(HayTvPhoneRemote.localFolderTransferAllowed(context,deviceId)&&mayPlayHayTvLocalMedia(context,entry)){"İzin sona erdi."}
+                                resolver.openInputStream(uri)?.use{input->
+                                    HayTvPhoneRemote.shareFileWithPhone(deviceId,metadata.first,mime,metadata.second,input){sent,total->
+                                        ioContext.ensureActive()
+                                        require(HayTvPhoneRemote.localFolderTransferAllowed(context,deviceId)&&mayPlayHayTvLocalMedia(context,entry)){"Cihaz veya dosya izni sona erdi."}
+                                        message="Paylaşılıyor • ${sent*100/total}%"
+                                    }
+                                }?:error("Dosya okunamadı.")
+                            }
+                            message="${result.name.substringAfter('-')} seçili telefona hazır."
+                        }catch(error:kotlinx.coroutines.CancellationException){message="Aktarım iptal edildi.";throw error}
+                        catch(_:Exception){message="Dosya paylaşılamadı. Tür, boyut ve cihaz izinlerini kontrol edin."}
+                        finally{job=null}
+                    }
+                }){Text("Paylaş")}},dismissButton={TextButton(onClick={pendingFolderShare=null}){Text("Vazgeç")}})
         }
     }
     if(photoRoom)HayCastPhotoRoomDialog(files,onDismiss={photoRoom=false})

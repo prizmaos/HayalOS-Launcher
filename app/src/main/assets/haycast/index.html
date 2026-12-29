@@ -698,7 +698,7 @@ html[data-remote-hand="right"] #pwaDrawer{inset:0 0 0 auto;padding-left:14px;pad
   <section class="keyboard" id="keyboard"><div class="keyrow" style="--n:10" id="row0"><button class="key" data-key="1">1</button><button class="key" data-key="2">2</button><button class="key" data-key="3">3</button><button class="key" data-key="4">4</button><button class="key" data-key="5">5</button><button class="key" data-key="6">6</button><button class="key" data-key="7">7</button><button class="key" data-key="8">8</button><button class="key" data-key="9">9</button><button class="key" data-key="0">0</button></div><div class="keyrow" style="--n:12" id="row1"></div><div class="keyrow" style="--n:11" id="row2"></div><div class="keyrow" style="--n:9" id="row3"></div><div class="keyrow" style="--n:10" id="row4"><button class="key special" data-key="⇧">⇧</button><button class="key special" data-key="?123">?123</button><button class="key special" data-key="SEMBOL">SEMBOL</button><button class="key special" data-key="TAB">TAB</button><button class="key space" data-key="BOŞLUK">BOŞLUK</button><button class="key special" data-key="⌫">⌫</button><button class="key special" data-key="GÖNDER">GÖNDER</button></div><div class="keyrow" id="row5"><button class="key" data-key="ESC">ESC</button><button class="key" data-key="CAPS">CAPS</button><button class="key" data-key="DEL">DEL</button><button class="key" data-key="LEFT">←</button><button class="key" data-key="RIGHT">→</button><button class="key" data-key="ENTER">↵</button></div></section></div></section>
 <section class="v8group v8media"><div class="v8label">MEDYA · HAYPLAYER</div><section class="mediaRow"><button data-action="item_prev">|◂</button><button data-action="seek_back">◂◂</button><button class="play" data-action="play_pause">▸Ⅱ</button><button data-action="stop">■</button><button data-action="seek_forward">▸▸</button><button data-action="item_next">▸|</button></section><section class="functionstrip"><button data-action="epg">EPG</button><button data-action="subtitle_toggle">CC</button><button data-action="audio_track">DİL</button><button data-action="quality">HD</button><button data-action="pip">PIP</button><button data-action="info">ⓘ BİLGİ</button><button data-action="aspect">ORAN</button><button data-action="speed">HIZ</button><button data-action="sleep_timer">UYKU</button><button data-action="lock_controls">KİLİT</button><button data-action="sources">YAYIN</button><button data-action="exit">ÇIKIŞ</button></section><button id="secondScreenOpen" type="button" hidden class="wide" style="width:100%;margin-top:4px">KANALLAR &amp; PROGRAM AKIŞI</button></section>
 <section class="v8group" id="haybookRemote"><div class="v8label">HAYBOOK • KİTAP &amp; SINAV</div><div class="v8row"><button data-action="open_haybook">KİTAPLIK</button><button data-action="book_read">OKU</button><button data-action="book_pause">DUR</button><button data-action="book_library">RAFLAR</button></div><div class="v8row"><button data-action="book_previous">ÖNCEKİ</button><button data-action="book_scroll_up">↑ SATIR</button><button data-action="book_scroll_down">↓ SATIR</button><button data-action="book_next">SONRAKİ</button></div><div class="v8row"><button data-action="book_a">A</button><button data-action="book_b">B</button><button data-action="book_c">C</button><button data-action="book_d">D</button><button data-action="book_e">E</button></div></section><section class="v8group v8tools"><div class="v8label">HAYCAST &amp; ARAÇLAR</div><section class="utilitykeys"><button data-open="cast">CAST</button><button data-open="playercast">PLAYER</button><button data-open="control">EKRAN</button><button data-open="record">KAYIT</button><button id="remoteSnapshot">KARE</button><button data-open="files">DOSYA</button><button data-open="content">İÇERİK</button><button data-open="devices">BAĞLAN</button><button data-action="tools">ARAÇ</button><button data-action="library">KÜTÜP.</button></section><div class="v8row v8utilityExtra"><button data-action="page_next">SAYFA +</button><button data-action="page_prev">SAYFA −</button><button data-open="apps">UYG. YÖNET</button><button data-open="haycast">HAYCAST</button></div></section>
-<div class="remote-feedback" id="remoteFeedback" role="status" aria-live="polite">TV bağlantısını onaylayın</div>
+<div class="remote-feedback" id="remoteFeedback" role="status" aria-live="polite">TV bağlantısını onaylayın</div><button id="routeFallbackNotice" hidden type="button" style="grid-column:1/-1" aria-label="Kayıtlı başka bağlantı yolunu incele">ALTERNATİF BAĞLANTIYI İNCELE</button>
  </div>
 </div>
 <button id="pwaEdge" type="button" aria-label="Yan menüyü aç" aria-expanded="false">›</button><div id="pwaShade" hidden></div><nav id="pwaDrawer" aria-label="PWA yan menüsü" hidden><div class="v8drawerHead"><div><b>Kontrol merkezi</b><small>HayCast · PWA</small></div><button id="pwaClose" aria-label="Kapat">‹</button></div><h3>KONTROL MODLARI</h3><button class="v8mi" id="pwaRemote"><i aria-hidden="true">▤</i><span><b>TV kumandası</b><small>Ana kontrol ekranı</small></span><span aria-hidden="true">›</span></button><button class="v8mi" data-open="gamepad"><i aria-hidden="true">✥</i><span><b>Gamepad Pro</b><small>Yatay oyun kontrolcüsü</small></span><span aria-hidden="true">›</span></button><button class="v8mi" id="pwaFull"><i aria-hidden="true">⛶</i><span><b>Tam ekran</b><small>Ekranı genişlet</small></span><span aria-hidden="true">›</span></button><h3>PWA YÖNETİMİ</h3><button class="v8mi" data-open="settings"><i aria-hidden="true">⚙</i><span><b>Gelişmiş ayarlar</b><small>Tuşlar, klavye ve gamepad</small></span><span aria-hidden="true">›</span></button><button class="v8mi" data-open="theme"><i aria-hidden="true">◈</i><span><b>Tema ve görünüm</b><small>Renk ve tuş stilleri</small></span><span aria-hidden="true">›</span></button><button class="v8mi" id="pwaShortcuts"><i aria-hidden="true">▦</i><span><b>Uygulama tuşları</b><small>İsim ve kısayol düzenleme</small></span><span aria-hidden="true">›</span></button><button class="v8mi" id="pwaPortableProfile"><i aria-hidden="true">⇄</i><span><b>Kumanda profili</b><small>İçe / dışa aktar</small></span><span aria-hidden="true">›</span></button><button class="v8mi" id="pwaIncomingShare" hidden><i aria-hidden="true">↥</i><span><b>Telefondan gelen paylaşım</b><small>Geçici dosya / bağlantı</small></span><span aria-hidden="true">›</span></button><button class="v8mi" id="pwaAlbum" hidden><i aria-hidden="true">▧</i><span><b>Fotoğraf albümü</b><small>Seçili fotoğrafları TV’ye gönder</small></span><span aria-hidden="true">›</span></button><button class="v8mi" id="pwaWatchQueue" hidden><i aria-hidden="true">◉</i><span><b>Ortak izleme önerileri</b><small>TV sahibi sırayı seçer</small></span><span aria-hidden="true">›</span></button><button class="v8mi" id="pwaLayoutProposal" hidden><i aria-hidden="true">▦</i><span><b>TV yerleşim önerisi</b><small>Yalnız TV sahibi onaylar</small></span><span aria-hidden="true">›</span></button><button class="v8mi" id="pwaCustomRemote"><i aria-hidden="true">⌘</i><span><b>Özel kumandam</b><small>Kişisel tuş grupları</small></span><span aria-hidden="true">›</span></button><button class="v8mi" id="pwaUpdate"><i aria-hidden="true">↻</i><span><b>Güncelleme merkezi</b><small>Sürüm ve güncelleme</small></span><span aria-hidden="true">›</span></button><button class="v8mi" id="pwaInstall"><i aria-hidden="true">⇩</i><span><b>PWA yükle</b><small>Telefon ve tablet kurulumu</small></span><span aria-hidden="true">›</span></button><h3>BAĞLANTI</h3><button class="v8mi" data-open="devices"><i aria-hidden="true">⌁</i><span><b>Cihaz yönetimi</b><small>QR ve ağ bağlantısı</small></span><span aria-hidden="true">›</span></button><button class="v8mi" id="pwaPermissions"><i aria-hidden="true">◉</i><span><b>Bağlantı ve izinler</b><small>Güvenli erişim</small></span><span aria-hidden="true">›</span></button><button class="v8mi" id="pwaNotifications"><i aria-hidden="true">♧</i><span><b>TV bildirim özeti</b><small>İzinli cihaz · sadece sayı</small></span><span aria-hidden="true">›</span></button><button class="v8mi" id="pwaHistory"><i aria-hidden="true">◷</i><span><b>Bağlantı geçmişi</b><small>Gecikme ve son oturumlar</small></span><span aria-hidden="true">›</span></button><button class="v8mi" id="pwaWakeLock"><i aria-hidden="true">◐</i><span><b>Ekran açık kalsın</b><small id="pwaWakeLockState">Kapalı</small></span><span aria-hidden="true">›</span></button><button class="v8mi" id="pwaClearCache"><i aria-hidden="true">⌫</i><span><b>Önbelleği temizle</b><small>Eski PWA dosyalarını yenile</small></span><span aria-hidden="true">›</span></button><h3>BİLGİ VE DESTEK</h3><button class="v8mi" id="pwaAbout"><i aria-hidden="true">ⓘ</i><span><b>Yazılım bilgileri</b><small>Sürüm ve kaynak</small></span><span aria-hidden="true">›</span></button><button class="v8mi" id="pwaGuide"><i aria-hidden="true">▤</i><span><b>Kullanım kılavuzu</b><small>Kontrol ve eşleştirme</small></span><span aria-hidden="true">›</span></button><button class="v8mi" id="pwaContact"><i aria-hidden="true">✉</i><span><b>İletişim bilgileri</b><small>Geliştirici ve destek</small></span><span aria-hidden="true">›</span></button><button class="v8mi" id="pwaReport"><i aria-hidden="true">⚑</i><span><b>Hata bildir</b><small>Geri bildirim formu</small></span><span aria-hidden="true">›</span></button><div class="v8drawerFoot">V8 Premium · HayCast</div></nav>
@@ -826,7 +826,7 @@ function newClientId(){return Array.from(crypto.getRandomValues(new Uint8Array(1
 function readStored(key){try{return localStorage.getItem(key)||''}catch{return ''}}
 function writeStored(key,value){try{localStorage.setItem(key,value)}catch{}}
 function removeStored(key){try{localStorage.removeItem(key)}catch{}}
-const pwaVersion='113';
+const pwaVersion='114';
 let notificationSummaryRequest=null, notificationSummarySequence=0;
 function clearNotificationSummary(message='Bildirim özeti kapalı.'){
  notificationSummarySequence++;notificationSummaryRequest?.abort();notificationSummaryRequest=null;
@@ -1471,7 +1471,7 @@ $('menuTop').onclick=()=>setPwaDrawer(true);
 $('deviceSwitch').onclick=()=>openBound('TV BAĞLANTISI',connectionPanel());
 async function forgetConnection(){
  if(disconnecting)return false;
- disconnecting=true;cancelRemoteInput();invalidateMediaTransfer();connectionGeneration++;
+ disconnecting=true;failedApprovedRoute=null;paintRouteFallback();cancelRemoteInput();invalidateMediaTransfer();connectionGeneration++;
  let confirmed=false;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
  try{
@@ -1491,9 +1491,20 @@ function normalizeConnectionAddress(raw){
  const relay=u.pathname.match(/^\/v1\/[^/]+/);
  return {base:u.origin+(relay?relay[0]:''),pairCode:u.searchParams.get('pairCode')||'',token:u.searchParams.get('token')||'',preferredStyle:u.searchParams.get('style')||'',album:u.searchParams.get('mode')==='album',localPair:!relay&&u.pathname==='/pair'?u.href:''};
 }
+let failedApprovedRoute=null;
+function showRouteFallbackFor(target,reason,wasApproved,wasGuest){
+ if(!wasApproved||wasGuest||!['connection','timeout'].includes(reason)||!canonicalApprovedRoute(target))return;
+ failedApprovedRoute=target;paintRouteFallback();
+}
+function paintRouteFallback(){
+ const button=$('routeFallbackNotice');if(!button)return;
+ const candidate=failedApprovedRoute&&!approved&&!disconnecting&&!document.hidden&&routeFallbackCandidates(readApprovedRoutes(),failedApprovedRoute).length>0;
+ button.hidden=!candidate;button.onclick=()=>{if(!button.hidden&&!approved&&!disconnecting&&!document.hidden)showConnectionRouteChooser()};
+}
 async function connect(manual=true){
  if(pairingBusy||disconnecting)return;pairingBusy=true;const generation=connectionGeneration;
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),6500);
+ let attemptedBase=base,wasApproved=approved,wasGuest=!!guestSession;
  try{
   if(manual===true){
    let requestedStyleHint='';
@@ -1509,12 +1520,13 @@ async function connect(manual=true){
   }
   if(!token&&!pairCode&&!cookieMode()){setDisconnected('TV QR kodunu okutun','pairing');return}
   const target=base,session=token,code=pairCode,pingStart=performance.now();
+  attemptedBase=target;wasApproved=approved;wasGuest=!!guestSession;
   const r=await api('/pairing-status',{signal:controller.signal}),p=await r.json().catch(()=>({}));
   const rttMs=Math.max(1,Math.round(performance.now()-pingStart));
   if(generation!==connectionGeneration||disconnecting||target!==base||session!==token||code!==pairCode)return;
   if(!r.ok){
    if(r.status===403){removeStored(tokenKey());token='';pairCode='';pendingInvite('pair',null);localPairPending=false;if(cookieMode())writeStored(forgetKey(),'1')}
-   setDisconnected(p.error||(r.status===503?'TV çevrimdışı':'Eşleştirme geçersiz veya süresi doldu'),r.status===503?'connection':'pairing');return
+   setDisconnected(p.error||(r.status===503?'TV çevrimdışı':'Eşleştirme geçersiz veya süresi doldu'),r.status===503?'connection':'pairing');if(r.status===503)showRouteFallbackFor(target,'connection',wasApproved,wasGuest);return
   }
   if(localMode()&&p.auth==='cookie'){token='';removeStored(tokenKey());localPairPending=!p.approved}
   if(!p.approved){setDisconnected('TV eşleştirme onayı bekleniyor','pairing');return}
@@ -1526,7 +1538,8 @@ async function connect(manual=true){
   grantedScopes=new Set(p.scopes||[]);approved=p.connected!==false;
   if(hadApps&&!grantedScopes.has('apps'))shortcutEpoch++;
   if(hadRemote){if(!grantedScopes.has('remote'))cancelRemoteInput()}
-  if(!approved){setDisconnected('TV çevrimdışı • yeniden bağlanılıyor');return}
+  if(!approved){setDisconnected('TV çevrimdışı • yeniden bağlanılıyor');showRouteFallbackFor(target,'connection',wasApproved,wasGuest);return}
+  failedApprovedRoute=null;paintRouteFallback();
   sessionHeader(p.tvName||new URL(target).hostname,rttMs);recordQualitySample('pair',rttMs);
   if(!before&&typeof recordConnectionHistory==='function')recordConnectionHistory(target,rttMs);
   if(!grantedScopes.has('screen'))stopConnectionStreams();else openSignalSocket();
@@ -1536,7 +1549,7 @@ async function connect(manual=true){
    setNow('HayCast bağlantısı hazır');commandFeedback('TV bağlı • kumanda hazır');status('Bağlantı ve izinler eşitlendi');refreshInstalledApps()
   }
   maybeOpenAlbumLanding();refreshStatus();refreshNotificationSummary();refreshNotificationWatch();if(grantedScopes.has('apps')&&Date.now()-lastAppsSync>15000){lastAppsSync=Date.now();refreshInstalledApps()}
- }catch(e){if(generation===connectionGeneration&&!disconnecting)setDisconnected(e.name==='AbortError'?'TV yanıt vermiyor':'TV bağlantısı kesildi • yeniden deneniyor',e.name==='AbortError'?'timeout':'connection')}
+ }catch(e){if(generation===connectionGeneration&&!disconnecting&&attemptedBase===base){const reason=e.name==='AbortError'?'timeout':'connection';setDisconnected(e.name==='AbortError'?'TV yanıt vermiyor':'TV bağlantısı kesildi • yeniden deneniyor',reason);showRouteFallbackFor(attemptedBase,reason,wasApproved,wasGuest)}}
  finally{clearTimeout(timeout);pairingBusy=false}
 }
 let statusBusy=false;
@@ -3443,6 +3456,11 @@ function parseApprovedRoutes(raw){
   return list;
  }catch{return null}
 }
+function routeFallbackCandidates(rows,failed){
+ const current=canonicalApprovedRoute(failed);if(!current||!parseApprovedRoutes(JSON.stringify(rows)))return [];
+ return rows.filter(row=>row.base!==current.base&&row.kind!==current.kind)
+  .sort((a,b)=>b.at-a.at||(a.rtt??60001)-(b.rtt??60001));
+}
 function upsertApprovedRoute(rows,base,rtt,at){
  const route=canonicalApprovedRoute(base);if(!route||!parseApprovedRoutes(JSON.stringify(rows)))return null;
  return parseApprovedRoutes(JSON.stringify([{...route,rtt,at},...rows.filter(row=>row.base!==route.base)].slice(0,8)));
@@ -3454,11 +3472,13 @@ function showConnectionRouteChooser(){
  const raw=readStored(approvedRoutesKey);
  openDialog('KAYITLI BAĞLANTI YOLLARI','<p class="muted">Yalnız gerçekten eşleşmiş normal bir TV bağlantısını açıkça kaydedin. Adres, son doğrulama tarihi ve ölçülmüş HTTP ortancası tutulur; burada token veya eşleştirme kodu tutulmaz. Yerel ve HTTPS yolları aynı TV olduğu varsayılmaz; her biri kendi eşleşmesini gerektirir. Otomatik geçiş yoktur.</p><div class="dialogGrid"><button class="wide" id="routeSaveCurrent">BU ONAYLI BAĞLANTIYI KAYDET</button><div id="routeRows" class="wide list"></div><button class="wide" id="routeBack">BAĞLANTIYA DÖN</button><button class="wide" id="routeDiagnostics">MEVCUT BAĞLANTI TANISI</button></div>');
  const box=$('routeRows'),current=$('routeSaveCurrent'),active=()=>$('routeRows')===box&&$('overlay').classList.contains('open');
+ const failed=failedApprovedRoute,alternates=routeFallbackCandidates(readApprovedRoutes(),failed);
  const saveAllowed=()=>approved&&!guestSession&&!disconnecting&&!!canonicalApprovedRoute(base);
  current.disabled=!saveAllowed();
- function draw(){box.replaceChildren();const rows=readApprovedRoutes();if(!rows.length){box.textContent='Henüz kaydedilmiş onaylı bağlantı yok.';return}
-  for(const row of rows){const card=document.createElement('div'),label=document.createElement('b'),details=document.createElement('p'),choose=document.createElement('button'),remove=document.createElement('button');card.className='v8card';label.textContent=row.kind==='relay'?'HTTPS rölesi':'Yerel TV bağlantısı';details.textContent=row.base+' • '+new Date(row.at).toLocaleString('tr-TR')+' • '+(row.rtt===null?'ölçüm yok':row.rtt+' ms HTTP ortancası');choose.textContent='BU YOLU SEÇ';remove.textContent='KAYDI KALDIR';
-   choose.onclick=()=>{if(!active()||!canonicalApprovedRoute(row.base)||!confirm('Bu bağlantı yoluna geçmek için ayrı TV eşleşmesi kullanılacak. Devam edilsin mi?'))return;
+ function draw(){box.replaceChildren();const existing=readApprovedRoutes(),rows=[...alternates,...existing.filter(row=>!alternates.some(a=>a.base===row.base))];if(!rows.length){box.textContent='Henüz kaydedilmiş onaylı bağlantı yok.';return}
+  for(const row of rows){const card=document.createElement('div'),label=document.createElement('b'),details=document.createElement('p'),choose=document.createElement('button'),remove=document.createElement('button');card.className='v8card';label.textContent=(alternates.some(a=>a.base===row.base)?'Alternatif • ':'')+(row.kind==='relay'?'HTTPS rölesi':'Yerel TV bağlantısı');details.textContent=row.base+' • '+new Date(row.at).toLocaleString('tr-TR')+' • '+(row.rtt===null?'ölçüm yok':row.rtt+' ms HTTP ortancası');choose.textContent='BU YOLU SEÇ';remove.textContent='KAYDI KALDIR';
+   choose.onclick=()=>{if(!active()||raw!==readStored(approvedRoutesKey)||!readApprovedRoutes().some(saved=>saved.base===row.base)||!canonicalApprovedRoute(row.base)||!confirm('Bu bağlantı yoluna geçmek için ayrı TV eşleşmesi kullanılacak. Aynı TV olduğu varsayılmaz. Devam edilsin mi?'))return;
+    failedApprovedRoute=null;paintRouteFallback();
     if(row.kind==='local'&&new URL(row.base).origin!==location.origin){location.assign(row.base+'/haycast/');return}
     openBound('TV BAĞLANTISI',connectionPanel());const field=$('baseInput');if(field)field.value=row.base;status('Seçilen adresi kontrol edin. Bağlan düğmesine basın; gerekiyorsa TV’de yeniden eşleştirin.')};
    remove.onclick=()=>{if(!active()||raw!==readStored(approvedRoutesKey))return;const next=readApprovedRoutes().filter(item=>item.base!==row.base);if(storeLocalVerified(approvedRoutesKey,next)){showConnectionRouteChooser();status('Adres kaydı kaldırıldı. TV erişimi iptal edilmedi.')}else status('Kayıt kaldırılamadı.')};

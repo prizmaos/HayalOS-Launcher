@@ -62,6 +62,9 @@ internal object HayTvPhoneRemote {
             HayCastLocalMediaLinkPolicy.approvedLink(request.url,serverHostAddress)==request.url
     }
 
+    internal fun localFolderTransferAllowed(context:Context,deviceId:String):Boolean =
+        deviceSessions[deviceId]?.let{localMediaDeviceAllowed(context,it)}==true
+
     private fun localMediaDeviceAllowed(context:Context,device:BrowserDeviceSession):Boolean =
         layoutOwnerMode && server != null && deviceSessions[device.id]===device &&
         AdvancedPrefs.get(context).profile==HayalProfile.MAIN && HayalSections.enabled(context,"cast") &&
