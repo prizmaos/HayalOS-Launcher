@@ -595,13 +595,8 @@ internal class HayCastFileTransferStore(
         val normalizedMime = mimeType.substringBefore(';').trim().lowercase()
         if (!HayCastContentTypePolicy.declaredImageTypeMatches(extension, normalizedMime)) return false
         documents[extension]?.let { return normalizedMime == "application/octet-stream" || normalizedMime == it }
-        val expectedPrefix = when (extension) {
-            in video -> "video/"
-            in audio -> "audio/"
-            in image -> "image/"
-            else -> return false
-        }
-        return normalizedMime == "application/octet-stream" || normalizedMime.startsWith(expectedPrefix)
+        if (extension in video || extension in audio) return HayCastContentTypePolicy.declaredMediaTypeMatches(extension, normalizedMime)
+        return extension in image && (normalizedMime == "application/octet-stream" || normalizedMime.startsWith("image/"))
     }
 
     companion object {

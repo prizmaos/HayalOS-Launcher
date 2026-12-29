@@ -35,6 +35,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * Short-lived, token-protected phone remote on the local network.
  * The server is started only after the user explicitly opens the pairing dialog.
  */
+internal data class HayCastLocalMediaRequest(val url:String,val deviceId:String,val createdAt:Long)
+
 internal data class HayCastRemoteItem(val sourceId: String, val id: String, val title: String, val kind: String, val group: String)
 internal data class HayCastPairingRequest(val id: String, val deviceName: String, val isRelay: Boolean = false)
 internal data class HayCastPairedDevice(val id: String, val deviceName: String, val scopes: Set<String>, val connectedAt: Long, val isRelay: Boolean, val guestMinutes: Int = 0, val expiresAt: Long? = null)
@@ -50,6 +52,22 @@ internal object HayTvPhoneRemote {
     val appLaunchRequests = mutableAppLaunchRequests.asSharedFlow()
     private val mutableCastRequests = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val castRequests = mutableCastRequests.asSharedFlow()
+    private val mutableLocalMediaRequests = MutableSharedFlow<HayCastLocalMediaRequest>(extraBufferCapacity = 1)
+    val localMediaRequests = mutableLocalMediaRequests.asSharedFlow()
+
+    fun localMediaRequestAllowed(context:Context, request:HayCastLocalMediaRequest):Boolean {
+        val device=deviceSessions[request.deviceId] ?: return false
+        return localMediaDeviceAllowed(context,device) &&
+            android.os.SystemClock.elapsedRealtime()-request.createdAt in 0L..60_000L &&
+            HayCastLocalMediaLinkPolicy.approvedLink(request.url,serverHostAddress)==request.url
+    }
+
+    private fun localMediaDeviceAllowed(context:Context,device:BrowserDeviceSession):Boolean =
+        layoutOwnerMode && server != null && deviceSessions[device.id]===device &&
+        AdvancedPrefs.get(context).profile==HayalProfile.MAIN && HayalSections.enabled(context,"cast") &&
+        HayalSections.enabled(context,"player") && device.approved && !device.isRelay &&
+        device.guestMinutes==0 && device.guestActive() && SCOPE_MEDIA in device.scopes &&
+        System.currentTimeMillis()-device.createdAt in 0L..(24L*60*60*1000)
     private val mutableTextRequests = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val textRequests = mutableTextRequests.asSharedFlow()
     private val mutableContentRequests = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -155,7 +173,8 @@ internal object HayTvPhoneRemote {
 
     fun sendLocal(id: String, kind: String, signal: JSONObject): Boolean {
         val device = deviceSessions.values.firstOrNull {
-            !it.isRelay && it.approved && SCOPE_SCREEN in it.scopes && it.liveId == id
+            !it.isRelay && it.approved && it.guestActive() && SCOPE_SCREEN in it.scopes && it.liveId == id &&
+                System.currentTimeMillis()-it.createdAt in 0L..(24L*60*60*1000)
         } ?: return false
         return device.signals.offer(JSONObject().put("kind", kind).put("signal", signal))
     }
@@ -568,7 +587,18 @@ internal object HayTvPhoneRemote {
                                 val valid = raw.length <= 4096 && parsed.scheme?.lowercase() in setOf("http", "https") && !parsed.host.isNullOrBlank() && parsed.userInfo == null
                                 if (!valid) {
                                     newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json", "{\"ok\":false,\"error\":\"Geçerli bir http/https bağlantısı girin.\"}")
-                                } else if (!mutableCastRequests.tryEmit(parsed.toString())) {
+                                } else if (HayCastLocalMediaLinkPolicy.isPrivateLiteral(raw)) {
+                                    val app=context
+                                    val device=browserDeviceSession(session)
+                                    val local=HayCastLocalMediaLinkPolicy.approvedLink(raw,serverHostAddress)
+                                    if(app==null||device==null||local==null||!localMediaDeviceAllowed(app,device)||!isAuthorized(session,SCOPE_MEDIA)){
+                                        newFixedLengthResponse(Response.Status.FORBIDDEN,"application/json",JSONObject().put("ok",false).put("error","Yerel medya için aynı ağdaki doğrudan dosya adresi, normal eşleşme ve TV sahibi izni gerekir.").toString())
+                                    }else if(mutableLocalMediaRequests.subscriptionCount.value==0||!mutableLocalMediaRequests.tryEmit(HayCastLocalMediaRequest(local,device.id,android.os.SystemClock.elapsedRealtime()))){
+                                        newFixedLengthResponse(Response.Status.SERVICE_UNAVAILABLE,"application/json",JSONObject().put("ok",false).put("error","TV yerel medya isteği için hazır değil.").toString())
+                                    }else{
+                                        newFixedLengthResponse(Response.Status.OK,"application/json",JSONObject().put("ok",true).put("message","Yerel medya için TV ekranındaki onayı bekleyin.").toString())
+                                    }
+                                } else if (mutableCastRequests.subscriptionCount.value==0 || !mutableCastRequests.tryEmit(parsed.toString())) {
                                     newFixedLengthResponse(Response.Status.SERVICE_UNAVAILABLE, "application/json", "{\"ok\":false,\"error\":\"TV şu anda meşgul. Tekrar deneyin.\"}")
                                 } else {
                                     newFixedLengthResponse(Response.Status.OK, "application/json", "{\"ok\":true,\"message\":\"Bağlantı HayTv Player’a gönderildi.\"}")

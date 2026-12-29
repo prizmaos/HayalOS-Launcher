@@ -29,6 +29,21 @@ internal object HayCastContentTypePolicy {
         "wav" to "wav", "flac" to "flac"
     )
 
+    private val declaredMedia = mapOf(
+        "mp4" to setOf("video/mp4"), "m4v" to setOf("video/mp4", "video/x-m4v"),
+        "mov" to setOf("video/quicktime", "video/mp4"), "mkv" to setOf("video/x-matroska", "video/matroska"),
+        "webm" to setOf("video/webm"), "avi" to setOf("video/x-msvideo", "video/avi", "video/msvideo"),
+        "ts" to setOf("video/mp2t", "video/mpeg"), "mpeg" to setOf("video/mpeg"), "mpg" to setOf("video/mpeg"),
+        "mp3" to setOf("audio/mpeg", "audio/mp3"), "m4a" to setOf("audio/mp4", "audio/x-m4a", "audio/m4a"),
+        "aac" to setOf("audio/aac", "audio/aacp", "audio/x-aac"), "ogg" to setOf("audio/ogg", "application/ogg"),
+        "opus" to setOf("audio/opus", "audio/ogg", "application/ogg"),
+        "wav" to setOf("audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave"),
+        "flac" to setOf("audio/flac", "audio/x-flac")
+    )
+
+    fun declaredMediaTypeMatches(extension: String, mime: String): Boolean =
+        declaredMedia[extension]?.let { mime == "application/octet-stream" || mime in it } ?: false
+
     fun declaredImageTypeMatches(extension: String, mime: String): Boolean =
         declaredImages[extension]?.let { mime == "application/octet-stream" || mime in it } ?: true
 
@@ -59,7 +74,7 @@ internal object HayCastContentTypePolicy {
             val recognizedContainer = when {
                 ascii(0, "%PDF-") -> "pdf"
                 at(0, 0xff, 0xd8, 0xff) || at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a) ||
-                    ascii(0, "GIF87a") || ascii(0, "GIF89a") || ascii(0, "RIFF") && ascii(8, "WEBP") -> "image"
+                    ascii(0, "GIF87a") || ascii(0, "GIF89a") || ascii(0, "BM") && header.size >= 14 || ascii(0, "RIFF") && ascii(8, "WEBP") -> "image"
                 at(0, 0x50, 0x4b, 0x03, 0x04) -> "zip"
                 ascii(4, "ftyp") || ascii(4, "moov") || ascii(4, "mdat") -> "iso"
                 at(0, 0x1a, 0x45, 0xdf, 0xa3) -> "ebml"
@@ -67,6 +82,9 @@ internal object HayCastContentTypePolicy {
                 ascii(0, "RIFF") && ascii(8, "WAVE") -> "wav"
                 ascii(0, "OggS") -> "ogg"
                 ascii(0, "fLaC") -> "flac"
+                ascii(0, "ID3") -> "mp3"
+                at(0, 0x7f, 0x45, 0x4c, 0x46) || ascii(0, "MZ") -> "executable"
+                at(0, 0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1) -> "ole"
                 at(0, 0x00, 0x00, 0x01, 0xba) || at(0, 0x00, 0x00, 0x01, 0xb3) -> "mpeg"
                 at(0, 0x47) && at(188, 0x47) && at(376, 0x47) -> "ts"
                 else -> null
@@ -84,7 +102,13 @@ internal object HayCastContentTypePolicy {
                 }
                 in zipRequired -> at(0, 0x50, 0x4b, 0x03, 0x04) &&
                     boundedZipDirectory(file) && requiredZipEntries(file, zipRequired.getValue(extension))
-                else -> recognizedContainer == null || recognizedContainer == mediaContainers[extension]
+                else -> {
+                    val textPrefix = header.toString(Charsets.UTF_8).trimStart('\uFEFF', ' ', '\r', '\n', '\t').lowercase()
+                    val obviousWebPage = textPrefix.startsWith("<!doctype html") ||
+                        textPrefix.startsWith("<html") || textPrefix.startsWith("<script") ||
+                        textPrefix.startsWith("<?xml")
+                    !obviousWebPage && (recognizedContainer == null || recognizedContainer == mediaContainers[extension])
+                }
             }
         }.getOrDefault(false)
     }

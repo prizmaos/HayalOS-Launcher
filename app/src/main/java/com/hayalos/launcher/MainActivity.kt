@@ -621,6 +621,7 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
     var pendingSharedMedia by remember { mutableStateOf("") }
     var pendingBookUri by remember { mutableStateOf("") }
     var pendingCastConfirmation by remember { mutableStateOf("") }
+    var pendingLocalMediaRequest by remember { mutableStateOf<HayCastLocalMediaRequest?>(null) }
     var showBootAnimation by remember { mutableStateOf(false) }
     var showSafeModeDialog by remember { mutableStateOf(HayalDiagnostics.isSafeModeActive(ctx)) }
     val safeModeActive = remember(showSafeModeDialog) { HayalDiagnostics.isSafeModeActive(ctx) }
@@ -663,7 +664,7 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
     LaunchedEffect(advanced.profile){
         while(advanced.profile==HayalProfile.GUEST){
             advanced.refreshGuestLease()
-            if(advanced.guestLeaseExpired){page="settings"; sheet=null;appearanceTarget=null;renaming=null;quick=false;noteEdit=false;pendingCastConfirmation="";pendingSharedMedia="";break}
+            if(advanced.guestLeaseExpired){page="settings"; sheet=null;appearanceTarget=null;renaming=null;quick=false;noteEdit=false;pendingCastConfirmation="";pendingLocalMediaRequest=null;pendingSharedMedia="";break}
             delay(1_000L)
         }
     }
@@ -737,7 +738,7 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
             val target=RestrictedLauncherNavigation.page(advanced.profile,page,advanced.guestExpired(),HayBookChildMode.restricted(ctx))
             val canonical=when(target){"restricted_home"->"home";"guest_expired"->"settings";else->target}
             if(page!=canonical)page=canonical
-            appearanceTarget=null;renaming=null;noteEdit=false;pendingCastConfirmation="";pendingSharedMedia=""
+            appearanceTarget=null;renaming=null;noteEdit=false;pendingCastConfirmation="";pendingLocalMediaRequest=null;pendingSharedMedia=""
             if(target!="haybook")pendingBookUri=""
         }
         HayalFocusHub.rememberItem("nav", page)
@@ -983,10 +984,17 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
         }
     }
     LaunchedEffect(Unit) {
+        HayTvPhoneRemote.localMediaRequests.collect { request ->
+            if(pendingCastConfirmation.isBlank() && pendingLocalMediaRequest==null && HayTvPhoneRemote.localMediaRequestAllowed(ctx,request)) {
+                pendingLocalMediaRequest=request
+            }else Toast.makeText(ctx,"Yerel medya isteği şu anda kabul edilemiyor.",Toast.LENGTH_SHORT).show()
+        }
+    }
+    LaunchedEffect(Unit) {
         HayTvPhoneRemote.castRequests.collect { sharedUrl ->
             if(advanced.profile!=HayalProfile.MAIN)return@collect
             if (!HayalSections.enabled(ctx, "cast") || !HayalSections.enabled(ctx, "player")) return@collect
-            if (pendingCastConfirmation.isNotBlank() && advanced.profile==HayalProfile.MAIN) {
+            if ((pendingCastConfirmation.isNotBlank() || pendingLocalMediaRequest!=null) && advanced.profile==HayalProfile.MAIN) {
                 Toast.makeText(ctx, "Önce TV'deki bekleyen HayCast isteğini yanıtlayın.", Toast.LENGTH_LONG).show()
                 return@collect
             }
@@ -1276,7 +1284,7 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
         val television = (LocalConfiguration.current.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION || ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
         val windowFocused = LocalWindowInfo.current.isWindowFocused
         var pageHasFocus by remember(page) { mutableStateOf(false) }
-        val overlayOpen = launchFailure != null || sheet != null || appearanceTarget != null || renaming != null || quick || noteEdit || pendingCastConfirmation.isNotBlank() || showBootAnimation
+        val overlayOpen = launchFailure != null || sheet != null || appearanceTarget != null || renaming != null || quick || noteEdit || pendingCastConfirmation.isNotBlank() || pendingLocalMediaRequest!=null || showBootAnimation
         // Recover once on screen/window entry, never steal focus during a directional transition.
         LaunchedEffect(page, windowFocused, overlayOpen, television) {
             if (television && windowFocused && !overlayOpen) {
@@ -1560,6 +1568,22 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
                     elementId = "app.${target.pkg}",
                     title = target.label,
                     onDismiss = { appearanceTarget = null }
+                )
+            }
+            pendingLocalMediaRequest?.let { request ->
+                HayalDialogFocusGuard("cast_local_media_confirmation_dialog")
+                AlertDialog(
+                    onDismissRequest={pendingLocalMediaRequest=null},
+                    title={Text("HayCast • Yerel medya")},
+                    text={Text("Eşleşmiş cihaz ağınızdaki ${android.net.Uri.parse(request.url).host} adresinden bir medya dosyası açmak istiyor. Yalnız size ait veya izinli dosyalar için onaylayın. Oynatıcı bağlantıyı doğrudan açacak.")},
+                    confirmButton={TextButton(onClick={
+                        pendingLocalMediaRequest=null
+                        if(HayTvPhoneRemote.localMediaRequestAllowed(ctx,request)){
+                            pendingSharedMedia=request.url
+                            page="haytv"
+                        }else Toast.makeText(ctx,"Yerel medya izni veya süresi değişti.",Toast.LENGTH_SHORT).show()
+                    }){Text("Aç")}},
+                    dismissButton={TextButton(onClick={pendingLocalMediaRequest=null}){Text("Vazgeç")}}
                 )
             }
             if (pendingCastConfirmation.isNotBlank()) {
