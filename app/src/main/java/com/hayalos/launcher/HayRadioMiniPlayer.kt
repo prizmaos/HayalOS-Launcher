@@ -97,6 +97,14 @@ internal object HayRadioMini {
     private var placementThemeId = "midnight"
     var audioSessionId by mutableIntStateOf(0)
         private set
+    var audioChannels by mutableIntStateOf(0)
+        private set
+    var trackArtist by mutableStateOf("")
+        private set
+    var trackAlbum by mutableStateOf("")
+        private set
+    var trackTitle by mutableStateOf("")
+        private set
     var sleepUntil by mutableLongStateOf(0L)
         private set
 
@@ -146,7 +154,7 @@ internal object HayRadioMini {
         val source=sources[item.sourceId] ?: return
         if (!permitted(context,item,source)) { close(); return }
         releasePlayer()
-        entry=item; nowPlaying=""; status="Bağlanıyor"; playing=false;requested=autoPlay
+        entry=item; nowPlaying="";trackArtist="";trackAlbum="";trackTitle="";audioChannels=0; status="Bağlanıyor"; playing=false;requested=autoPlay
         favorite=IptvVault.isFavorite(IptvVault.favorites(context),item.id,item.sourceId)
         val timeout=source.timeoutSeconds.coerceIn(5,60)*1000
         val http=DefaultHttpDataSource.Factory()
@@ -163,6 +171,20 @@ internal object HayRadioMini {
         audioSessionId=exo.audioSessionId
         exo.addListener(object:Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId:Int){if(player===exo)HayRadioMini.audioSessionId=audioSessionId}
+            override fun onTracksChanged(tracks:Tracks){
+                if(player!==exo)return
+                audioChannels=tracks.groups.asSequence().filter{it.type==C.TRACK_TYPE_AUDIO}
+                    .flatMap{group->(0 until group.length).asSequence().filter{group.isTrackSelected(it)}.map{group.getTrackFormat(it).channelCount}}
+                    .firstOrNull{it in 1..8}?:0
+            }
+            override fun onMediaMetadataChanged(metadata:androidx.media3.common.MediaMetadata){
+                if(player!==exo)return
+                trackArtist=metadata.artist?.toString()?.trim()?.take(120).orEmpty()
+                trackAlbum=metadata.albumTitle?.toString()?.trim()?.take(120).orEmpty()
+                trackTitle=metadata.title?.toString()?.trim()?.take(160).orEmpty()
+                if(nowPlaying.isBlank())nowPlaying=listOf(trackArtist,trackTitle).filter{it.isNotBlank()}.joinToString(" • ")
+                publish()
+            }
             override fun onIsPlayingChanged(isPlaying:Boolean) { if(player===exo){playing=isPlaying;publish()} }
             override fun onPlaybackStateChanged(playbackState:Int) {
                 if(player!==exo)return
@@ -365,11 +387,11 @@ internal object HayRadioMini {
         when(action){"play"->play();"pause"->pause();"toggle"->toggle();"stop"->close();"previous"->step(-1);"next"->step(1);"volume_up"->adjust(.05f);"volume_down"->adjust(-.05f);"mute"->toggleMute();"favorite"->toggleFavorite();else->return false}
         return true
     }
-    private fun releasePlayer(){val previous=player;player=null;audioSessionId=0;runCatching{previous?.release()};HayalAudioFocusCoordinator.release(HayalAudioFocusCoordinator.Owner.RADIO_MINI)}
+    private fun releasePlayer(){val previous=player;player=null;audioSessionId=0;audioChannels=0;runCatching{previous?.release()};HayalAudioFocusCoordinator.release(HayalAudioFocusCoordinator.Owner.RADIO_MINI)}
     fun close(){
         releasePlayer();session?.release();session=null
         if(entry!=null)HayTvPhoneRemote.updatePlayerStatus("","","",false)
-        entry=null;playlist=emptyList();sessionCatalog=emptyList();sources=emptyMap();nowPlaying="";playing=false;requested=false;sleepUntil=0;sleepRemainingSeconds=0;collapsed=false;ctx=null
+        entry=null;playlist=emptyList();sessionCatalog=emptyList();sources=emptyMap();nowPlaying="";trackArtist="";trackAlbum="";trackTitle="";playing=false;requested=false;sleepUntil=0;sleepRemainingSeconds=0;collapsed=false;ctx=null
     }
     private fun publish(){
         val context=ctx ?: return
@@ -379,10 +401,18 @@ internal object HayRadioMini {
                 override fun onPlay(){play()};override fun onPause(){pause()};override fun onStop(){close()}
                 override fun onSkipToNext(){step(1)};override fun onSkipToPrevious(){step(-1)}
             })
+            setPlaybackToLocal(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build())
             isActive=true
         }}.getOrNull()?.also{session=it}
         if(media!=null)runCatching{
-            media.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,item.name.take(120)).putString(MediaMetadata.METADATA_KEY_ARTIST,nowPlaying).build())
+            media.setMetadata(MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE,trackTitle.ifBlank{item.name}.take(160))
+                .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE,item.name.take(120))
+                .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE,nowPlaying.take(160))
+                .apply{
+                    if(trackArtist.isNotBlank())putString(MediaMetadata.METADATA_KEY_ARTIST,trackArtist)
+                    if(trackAlbum.isNotBlank())putString(MediaMetadata.METADATA_KEY_ALBUM,trackAlbum)
+                }.build())
             media.setPlaybackState(PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS)
                 .setState(if(playing)PlaybackState.STATE_PLAYING else if(requested)PlaybackState.STATE_BUFFERING else PlaybackState.STATE_PAUSED,PlaybackState.PLAYBACK_POSITION_UNKNOWN,if(playing)1f else 0f).build())
         }
@@ -448,31 +478,13 @@ internal object HayRadioMini {
     }
     var alarmStatus by remember { mutableStateOf(HayRadioAlarm.description(context)) }
     var alarmPicker by remember { mutableStateOf(false) }
-    var showMeter by remember { mutableStateOf(false) }
-    var measuredLevel by remember { mutableFloatStateOf(-1f) }
-    val meterPermission=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()){showMeter=it}
-    LaunchedEffect(showMeter,HayRadioMini.audioSessionId,HayRadioMini.playing,HayRadioMini.night,collapsed){
-        measuredLevel=-1f
-        if(collapsed||!showMeter||!HayRadioMini.playing||HayRadioMini.night||HayRadioMini.audioSessionId<=0)return@LaunchedEffect
-        if(context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return@LaunchedEffect
-        val visualizer=runCatching{android.media.audiofx.Visualizer(HayRadioMini.audioSessionId)}.getOrNull()?:return@LaunchedEffect
-        try {
-            val waveform=ByteArray(android.media.audiofx.Visualizer.getCaptureSizeRange().first())
-            if(visualizer.setCaptureSize(waveform.size)!=android.media.audiofx.Visualizer.SUCCESS)return@LaunchedEffect
-            if(visualizer.setEnabled(true)!=android.media.audiofx.Visualizer.SUCCESS)return@LaunchedEffect
-            while(true){
-                if(visualizer.getWaveForm(waveform)==android.media.audiofx.Visualizer.SUCCESS){
-                    measuredLevel=(kotlin.math.sqrt(waveform.sumOf { sample->
-                        val scaled=((sample.toInt() and 255)-128)/128.0
-                        scaled*scaled
-                    }/waveform.size)*2).toFloat().coerceIn(0f,1f)
-                }else measuredLevel=-1f
-                delay(250L)
-            }
-        }catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
-        catch(_:Exception){measuredLevel=-1f}
-        finally{runCatching{visualizer.setEnabled(false)};runCatching{visualizer.release()}}
+    var showMeter by remember(item.sourceId,item.id) { mutableStateOf(false) }
+    var limiterOptIn by remember(item.sourceId,item.id) { mutableStateOf(false) }
+    val meterPermission=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()){
+        showMeter=it&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN
     }
+    val spectrum=rememberHaySessionSpectrum(HayRadioMini.audioSessionId,showMeter,HayRadioMini.playing,!collapsed&&!HayRadioMini.night)
+    val limiter=rememberHaySessionLimiter(HayRadioMini.audioSessionId,HayRadioMini.audioChannels,limiterOptIn&&HayRadioMini.night,HayRadioMini.playing)
     val alarmPermission=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()){ granted ->
         if(granted)alarmPicker=true else alarmStatus="Bildirim izni gerekli"
     }
@@ -536,7 +548,7 @@ internal object HayRadioMini {
                     RadioStationLogo(item,accent,44.dp)
                     RadioStationText(item,ink,mutedInk,accent,Modifier.weight(1.4f).padding(horizontal=6.dp))
                     RadioDivider(theme.border1)
-                    RadioActivityIndicator(HayRadioMini.playing&&!HayRadioMini.night,measuredLevel,accent,Modifier.width(64.dp).height(32.dp))
+                    RadioActivityIndicator(HayRadioMini.playing&&!HayRadioMini.night,spectrum.frame,accent,Modifier.width(64.dp).height(32.dp))
                     RadioDivider(theme.border1)
                     RadioTransport(ink,accent,small=true)
                     RadioIcon(if(HayRadioMini.favorite)Icons.Rounded.Star else Icons.Rounded.StarBorder,"Favori",ink,accent,
@@ -555,7 +567,7 @@ internal object HayRadioMini {
                         RadioStationText(item,ink,mutedInk,accent,Modifier.weight(1f).padding(start=10.dp),metadata=false)
                         RadioIcon(Icons.Rounded.Settings,"Radyo ayarları",ink,accent,onClick={settings=true},small=true)
                     }
-                    RadioActivityIndicator(HayRadioMini.playing&&!HayRadioMini.night,measuredLevel,accent,
+                    RadioActivityIndicator(HayRadioMini.playing&&!HayRadioMini.night,spectrum.frame,accent,
                         Modifier.fillMaxWidth().height(57.dp))
                     if(HayRadioMini.nowPlaying.isNotBlank()){
                         Text(HayRadioMini.nowPlaying,color=ink,maxLines=2,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
@@ -613,13 +625,23 @@ internal object HayRadioMini {
             Row{HayTvTextButton(onClick={HayRadioMini.adjust(-.05f)}){Text("Azalt")};HayTvTextButton(onClick={HayRadioMini.adjust(.05f)}){Text("Artır")}}
             Row(verticalAlignment=Alignment.CenterVertically){Text("Gece modu",Modifier.weight(1f));Switch(checked=HayRadioMini.night,onCheckedChange=HayRadioMini::changeNightMode,modifier=Modifier.hayTvFocusOutline())}
             Row(verticalAlignment=Alignment.CenterVertically){
-                Text(if(showMeter&&measuredLevel<0f)"Ses ölçer • cihaz desteği aranıyor" else "Gerçek ses ölçer",Modifier.weight(1f),fontSize=12.sp)
+                Text(spectrum.status,Modifier.weight(1f),fontSize=12.sp)
                 Switch(checked=showMeter,onCheckedChange={enabled->
                     if(!enabled)showMeter=false
+                    else if(AdvancedPrefs.get(context).profile!=HayalProfile.MAIN)showMeter=false
                     else if(context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED)showMeter=true
                     else meterPermission.launch(android.Manifest.permission.RECORD_AUDIO)
                 },modifier=Modifier.hayTvFocusOutline())
             }
+            if(showMeter)RadioActivityIndicator(HayRadioMini.playing&&!HayRadioMini.night,spectrum.frame,accent,Modifier.fillMaxWidth().height(50.dp))
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Column(Modifier.weight(1f)){Text("Gece tepe sınırlayıcı");Text(limiter,fontSize=11.sp)}
+                Switch(checked=limiterOptIn,enabled=HayRadioMini.night,onCheckedChange={limiterOptIn=it&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN},modifier=Modifier.hayTvFocusOutline())
+            }
+            Text("Cihaz desteklerse yalnız bu radyo oturumundaki yüksek tepeleri azaltır; codec DRC veya mutlak ses güvenliği değildir. %25 gece ses sınırı ayrıca korunur.",fontSize=11.sp)
+            if(HayRadioMini.trackArtist.isNotBlank())Text("Sanatçı: ${HayRadioMini.trackArtist}",fontSize=12.sp)
+            if(HayRadioMini.trackAlbum.isNotBlank())Text("Albüm: ${HayRadioMini.trackAlbum}",fontSize=12.sp)
+            HaySessionOutputPanel(music=true)
             HayTvTextButton(onClick={
                 queueOpen=!queueOpen;queueItems=HayRadioMini.allowedQueue();queuePage=0
             }){Text(if(queueOpen)"İstasyon sırasını gizle" else "İstasyon sırası • ${queueItems.size}")}
@@ -775,24 +797,25 @@ internal object HayRadioMini {
     }
 }
 
-/** Measured session-local amplitude after opt-in; otherwise a static decorative playback indicator. */
-@Composable private fun RadioActivityIndicator(active:Boolean,measuredLevel:Float,accent:Color,modifier:Modifier=Modifier){
-    val measured=measuredLevel>=0f&&active
-    val amount=if(active){if(measured)measuredLevel else .48f}else 0f
+/** FFT bars are measured; otherwise show an explicitly static playback symbol, not a fake spectrum. */
+@Composable private fun RadioActivityIndicator(active:Boolean,frame:HaySessionSpectrum?,accent:Color,modifier:Modifier=Modifier){
+    val measured=active&&frame!=null
     Column(modifier,horizontalAlignment=Alignment.CenterHorizontally){
         Canvas(Modifier.weight(1f).fillMaxWidth()){
-            val count=27
-            val spacing=size.width/count
-            for(i in 0 until count){
-                val envelope=.23f+.77f*(1f-kotlin.math.abs(i-count/2f)/(count/2f))
-                val pattern=.4f+.6f*((i*7)%11)/10f
-                val height=(size.height*(.12f+amount*.84f*envelope*pattern)).coerceAtLeast(2.dp.toPx())
-                val width=(spacing*.52f).coerceAtLeast(1f)
-                drawRoundRect(accent.copy(alpha=if(active).75f+.25f*pattern else .30f),
-                    topLeft=Offset(spacing*i+(spacing-width)/2f,(size.height-height)/2f),
-                    size=Size(width,height),cornerRadius=CornerRadius(width/2f,width/2f))
+            if(measured&&frame!=null){
+                val count=frame.bands.size
+                val spacing=size.width/count
+                frame.bands.forEachIndexed{i,amount->
+                    val h=(size.height*amount.coerceIn(0f,1f)).coerceAtLeast(2.dp.toPx())
+                    val w=(spacing*.64f).coerceAtLeast(1f)
+                    drawRoundRect(accent,topLeft=Offset(spacing*i+(spacing-w)/2f,size.height-h),size=Size(w,h),cornerRadius=CornerRadius(w/2f,w/2f))
+                }
+            }else{
+                val w=(size.width*.42f).coerceAtLeast(1f)
+                val h=(size.height*.16f).coerceAtLeast(2.dp.toPx())
+                drawRoundRect(accent.copy(alpha=if(active).8f else .3f),topLeft=Offset((size.width-w)/2,(size.height-h)/2),size=Size(w,h),cornerRadius=CornerRadius(h/2,h/2))
             }
         }
-        if(measured)Text("Ses düzeyi",color=accent,fontSize=9.sp,maxLines=1)
+        Text(if(measured)"Spektrum" else if(active)"Yayın açık" else "Beklemede",color=accent,fontSize=9.sp,maxLines=1)
     }
 }
