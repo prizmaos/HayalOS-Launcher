@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -426,8 +427,11 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
     val settingsRepository = remember { HayalSettingsRepository(ctx) }
     val cfg = remember { Cfg(prefs, settingsRepository) }
     val store = remember { Store(prefs, ctx) }
-    DisposableEffect(store) { onDispose { store.close() } }
+    DisposableEffect(store) { onDispose { HayTvPhoneRemote.updateLayoutOwnerMode(false); store.close() } }
     val advanced = remember { AdvancedPrefs.get(ctx) }
+    SideEffect {
+        HayTvPhoneRemote.updateLayoutOwnerMode(advanced.profile == HayalProfile.MAIN && !store.guestMode && HayalSections.enabled(ctx, "cast"))
+    }
     val live = remember { Live() }
     // Tek zamanlayıcı sahibi: ekran değişse de çalışan launcher oturumu boyunca alarm sürer.
     val timerEnd = live.timerEnd
@@ -1474,7 +1478,8 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
                 "phone_edit", "haycast" -> HayalCenterShell(ui, "haycast") {
                     PhoneEditCenterPage(
                         onBack = { page = if (page == "phone_edit") settingsSubpageReturnPage else "home" },
-                        onOpenMedia = { uri -> if(uri.startsWith("content://") && HayBookLibrary.isBookUri(ctx,android.net.Uri.parse(uri))) { pendingBookUri=uri;page="haybook" } else { pendingSharedMedia=uri;page="haytv" } }
+                        onOpenMedia = { uri -> if(uri.startsWith("content://") && HayBookLibrary.isBookUri(ctx,android.net.Uri.parse(uri))) { pendingBookUri=uri;page="haybook" } else { pendingSharedMedia=uri;page="haytv" } },
+                        layoutOwnerAllowed = { advanced.profile == HayalProfile.MAIN && !store.guestMode && HayalSections.enabled(ctx, "cast") }
                     )
                 }
                 "haybook" -> if(HayBookChildMode.restricted(ctx)){
