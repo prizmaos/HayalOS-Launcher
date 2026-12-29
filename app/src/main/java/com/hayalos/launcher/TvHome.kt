@@ -3746,7 +3746,7 @@ private fun MosaicContentShelf(
         onDispose{p.unregisterOnSharedPreferenceChangeListener(listener)}
     }
     var statusBadges by remember(statusProfile,statusEnabled){mutableStateOf<Map<MosaicMediaEntry,MediaShelfStatusPolicy.Label>>(emptyMap())}
-    LaunchedEffect(statusProfile,statusEnabled,filteredEntries,selectedMediaDetails==null,recordingBadgeRevision) {
+    LaunchedEffect(statusProfile,statusEnabled,entries,filteredEntries,selectedMediaDetails==null,recordingBadgeRevision) {
         if(!statusEnabled){statusBadges=emptyMap();return@LaunchedEffect}
         val loaded=withContext(Dispatchers.IO){
             if(AdvancedPrefs.get(shelfContext).profile!=statusProfile)return@withContext emptyMap()
@@ -3757,13 +3757,15 @@ private fun MosaicContentShelf(
                 .filter{HayTvSourceConsent.builtInAllowed(shelfContext,it)}).map{it.id}.toSet()
             val now=System.currentTimeMillis()
             val recording=if(statusProfile==HayalProfile.MAIN)HayTvScheduledRecording.plans(shelfContext).filter{it.active&&it.phase=="recording"&&now in it.start until it.end&&it.sourceId.isNotBlank()&&it.itemId.isNotBlank()}.map{it.sourceId to it.itemId}.toSet()else emptySet()
+            fun eligible(item:MosaicMediaEntry)=item.kind in setOf("movie","series","live")&&(item.sourceId.isBlank()||(item.sourceId in approved&&"${item.sourceId}|${item.sourceItemId}" !in locks))
+            fun identity(item:MosaicMediaEntry)=HomeShelfEvidence.fingerprint(item.sourceId,item.sourceItemId.ifBlank{item.id},item.kind)
+            val newIds=if(statusProfile==HayalProfile.MAIN&&entries.size<=HomeShelfEvidence.MAX_IDS)HomeShelfEvidence.readAndObserve(shelfContext,homeTheme.id,shelfId,entries.asSequence().filter(::eligible).mapNotNull(::identity).toSet(),now)else emptySet()
             filteredEntries.take(256).mapNotNull{item->
-                if(item.kind !in setOf("movie","series","live") || item.sourceId.isNotBlank() &&
-                    (item.sourceId !in approved || "${item.sourceId}|${item.sourceItemId}" in locks))return@mapNotNull null
+                if(!eligible(item))return@mapNotNull null
                 val listKey=item.kind+"|"+item.id
                 fun flag(name:String)=MediaDetailListPolicy.key(statusProfile.name,name,listKey)?.let{detailPrefs.getBoolean(it,false)}?:false
                 val watched=history[item.sourceId to item.sourceItemId]
-                MediaShelfStatusPolicy.label(flag("fav"),item.kind!="live"&&flag("watch"),watched?.positionMs?:0,watched?.durationMs?:0,(item.sourceId to item.sourceItemId) in recording)?.let{item to it}
+                MediaShelfStatusPolicy.label(flag("fav"),item.kind!="live"&&flag("watch"),watched?.positionMs?:0,watched?.durationMs?:0,(item.sourceId to item.sourceItemId) in recording,identity(item)?.let{it in newIds}==true)?.let{item to it}
             }.toMap()
         }
         if(AdvancedPrefs.get(shelfContext).profile==statusProfile)statusBadges=loaded
@@ -4158,6 +4160,7 @@ private fun MosaicContentShelf(
                         }
                         var posterModel by remember(item.id, item.artwork) { mutableStateOf(item.artwork) }
                         var posterFailed by remember(item.id, item.artwork) { mutableStateOf(item.artwork.isBlank()) }
+                        var actualArtworkError by remember(item.id,item.artwork){mutableStateOf(false)}
                         LaunchedEffect(item.id, item.artwork, item.kind, item.title, item.releaseYear, item.imdbId, posterFailed) {
                             if (posterFailed && item.kind in setOf("movie", "series") && posterModel == item.artwork) {
                                 val replacement = try {
@@ -4170,6 +4173,7 @@ private fun MosaicContentShelf(
                                 if (replacement.isNotBlank() && replacement != posterModel) {
                                     posterModel = replacement
                                     posterFailed = false
+                                    actualArtworkError=false
                                 }
                             }
                         }
@@ -4241,14 +4245,17 @@ private fun MosaicContentShelf(
                             if(item.kind=="live"){
                                 Column(Modifier.fillMaxSize().padding(horizontal=5.dp,vertical=3.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(3.dp)){
                                     Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(5.dp)).background((if (homeTheme.light) Color.Black else Color.White).copy(alpha=.07f)),contentAlignment=Alignment.Center){
-                                        if(item.artwork.isNotBlank())AsyncImage(model=item.artwork,contentDescription=item.title,modifier=Modifier.fillMaxSize().padding(3.dp),contentScale=androidx.compose.ui.layout.ContentScale.Fit)
+                                        if(item.artwork.isNotBlank())AsyncImage(model=item.artwork,contentDescription=item.title,modifier=Modifier.fillMaxSize().padding(3.dp),contentScale=androidx.compose.ui.layout.ContentScale.Fit,onError={actualArtworkError=true},onSuccess={actualArtworkError=false})
                                         else Icon(Icons.Rounded.LiveTv,null,tint=homeFocus(homeTheme),modifier=Modifier.size(20.dp))
                                         if(previewFocused&&livePreviewUrl!=null)SilentLiveCardPreview(livePreviewUrl!!,Modifier.fillMaxSize())
+                                        if(statusEnabled&&livePreviewUrl==null)MediaShelfStatusPolicy.artworkFailure(statusBadges[item],actualArtworkError)?.let{status->
+                                            Text(status.text,Modifier.align(Alignment.TopEnd).padding(2.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xE61B2230)).padding(horizontal=4.dp,vertical=2.dp).then(homeStatusReactionModifier(status.description)).semantics{contentDescription=status.description}.testTag("home_media_status_badge"),color=Color.White,fontSize=8.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                        }
                                     }
                                     Text(item.title,color=if(foregroundCustomized)Color(itemAppearance.foreground)else if(shelfAppearance.cardTextColor==9)homeInk(homeTheme)else titleTextPalette[shelfAppearance.cardTextColor],fontSize=if(compact)9.sp else 12.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis,textAlign=androidx.compose.ui.text.style.TextAlign.Center,modifier=Modifier.fillMaxWidth())
                                 }
                             }else{
-                            if (posterModel.isNotBlank()&&!posterFailed) AsyncImage(model = posterModel, contentDescription = item.title,onError={posterFailed=true},
+                            if (posterModel.isNotBlank()&&!posterFailed) AsyncImage(model = posterModel, contentDescription = item.title,onError={posterFailed=true;actualArtworkError=true},onSuccess={actualArtworkError=false},
                                 modifier = Modifier.fillMaxSize().graphicsLayer { val zoom = 0.8f + itemAppearance.artworkZoom.coerceIn(0, 4) * 0.1f; scaleX = zoom; scaleY = zoom }, alignment = androidx.compose.ui.BiasAlignment((itemAppearance.artworkPositionX.coerceIn(0, 4) - 2) * 0.5f, (itemAppearance.artworkPositionY.coerceIn(0, 4) - 2) * 0.5f), contentScale = when (itemAppearance.artworkFit) {
                                     1 -> androidx.compose.ui.layout.ContentScale.Crop
                                     2 -> androidx.compose.ui.layout.ContentScale.Fit
@@ -4269,7 +4276,7 @@ private fun MosaicContentShelf(
                             } else if (shelfAppearance.cardOverlay && (item.kind != "live" || item.artwork.isBlank())) {
                                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
                             }
-                            if(statusEnabled && trailerVideoId==null && livePreviewUrl==null && itemAppearance.textPositionY!=0)statusBadges[item]?.let{status->
+                            if(statusEnabled && trailerVideoId==null && livePreviewUrl==null && itemAppearance.textPositionY!=0)MediaShelfStatusPolicy.artworkFailure(statusBadges[item],actualArtworkError)?.let{status->
                                 Text(status.text,
                                     Modifier.align(Alignment.TopEnd).padding(3.dp)
                                         .clip(RoundedCornerShape(5.dp)).background(Color(0xE61B2230))
