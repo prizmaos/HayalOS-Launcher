@@ -271,6 +271,7 @@ fun WallpaperCenterPage(ui: UiCtx, onBack: () -> Unit) {
     var showWallpaperSchedule by remember { mutableStateOf(false) }
     var showSectionWallpapers by remember { mutableStateOf(false) }
     var showAtmosphere by remember { mutableStateOf(false) }
+    var showSmartBackdrop by remember { mutableStateOf(false) }
     var frameTarget by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(ctx) { WallpaperFramePrefs.refresh(ctx) }
     val categories = remember { FreeWallpaperCatalog.categories(ctx) }
@@ -420,6 +421,7 @@ fun WallpaperCenterPage(ui: UiCtx, onBack: () -> Unit) {
                     GlassButton("Zamanlama", Icons.Rounded.Image) { showWallpaperSchedule = true }
                     GlassButton("Bölüm arka planları", Icons.Rounded.Image) { showSectionWallpapers = true }
                     GlassButton("Canlı atmosfer", Icons.Rounded.Image) { showAtmosphere = true }
+                    if(videoOwner&&videoTheme!=null)GlassButton("Akıllı bulanıklık",Icons.Rounded.Image){showSmartBackdrop=true}
                     if(videoOwner&&videoTheme!=null){
                         GlassButton(if(videoBusy)"Video hazırlanıyor…" else "Yerel video seç", Icons.Rounded.PhotoLibrary){
                             if(!videoBusy)videoPicker.launch(arrayOf("video/*"))
@@ -457,6 +459,7 @@ fun WallpaperCenterPage(ui: UiCtx, onBack: () -> Unit) {
     if (showWallpaperSchedule) WallpaperScheduleDialog { showWallpaperSchedule = false }
     if (showSectionWallpapers) SectionWallpaperDialog { showSectionWallpapers = false }
     if (showAtmosphere) SceneAtmosphereDialog { showAtmosphere = false }
+    if(showSmartBackdrop&&videoOwner&&videoTheme!=null)SmartBackdropDialog(videoTheme,ui.store.guestMode){showSmartBackdrop=false}
     LaunchedEffect(uri, frameTarget) { if (frameTarget != null && frameTarget != uri) frameTarget = null }
     val framePreview = preview
     frameTarget?.takeIf { it == uri && it == WallpaperState.uri }?.let { target ->

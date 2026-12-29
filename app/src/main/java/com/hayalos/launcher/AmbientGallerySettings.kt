@@ -45,11 +45,20 @@ internal fun AmbientGallerySettingsPage(ui: UiCtx, onBack: () -> Unit) {
     val theme = LocalTheme.current
     val context = LocalContext.current
     var options by remember { mutableStateOf(AmbientGalleryPrefs.load(context)) }
-    var photos by remember { mutableStateOf(AmbientGalleryPrefs.photos(context)) }
+    val owner=AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&!ui.store.guestMode
+    var photos by remember(owner) { mutableStateOf(if(owner)AmbientGalleryPrefs.photos(context)else emptyList()) }
     var message by remember { mutableStateOf("") }
+    var folder by remember(owner){mutableStateOf(if(owner)GalleryFolderSource.selected(context)else null)}
+    val folderPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){selected->
+        if(selected!=null&&owner){
+            val ok=GalleryFolderSource.choose(context,selected)
+            folder=GalleryFolderSource.selected(context)
+            message=if(ok)"Klasör seçildi. Galeri açıkken 30 saniyede bir fotoğraf listesi güncellenir."else"Klasör izni alınamadı."
+        }
+    }
     fun update(next: GalleryOptions) { options = next; AmbientGalleryPrefs.save(context, next) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { selected ->
-        if (selected.isNotEmpty()) {
+        if (selected.isNotEmpty()&&owner&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&!ui.store.guestMode) {
             val count = AmbientGalleryPrefs.addPhotos(context, selected)
             photos = AmbientGalleryPrefs.photos(context)
             message = if (count == 0) "Yeni fotoğraf eklenemedi: izin, tekrar veya 30 fotoğraf sınırını kontrol et." else "${count} fotoğraf eklendi. Yalnızca cihazda saklanır."
@@ -88,7 +97,14 @@ internal fun AmbientGallerySettingsPage(ui: UiCtx, onBack: () -> Unit) {
         }
         Panel(Modifier.fillMaxWidth(), "Kişisel fotoğraflar • ${photos.size}/${AmbientGalleryPolicy.MAX_PHOTOS}") {
             Text("İzin verdiğin fotoğraflar okunur; dosyalar kopyalanmaz veya yüklenmez. Silinen veya izni kaldırılan görseller yerine yerel sanat gösterilir.", color = homeMuted(theme), fontSize = 12.sp)
-            GlassButton("Fotoğraf ekle", Icons.Rounded.PhotoLibrary, enabled = photos.size < AmbientGalleryPolicy.MAX_PHOTOS) { picker.launch(arrayOf("image/*")) }
+            if(owner){
+                GlassButton(if(folder!=null)"İzlenen klasörü değiştir"else"Fotoğraf klasörü seç",Icons.Rounded.PhotoLibrary){folderPicker.launch(null)}
+                if(folder!=null)GlassButton("Klasör izlemeyi kaldır",Icons.Rounded.Delete){
+                    if(GalleryFolderSource.clear(context)){folder=null;message="Klasör listeden ayrıldı; cihazdaki dosyalara dokunulmadı."}
+                }
+                Text("Seçilen klasörün yalnız doğrudan fotoğraf dosyaları, manuel fotoğraflarla birlikte en fazla 30 görsel olarak kullanılır. Galeri durduğunda tarama da durur.",color=homeMuted(theme),fontSize=11.sp)
+            }
+            GlassButton("Fotoğraf ekle", Icons.Rounded.PhotoLibrary, enabled = owner&&photos.size < AmbientGalleryPolicy.MAX_PHOTOS) { picker.launch(arrayOf("image/*")) }
             if (photos.isEmpty()) Text("Henüz fotoğraf yok. Fotoğraf görünümünde özgün sanat gösterilir.", color = homeMuted(theme), fontSize = 12.sp)
             photos.forEach { value ->
                 val name by produceState("Fotoğraf", value) {
@@ -99,7 +115,7 @@ internal fun AmbientGallerySettingsPage(ui: UiCtx, onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text(name, Modifier.weight(1f), color = homeInk(theme), fontSize = 12.sp, maxLines = 2)
                     GlassButton("Listeden çıkar", Icons.Rounded.Delete, contentId = "gallery.photo.${value.hashCode()}") {
-                        AmbientGalleryPrefs.removePhoto(context, value); photos = AmbientGalleryPrefs.photos(context)
+                        if(owner&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&!ui.store.guestMode){AmbientGalleryPrefs.removePhoto(context, value); photos = AmbientGalleryPrefs.photos(context)}
                     }
                 }
             }

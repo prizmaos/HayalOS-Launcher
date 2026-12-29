@@ -184,7 +184,10 @@ internal class AmbientGalleryView(
     private val onExit: () -> Unit
 ) : View(context) {
     private val theme = AmbientGalleryPrefs.theme(context)
-    private val photos = AmbientGalleryPrefs.photos(context)
+    private var photos = GalleryFolderSource.manual(context)
+    private var folderJob:Job?=null
+    private var folderSignal:android.os.CancellationSignal?=null
+    private var lastFolderScan=-30_000L
     private var photoOrder=AmbientGalleryPolicy.photoOrder(photos.size,options.photoOrder,0L)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val lowMemory = options.lowMemory || (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
@@ -205,8 +208,14 @@ internal class AmbientGalleryView(
             if (AmbientGalleryPolicy.elapsedMinutesReached(elapsed, options.exitMinutes)) {
                 stop(); onExit(); return
             }
-            if (!blackout()) updateSlide()
-            else if (photo != null || loadJob != null) clearPhoto()
+            if(!GalleryFolderSource.owner(context)&&photos.isNotEmpty()){photos=emptyList();photoOrder=emptyList();slide=-1;clearPhoto()}
+            if (!blackout()){
+                refreshPhotosIfDue()
+                updateSlide()
+            }else{
+                stopFolderScan()
+                if(photo!=null||loadJob!=null)clearPhoto()
+            }
             invalidate()
             postDelayed(this, 1000L)
         }
@@ -215,11 +224,36 @@ internal class AmbientGalleryView(
     fun start() {
         if (running) return
         running = true; start = SystemClock.elapsedRealtime(); elapsed = 0L; slide = -1
+        photos=GalleryFolderSource.manual(context);lastFolderScan=-30_000L
         photoOrder=AmbientGalleryPolicy.photoOrder(photos.size,options.photoOrder,start)
         removeCallbacks(tick); post(tick)
     }
     fun stop() {
-        running = false; removeCallbacks(tick); clearPhoto()
+        running = false; removeCallbacks(tick);stopFolderScan();clearPhoto()
+    }
+    private fun stopFolderScan(){
+        folderSignal?.cancel();folderSignal=null;folderJob?.cancel();folderJob=null
+    }
+    private fun refreshPhotosIfDue(){
+        if(options.mode !in setOf(GalleryMode.PHOTOS,GalleryMode.MIX)||!GalleryFolderSource.owner(context)||
+            folderJob?.isActive==true||elapsed-lastFolderScan<30_000L)return
+        lastFolderScan=elapsed
+        val signal=android.os.CancellationSignal()
+        folderSignal=signal
+        folderJob=scope.launch{
+            val updated=withContext(Dispatchers.IO){
+                val manual=GalleryFolderSource.manual(context)
+                val folder=if(manual.size<AmbientGalleryPolicy.MAX_PHOTOS)GalleryFolderSource.scan(context,signal)else emptyList()
+                GalleryFolderPolicy.combined(manual,folder)
+            }
+            if(running&&!blackout()&&!signal.isCanceled&&GalleryFolderSource.owner(context)&&updated!=photos){
+                photos=updated
+                photoOrder=AmbientGalleryPolicy.photoOrder(photos.size,options.photoOrder,start)
+                if(requested?.let{it !in updated}==true)clearPhoto()
+                slide=-1;updateSlide();invalidate()
+            }
+            if(folderSignal===signal)folderSignal=null
+        }
     }
     private fun clearPhoto() {
         loadJob?.cancel(); loadJob = null; requested = null
@@ -236,7 +270,11 @@ internal class AmbientGalleryView(
         clearPhoto()
         requested = path
         if (path != null) loadJob = scope.launch {
-            val loaded = withContext(Dispatchers.IO) { decodeGalleryPhoto(context, Uri.parse(path), if (lowMemory) 1280 else 1920) }
+            val loaded = withContext(Dispatchers.IO) {
+                if(!GalleryFolderSource.stillAuthorized(context,path))null else decodeGalleryPhoto(context, Uri.parse(path), if (lowMemory) 1280 else 1920)?.let{bitmap->
+                    if(GalleryFolderSource.stillAuthorized(context,path))bitmap else {bitmap.recycle();null}
+                }
+            }
             if (requested == path && running && !blackout()) {
                 photo = loaded; photoFailed = loaded == null; invalidate()
             } else loaded?.recycle()
@@ -264,7 +302,7 @@ internal class AmbientGalleryView(
         if (options.frame == GalleryFrame.MAT) {
             paint.color = Color.rgb(222, 213, 194); canvas.drawRect(outer, paint); outer.inset(short*.043f, short*.043f)
         }
-        val bmp = photo
+        val bmp = photo.takeIf{GalleryFolderSource.owner(context)}
         if (bmp != null && !bmp.isRecycled) {
             val scale = min(outer.width()/bmp.width, outer.height()/bmp.height)
             val rw = bmp.width*scale; val rh = bmp.height*scale

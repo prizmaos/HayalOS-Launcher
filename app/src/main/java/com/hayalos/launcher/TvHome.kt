@@ -4498,8 +4498,10 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
     val homeContext = LocalContext.current
     val sections = remember(theme.id, homeContext) { UnifiedHomeSections(homeContext, theme.id) }
     val homeMotion=rememberHomeMotionSettings(theme.id)
+    val smartBackdrop=rememberSmartBackdrop(theme.id)
+    val backdropLowRam=remember(homeContext){(homeContext.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice==true}
     val motionActive=homeMotionAllowed()
-    val focusTracker=if(motionActive&&(homeMotion.parallaxDp>0||homeMotion.menu==HomeMotionPolicy.Menu.AUTO))
+    val focusTracker=if(motionActive&&(homeMotion.parallaxDp>0||homeMotion.menu==HomeMotionPolicy.Menu.AUTO||smartBackdrop.mode==SmartBackdropPolicy.Mode.ADAPTIVE))
         remember(theme.id){HomeFocusTracker()}else null
     var editHome by remember { mutableStateOf(false) }
     var showSearchAppearance by remember { mutableStateOf(false) }
@@ -4569,10 +4571,16 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
         val referenceFrameX = when(theme.id){"skin-eclipse-orbit","skin-terra-atelier","skin-sky-cloud","skin-neon-circuit","skin-grand-theater" -> (maxWidth*(34f/1280f)-14.dp).coerceAtLeast(0.dp);"skin-islamic"->18.dp;"skin-nature"->10.dp;"skin-space"->8.dp;else->0.dp}
         val referenceFrameY = when(theme.id){"skin-eclipse-orbit","skin-terra-atelier","skin-sky-cloud","skin-neon-circuit","skin-grand-theater" -> (maxHeight*(12f/720f)-6.dp).coerceAtLeast(0.dp);"skin-islamic"->8.dp;"skin-nature"->5.dp;"skin-space"->5.dp;else->0.dp}
         val canvasWidth = (maxWidth - artSidebarWidth - novaWidth - referenceFrameX*2).coerceAtLeast(1.dp)
-        if(backgroundAppearance.backgroundPack==0&&backgroundAppearance.background==0x332A3548)
-            HomeParallaxLayer(focusTracker,homeMotion.parallaxDp,homeMotion.duration,.30f){UnifiedHomeBackdrop(theme)}
-        HomeParallaxLayer(focusTracker,homeMotion.parallaxDp,homeMotion.duration,.65f){SectionWallpaperLayer("home")}
+        val backdropEffect=SmartBackdropPolicy.effect(smartBackdrop,focusTracker?.region,
+            editHome||showSearchAppearance||showTopMenuAppearance||showTopMenuActions||showHomeIconAppearance||showBackgroundAppearance||showDockContainerAppearance,
+            android.os.Build.VERSION.SDK_INT>=31&&!backdropLowRam&&LocalDecorativeMotionEnabled.current)
+        SmartBackdropStaticArtLayer(backdropEffect){
+            if(backgroundAppearance.backgroundPack==0&&backgroundAppearance.background==0x332A3548)
+                HomeParallaxLayer(focusTracker,homeMotion.parallaxDp,homeMotion.duration,.30f){UnifiedHomeBackdrop(theme)}
+            HomeParallaxLayer(focusTracker,homeMotion.parallaxDp,homeMotion.duration,.65f){SectionWallpaperLayer("home")}
+        }
         LocalVideoWallpaperLayer(theme.id,motionActive,ui.store.guestMode)
+        SmartBackdropDim(backdropEffect)
         HomeParallaxLayer(focusTracker,homeMotion.parallaxDp,homeMotion.duration,1f){
             SceneAtmosphereLayer("home")
             if(focusTracker!=null&&homeMotion.parallaxDp>0)HomeParallaxAccent(theme.hues.a)
