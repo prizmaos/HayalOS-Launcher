@@ -157,6 +157,15 @@ class PdfTextService : Service() {
             }
         }
 
+        override fun outlineDocument(sessionId: String): String {
+            val uid=verifyCaller()
+            val session=requireSession(sessionId,uid)
+            return synchronized(session.lock){
+                check(!session.closed){"PDF oturumu kapatılmış."}
+                PdfOutlineReader.read(session.doc)
+            }
+        }
+
         override fun closeDocument(sessionId: String) {
             val uid = verifyCaller()
             val session = sessions[sessionId] ?: return

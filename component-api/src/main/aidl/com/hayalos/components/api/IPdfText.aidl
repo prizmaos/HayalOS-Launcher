@@ -7,4 +7,6 @@ interface IPdfText {
     int pageCount(String sessionId);
     String extractPage(String sessionId, int pageIndex);
     void closeDocument(String sessionId);
+    // Appended transaction: PDF component v3+ only; v2 text operations retain their IDs.
+    String outlineDocument(String sessionId);
 }

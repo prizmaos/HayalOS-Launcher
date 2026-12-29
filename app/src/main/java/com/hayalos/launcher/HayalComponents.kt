@@ -30,7 +30,7 @@ internal enum class HayalComponent(val pkg: String, val title: String, val asset
     TRANSLATION("com.hayalos.launcher.component.translation", "Çeviri", "HayalOS-Ceviri.apk", "com.hayalos.components.translation.TranslationService"),
     SPEECH("com.hayalos.launcher.component.speech", "Ses tanıma", "HayalOS-Ses-Tanima-v2.apk", "com.hayalos.components.speech.VoskEngine"),
     PDF("com.hayalos.launcher.component.pdf", "PDF metin çıkarma (PDFBox)", "HayalOS-PDF.apk", "com.hayalos.components.pdf.PdfTextService");
-    val requiredVersion: Long get() = if (this == PDF || this == SPEECH) 2L else 1L
+    val requiredVersion: Long get() = when(this){PDF->3L;SPEECH->2L;else->1L}
     val bundled: Boolean get() = false
     companion object { val optional get() = entries.toList() }
 }
@@ -40,11 +40,21 @@ internal object HayalComponents {
     private fun version(info: android.content.pm.PackageInfo): Long =
         if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
 
-    fun isInstalled(context: Context, component: HayalComponent): Boolean = runCatching {
-        val info = context.packageManager.getPackageInfo(component.pkg, 0)
-        version(info) == component.requiredVersion &&
-            context.packageManager.checkSignatures(context.packageName, component.pkg) == PackageManager.SIGNATURE_MATCH
-    }.getOrDefault(false)
+    private fun signedInstalledVersion(context:Context,component:HayalComponent):Long?=runCatching{
+        val info=context.packageManager.getPackageInfo(component.pkg,0)
+        version(info).takeIf{context.packageManager.checkSignatures(context.packageName,component.pkg)==PackageManager.SIGNATURE_MATCH}
+    }.getOrNull()
+
+    /** PDF v2 remains usable for the original four AIDL methods. v3 adds local outline only. */
+    fun isInstalled(context: Context, component: HayalComponent): Boolean {
+        val installed=signedInstalledVersion(context,component)
+        return installed==component.requiredVersion || component==HayalComponent.PDF&&installed==2L
+    }
+
+    fun isCurrentVersion(context:Context,component:HayalComponent):Boolean =
+        signedInstalledVersion(context,component)==component.requiredVersion
+
+    fun pdfOutlineAvailable(context:Context):Boolean = isCurrentVersion(context,HayalComponent.PDF)
 
     internal fun buildNativeLibrarySearchPath(
         sourceDir: String,
@@ -400,7 +410,8 @@ class ComponentInstallActivity : ComponentActivity() {
         if (::status.isInitialized && !downloading) refresh()
     }
     private fun refresh() {
-        val installed = HayalComponents.isInstalled(this, component)
+        val usable = HayalComponents.isInstalled(this, component)
+        val installed = HayalComponents.isCurrentVersion(this, component)
         val lastHistory = HayalComponents.installHistory(this)
             .firstOrNull { it.split('|').getOrNull(1) == component.name }
             ?.substringAfterLast('|')
@@ -410,6 +421,7 @@ class ComponentInstallActivity : ComponentActivity() {
         status.text = buildString {
             append(
                 if (installed) "${component.title} kurulu. Özelliğe geri dönebilirsin."
+                else if(usable) "PDF v2 metin çıkarma için çalışıyor. Gerçek içindekiler için imzalı v3 güncellemesi gerekir."
                 else "${component.title} isteğe bağlıdır. İnternet üzerinden imzalı bileşen APK'sı indirilir ve Android kurulum onayı istenir."
             )
             if (cached) append("\nİndirilen APK bulundu. Kurulumdan önce güncel sürüm, SHA-256 ve imza tekrar doğrulanır.")
@@ -421,14 +433,15 @@ class ComponentInstallActivity : ComponentActivity() {
             !packageManager.canRequestPackageInstalls() -> "Kurulum izni ver"
             cached -> "Doğrula ve kur"
             hasPartial -> "Devam et ve kur"
+            usable -> "İmzalı v3 güncellemesini kur"
             else -> "İndir ve kur"
         }
         install.isEnabled = true
         pauseCancel.visibility = if (downloading) android.view.View.VISIBLE else android.view.View.GONE
-        uninstall.visibility = if (installed) android.view.View.VISIBLE else android.view.View.GONE
+        uninstall.visibility = if (usable) android.view.View.VISIBLE else android.view.View.GONE
     }
     private fun startInstall() {
-        if (HayalComponents.isInstalled(this, component)) { finish(); return }
+        if (HayalComponents.isCurrentVersion(this, component)) { finish(); return }
         if (!packageManager.canRequestPackageInstalls()) {
             runCatching { startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) }
                 .onFailure { status.text = "Android ayarlarından HayalOS için uygulama yükleme izni ver." }
@@ -467,7 +480,7 @@ class ComponentInstallActivity : ComponentActivity() {
                 install.isEnabled = true
                 pauseCancel.visibility = android.view.View.GONE
                 val partial = File(File(cacheDir, "components"), component.asset + ".part.apk")
-                if (!HayalComponents.isInstalled(this@ComponentInstallActivity, component) && partial.isFile && partial.length() > 0L) {
+                if (!HayalComponents.isCurrentVersion(this@ComponentInstallActivity, component) && partial.isFile && partial.length() > 0L) {
                     install.text = "Devam et ve kur"
                 }
             }

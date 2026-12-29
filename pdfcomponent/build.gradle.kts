@@ -11,8 +11,9 @@ android {
         applicationId = "com.hayalos.launcher.component.pdf"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "3.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
         if (signingReady) create("release") {
@@ -46,4 +47,6 @@ dependencies {
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     // PDFBox JPXFilter uses this real JPEG2000 decoder.
     implementation("io.github.michaldvorak-gemalto:jp2-android:1.0.5")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
