@@ -721,6 +721,16 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
                                         }
                                         Text("Yan menülü temalar sabit kalır. Dar yatay menünün açma düğmesi her zaman erişilebilir; otomatik daraltma yalnız odağın içerikte olduğu doğrulanınca çalışır.",color=homeMuted(theme),fontSize=11.sp)
                                     }
+                                    EditorToggleRow(theme,"Yatay dock",settings.dockMenu.title,settings.dockMenu!=HomeMotionPolicy.Menu.PINNED){
+                                        changeMotion(settings.copy(dockMenu=nextValue(HomeMotionPolicy.Menu.entries.toList(),settings.dockMenu)))
+                                    }
+                                    if(settings.dockMenu==HomeMotionPolicy.Menu.AUTO)EditorToggleRow(theme,"Dock daraltma bekleme süresi","${settings.dockHideAfter} sn",true){
+                                        changeMotion(settings.copy(dockHideAfter=nextValue(HomeMotionPolicy.hideSeconds,settings.dockHideAfter)))
+                                    }
+                                    EditorToggleRow(theme,"Raf kenarında yatay odağı tut",if(settings.railBoundary)"Açık" else "Kapalı",settings.railBoundary){
+                                        changeMotion(settings.copy(railBoundary=!settings.railBoundary))
+                                    }
+                                    Text("Dikey dock sabit kalır. Raf kenarı ayarı sağ/sol tuşlarıyla başka rafa atlamayı önler; yukarı/aşağı serbesttir.",color=homeMuted(theme),fontSize=11.sp)
                                 }else Text("Tema hareket ayarı okunamadı.",color=homeMuted(theme),fontSize=11.sp)
                             }
                         }

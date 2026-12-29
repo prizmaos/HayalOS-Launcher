@@ -4096,7 +4096,7 @@ private fun MosaicContentShelf(
                     Modifier.padding(horizontal = 12.dp), color = themeColor(Color(0xFF8F9DB0), LocalTheme.current), fontSize = 8.sp, maxLines = 2)
             }
         } else {
-            androidx.compose.runtime.CompositionLocalProvider(LocalFocusSection provides shelfSection) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalFocusSection provides shelfSection,LocalHomeShelfItemCount provides filteredEntries.size) {
             LazyRow(state = posterRowState, modifier = Modifier.fillMaxWidth().clipToBounds().testTag("home_shelf_catalog_$shelfId"),
                 horizontalArrangement = Arrangement.spacedBy(cardGap)) {
                 itemsIndexed(filteredEntries, key = { _, item -> item.id }) { index, item ->
@@ -4584,7 +4584,7 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
     val smartBackdrop=rememberSmartBackdrop(theme.id)
     val backdropLowRam=remember(homeContext){(homeContext.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice==true}
     val motionActive=homeMotionAllowed()
-    val focusTracker=if(motionActive&&(homeMotion.parallaxDp>0||homeMotion.menu==HomeMotionPolicy.Menu.AUTO||smartBackdrop.mode==SmartBackdropPolicy.Mode.ADAPTIVE))
+    val focusTracker=if(motionActive&&(homeMotion.parallaxDp>0||homeMotion.menu==HomeMotionPolicy.Menu.AUTO||homeMotion.dockMenu==HomeMotionPolicy.Menu.AUTO||smartBackdrop.mode==SmartBackdropPolicy.Mode.ADAPTIVE))
         remember(theme.id){HomeFocusTracker()}else null
     var editHome by remember { mutableStateOf(false) }
     var showSearchAppearance by remember { mutableStateOf(false) }
@@ -4643,6 +4643,14 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
             if(collapsibleHeader&&headerExpanded&&HomeMotionPolicy.canAutoHide(homeMotion.menu,motionActive,focusRegion)){
                 delay(homeMotion.hideAfter*1000L)
                 if(HomeMotionPolicy.canAutoHide(homeMotion.menu,motionActive,focusTracker?.region))headerExpanded=false
+            }
+        }
+        val dockCollapsible=homeMotion.dockMenu!=HomeMotionPolicy.Menu.PINNED&&sections.visible("dock")&&c.wDock.value&&!LocalHideDock.current&&ui.live.dockOrientation!=DockOrientation.VERTICAL
+        var dockExpanded by remember(theme.id,homeMotion.dockMenu,dockCollapsible){mutableStateOf(true)}
+        LaunchedEffect(dockCollapsible,homeMotion.dockMenu,homeMotion.dockHideAfter,focusRegion,dockExpanded,motionActive){
+            if(dockCollapsible&&dockExpanded&&HomeMotionPolicy.canAutoHide(homeMotion.dockMenu,motionActive,focusRegion)){
+                delay(homeMotion.dockHideAfter*1000L)
+                if(HomeMotionPolicy.canAutoHide(homeMotion.dockMenu,motionActive,focusTracker?.region))dockExpanded=false
             }
         }
         val novaNavigation = premiumLayout.sideNavigation && sections.visible("top")
@@ -4851,7 +4859,7 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
                 modifier = Modifier.align(Alignment.CenterHorizontally).testTag("home-radio-top"),
                 viewportWidthDp = radioViewportWidth, viewportHeightDp = radioViewportHeight, forceHorizontal = wantsRadioSide)
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val showDock = sections.visible("dock") && c.wDock.value && !LocalHideDock.current
+                val showDock = sections.visible("dock") && c.wDock.value && !LocalHideDock.current && (!dockCollapsible||dockExpanded)
                 val dockHeight = ((when(theme.id) { "skin-eclipse-orbit","skin-terra-atelier" -> 42; "skin-sky-cloud","skin-neon-circuit","skin-grand-theater","skin-gold-aurora" -> 54; "skin-aurora-glass" -> 34; "skin-obsidian-cinema" -> 34; "skin-solar-luxe" -> 34; "skin-mosaic-pro" -> 84; "skin-ivory-lounge" -> 74; else -> if(theme.isSignatureTheme()) 66 else 60 }) * AdvancedPrefs.get(homeContext).dockRowsFor(theme.id).coerceIn(1, 3) + 8).dp * sections.sizeScale("dock")
                 val verticalDock = showDock && ui.live.dockOrientation == DockOrientation.VERTICAL
                 val rightDock = verticalDock && premiumLayout == PremiumHomeLayout.NOVA_COMMAND
@@ -4920,6 +4928,15 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
                         .testTag("home-radio-side"),
                     viewportWidthDp = radioViewportWidth, viewportHeightDp = radioViewportHeight
                 )
+            }
+            if(dockCollapsible)CompositionLocalProvider(LocalHomeFocusRegion provides "dockToggle"){
+                FocusBox(Modifier.fillMaxWidth().height(28.dp),RoundedCornerShape(8.dp),focusSection="dock",focusKey="home_dock_toggle",onLongClick={editHome=true},onClick={dockExpanded=!dockExpanded}){focused->
+                    Row(Modifier.fillMaxSize().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        Icon(Icons.Rounded.Apps,null,tint=homeFocus(theme),modifier=Modifier.size(16.dp))
+                        Text(if(dockExpanded)"Dock menüsünü daralt" else "Dock menüsünü aç",color=homeInk(theme),fontSize=10.sp,modifier=Modifier.weight(1f))
+                        Text(if(homeMotion.dockMenu==HomeMotionPolicy.Menu.AUTO&&motionActive)"${homeMotion.dockHideAfter} sn" else "Elle",color=homeMuted(theme),fontSize=9.sp)
+                    }
+                }
             }
             if (radioBottom && idleRadio) ScenicRadioIdle(ui,theme,false,Modifier.fillMaxWidth().testTag("home-radio-idle-bottom"))
             else if (radioBottom) HayRadioMiniBar(onExpand = onExpandRadio,

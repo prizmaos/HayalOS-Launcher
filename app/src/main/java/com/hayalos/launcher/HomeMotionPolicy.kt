@@ -9,9 +9,10 @@ internal object HomeMotionPolicy{
     enum class Menu(val title:String){PINNED("Sabit"),MANUAL("Elle aç/kapat"),AUTO("Otomatik daralt")}
     data class Settings(
         val parallaxDp:Int=0,val wave:Boolean=false,val indicator:Boolean=false,
-        val duration:Int=200,val neighborDelay:Int=25,val menu:Menu=Menu.PINNED,val hideAfter:Int=10
+        val duration:Int=200,val neighborDelay:Int=25,val menu:Menu=Menu.PINNED,val hideAfter:Int=10,
+        val dockMenu:Menu=Menu.PINNED,val dockHideAfter:Int=10,val railBoundary:Boolean=false
     ){
-        fun valid()=parallaxDp in strengths&&duration in durations&&neighborDelay in waveDelays&&hideAfter in hideSeconds
+        fun valid()=parallaxDp in strengths&&duration in durations&&neighborDelay in waveDelays&&hideAfter in hideSeconds&&dockHideAfter in hideSeconds
     }
     data class Point(val x:Float,val y:Float)
     data class Span(val left:Float,val width:Float)
@@ -48,10 +49,12 @@ internal object HomeMotionPolicy{
         return if(slow){val n=(previous.slow+1).coerceAtMost(2);Budget(previous.throttled||n>=2,n,0)}
         else{val n=(previous.healthy+1).coerceAtMost(3);Budget(previous.throttled&&n<3,0,n)}
     }
+    fun railEdge(index:Int,count:Int,first:Boolean)=index in 0 until count && (if(first)index==0 else index==count-1)
     fun canAutoHide(mode:Menu,active:Boolean,focusRegion:String?)=mode==Menu.AUTO&&active&&focusRegion=="body"
-    fun encode(s:Settings)=listOf(s.parallaxDp,s.wave,s.indicator,s.duration,s.neighborDelay,s.menu.name,s.hideAfter).joinToString("|")
+    fun encode(s:Settings)=listOf(s.parallaxDp,s.wave,s.indicator,s.duration,s.neighborDelay,s.menu.name,s.hideAfter,s.dockMenu.name,s.dockHideAfter,s.railBoundary).joinToString("|")
     fun decode(raw:String):Settings?=runCatching{
-        val p=raw.split('|');require(p.size==7)
-        Settings(p[0].toInt(),p[1].toBooleanStrict(),p[2].toBooleanStrict(),p[3].toInt(),p[4].toInt(),Menu.valueOf(p[5]),p[6].toInt()).takeIf{it.valid()}
+        val p=raw.split('|');require(p.size in setOf(7,10))
+        Settings(p[0].toInt(),p[1].toBooleanStrict(),p[2].toBooleanStrict(),p[3].toInt(),p[4].toInt(),Menu.valueOf(p[5]),p[6].toInt(),
+            if(p.size==10)Menu.valueOf(p[7])else Menu.PINNED,if(p.size==10)p[8].toInt()else 10,if(p.size==10)p[9].toBooleanStrict()else false).takeIf{it.valid()}
     }.getOrNull()
 }

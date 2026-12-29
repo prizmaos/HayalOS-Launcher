@@ -60,6 +60,13 @@ class HomeMotionAndAddonPolicyTest{
         assertFalse(HomeMotionPolicy.canAutoHide(HomeMotionPolicy.Menu.MANUAL,true,"body"))
     }
 
+    @Test fun newDockAndRailPreferencesKeepLegacyRecords(){
+        val p=HomeMotionPolicy
+        assertEquals(HomeMotionPolicy.Settings(),p.decode("0|false|false|200|25|PINNED|10"))
+        val c=HomeMotionPolicy.Settings(dockMenu=HomeMotionPolicy.Menu.AUTO,dockHideAfter=20,railBoundary=true)
+        assertEquals(c,p.decode(p.encode(c)))
+        assertTrue(p.railEdge(0,5,true));assertTrue(p.railEdge(4,5,false));assertFalse(p.railEdge(2,5,true));assertFalse(p.railEdge(-1,5,true))
+    }
     @Test fun memoryPressureAndFramePacingHaveHysteresis(){
         val p=HomeMotionPolicy
         val slow=List(12){40L};val fast=List(12){16L}

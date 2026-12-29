@@ -50,6 +50,7 @@ internal val LocalHomeMotionSettings=staticCompositionLocalOf{HomeMotionPolicy.S
 internal val LocalHomeMotionActive=staticCompositionLocalOf{false}
 internal val LocalHomeFocusTracker=staticCompositionLocalOf<HomeFocusTracker?>{null}
 internal val LocalHomeFocusRegion=staticCompositionLocalOf{"body"}
+internal val LocalHomeShelfItemCount=staticCompositionLocalOf{0}
 internal class HomeMotionFocusLease{var bounds:Rect?=null}
 
 /** Only actual FocusBox geometry and confirmed focus events may influence a background. */
