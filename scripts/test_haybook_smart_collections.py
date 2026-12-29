@@ -12,7 +12,7 @@ class SmartCollectionsContract(unittest.TestCase):
   self.assertNotIn('http',s.lower())
  def test_metadata_age_search_sort_and_page_reset(self):
   s=(ROOT/'HayBookPage.kt').read_text()
-  for token in ['var age by remember','var smartQuery by remember','var sort by remember','HayBookSmartCollections.Sort','HayBookLibrary.tags(ctx,record)', 'resultPage by remember(format,status,genre,language,favoriteOnly,age,smartQuery,sort)', 'age=null;smartQuery=']:
+  for token in ['var age by remember','var smartQuery by remember','var sort by remember','HayBookSmartCollections.Sort','HayBookLibrary.tags(ctx,record)', 'resultPage by remember(format,status,genre,language,favoriteOnly,age,smartQuery,sort,label,studyProfile)', 'age=null;smartQuery="";label=null;sort=HayBookSmartCollections.Sort.TITLE;facet=""', 'HayBookSmartCollections.filter(entries,format,status,genre,language,favoriteOnly,age,smartQuery,sort,label.takeIf{ownerCollections})', 'HayBookBookmarkTimeline.slice(matching,resultPage)']:
    self.assertIn(token,s)
  def test_unchanged_reader_position_does_not_write_or_schedule(self):
   s=(ROOT/'HayBookLibrary.kt').read_text()

@@ -21,7 +21,11 @@ class HayBookReadingPaceIntegration(unittest.TestCase):
             "HayBookReadingPaceStore.clear(ctx,studyProfile.name,chosen)",
         ):
             self.assertIn(contract, reader)
-        self.assertIn("fun jump(next:Int,nextOffset:Int=0){if(total<=0)return;paceVisit=null;", reader)
+        jump = reader.split("fun jump(next:Int,nextOffset:Int=0)", 1)[1].split("fun ",1)[0]
+        self.assertLess(jump.index("paceVisit=null"), jump.index("speakPage=next"))
+        self.assertIn("paceResumed&&!showLibrary",reader)
+        self.assertIn("if(!paceResumed)paceEpoch++",reader)
+        self.assertIn("lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)",reader)
 
     def test_detail_eta_reuses_opt_in_profile_samples(self):
         reader = (SRC/"HayBookPage.kt").read_text()
@@ -37,7 +41,8 @@ class HayBookReadingPaceIntegration(unittest.TestCase):
         for contract in ('getBoolean("enabled.$profile", false)', 'LIMIT_PER_PROFILE = 64',
                          'AdvancedPrefs.get(ctx).profile.name == profile',
                          'enabled(ctx, profile) && p.edit().putString(key, next.joinToString(",")).commit()',
-                         'read(ctx, profile, bookId) == next', 'prefs(ctx).edit().remove(key).commit()'):
+                         'read(ctx, profile, bookId) == next', 'prefs(ctx).edit().remove(key).remove(key.replace("pace.","shelf.")).commit()',
+                         '!prefs(ctx).contains(key) && !prefs(ctx).contains(key.replace("pace.","shelf."))'):
             self.assertIn(contract, store)
         for contract in ('MAX_SAMPLES = 12', 'MessageDigest.getInstance("SHA-256")',
                          'to.toLong() != from.toLong() + 1L', 'takeLast(MAX_SAMPLES)'):
