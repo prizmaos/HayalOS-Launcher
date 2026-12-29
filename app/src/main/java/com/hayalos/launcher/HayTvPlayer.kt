@@ -141,7 +141,7 @@ internal fun Modifier.hideHayTvKeyboardOnFocus(isTelevision: Boolean, keyboardCo
     onFocusChanged { if (isTelevision && it.isFocused) keyboardController?.hide() }
 
 private data class HayCategory(val title: String, val icon: ImageVector, val count: Int = 0, val accent: Color = Color(0xFF72C9FF), val filterKey: String = title)
-private data class HayTvTrackChoice(val groupIndex: Int, val trackIndex: Int, val label: String, val mediaGroup: androidx.media3.common.TrackGroup? = null)
+private data class HayTvTrackChoice(val groupIndex: Int, val trackIndex: Int, val label: String, val mediaGroup: androidx.media3.common.TrackGroup? = null, val channels:Int=-1, val format:androidx.media3.common.Format?=null)
 
 private fun hayTranslateCategoryTitle(raw: String): String {
     val key = raw.trim().lowercase(Locale("tr", "TR"))
@@ -1702,7 +1702,8 @@ private fun HayTvPlayerSession.PlayerContent(
                             C.TRACK_TYPE_AUDIO -> listOfNotNull(
                                 format.language?.takeIf { it.isNotBlank() }?.uppercase(Locale.ROOT),
                                 format.label?.takeIf { it.isNotBlank() },
-                                format.channelCount.takeIf{it>0}?.let{"$it kanal"},
+                                HayTvAudioChannelPolicy.label(format.channelCount),
+                                format.sampleMimeType?.takeIf{it.isNotBlank()},
                                 format.sampleRate.takeIf{it>0}?.let{"$it Hz"}
                             ).joinToString(" • ").ifBlank { "Ses ${trackIndex + 1}" }
                             C.TRACK_TYPE_VIDEO -> buildString {
@@ -1719,7 +1720,7 @@ private fun HayTvPlayerSession.PlayerContent(
                             }
                             else -> format.label?.takeIf { it.isNotBlank() } ?: "Parça ${trackIndex + 1}"
                         }
-                        add(HayTvTrackChoice(groupIndex, trackIndex, label, group.mediaTrackGroup))
+                        add(HayTvTrackChoice(groupIndex, trackIndex, label, group.mediaTrackGroup,format.channelCount,format))
                     }
                 }
             }
@@ -1732,7 +1733,7 @@ private fun HayTvPlayerSession.PlayerContent(
             return
         }
         trackChoices = if(type==C.TRACK_TYPE_VIDEO)choices.filter{it.groupIndex<0}+choices.filter{it.groupIndex>=0}.sortedWith(compareByDescending<HayTvTrackChoice>{player.currentTracks.groups[it.groupIndex].getTrackFormat(it.trackIndex).height}.thenByDescending{player.currentTracks.groups[it.groupIndex].getTrackFormat(it.trackIndex).bitrate}) else choices
-        trackDialogTitle = title
+        trackDialogTitle = if(type==C.TRACK_TYPE_AUDIO)"Ses dili ve kanal düzeni" else title
         trackDialogType = type
     }
     val recentEntries = remember(allEntries, recentEntryKeys) {
@@ -2880,6 +2881,7 @@ private fun HayTvPlayerSession.PlayerContent(
             .clearViewportSizeConstraints()
             .setForceLowestBitrate(false)
             .setForceHighestSupportedBitrate(highestVideoQuality)
+            .setMaxAudioChannelCount(Int.MAX_VALUE)
             .setPreferredAudioLanguages(*IptvPreferences.preferredAudioLanguages(context).toTypedArray())
             .setPreferredTextLanguages(*IptvPreferences.preferredTextLanguages(context).toTypedArray())
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -6857,10 +6859,53 @@ private fun HayTvPlayerSession.PlayerContent(
                         Text("Yalnız kaynağın sunduğu ve Player\u0027ın destekli bildirdiği kaliteler. HDR/SDR etiketleri giriş biçimidir; ekran çıktısı garantisi değildir. En yüksek seçim yavaş ağda takılabilir.",fontSize=11.sp,color=HayTextMuted)
                         Text("Ekran HDR bildirimi: "+readDisplayCapabilities(context).hdrLabels.joinToString(", ").ifBlank{"Yok / okunamadı"},fontSize=11.sp,color=HayTextMuted)
                     }
-                    trackChoices.forEach { choice ->
+                    var audioFilter by remember(trackDialogType,trackDialogMediaTag){mutableStateOf<HayTvAudioChannelPolicy.Layout?>(null)}
+                    var dialogTracks by remember(trackDialogType,trackDialogMediaTag){mutableStateOf(player.currentTracks)}
+                    DisposableEffect(player,trackDialogType,trackDialogMediaTag){
+                        val listener=object:Player.Listener{
+                            override fun onTracksChanged(tracks:androidx.media3.common.Tracks){dialogTracks=tracks}
+                        }
+                        player.addListener(listener)
+                        dialogTracks=player.currentTracks
+                        onDispose{player.removeListener(listener)}
+                    }
+                    fun supportedAudioChannelCounts(tracks:androidx.media3.common.Tracks)=tracks.groups.asSequence()
+                        .filter{it.type==C.TRACK_TYPE_AUDIO}.flatMap{group->(0 until group.length).asSequence()
+                            .filter{group.isTrackSupported(it)}.map{group.getTrackFormat(it).channelCount}}.toList()
+                    val liveCounts=supportedAudioChannelCounts(dialogTracks)
+                    val displayed=if(trackDialogType==C.TRACK_TYPE_AUDIO){
+                        val selectedFormats=dialogTracks.groups.filter{it.type==C.TRACK_TYPE_AUDIO}
+                            .flatMap{group->(0 until group.length).filter{group.isTrackSelected(it)}.map{group.getTrackFormat(it)}}
+                        Text(selectedFormats.firstOrNull()?.let{format->
+                            "Seçili akış: "+HayTvAudioChannelPolicy.label(format.channelCount)+
+                                (format.sampleMimeType?.let{" • $it"}.orEmpty())
+                        }?:"Seçili ses akışı henüz doğrulanamadı.",color=HayTextMuted,fontSize=12.sp)
+                        Text("Kanal sayısı kaynağın ses biçimidir; hoparlör çıkışı, yeniden karıştırma veya gecikme ayarı değildir. Otomatik sınır bir seçim tercihidir, cihaz/akış nedeniyle farklı sonuç çıkabilir.",color=HayTextMuted,fontSize=11.sp)
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                            (listOf<HayTvAudioChannelPolicy.Layout?>(null)+HayTvAudioChannelPolicy.Layout.values()).forEach{filter->
+                                FilterChip(selected=audioFilter==filter,onClick={audioFilter=filter},modifier=Modifier.hayTvFocusOutline(),
+                                    label={Text(filter?.label?:"Tümü",fontSize=10.sp)})
+                            }
+                        }
+                        if(audioFilter!=null&&trackChoices.none{it.groupIndex>=0&&HayTvAudioChannelPolicy.matches(audioFilter,it.channels)})
+                            Text("Bu kanal düzeninde desteklenen parça bulunamadı.",color=HayTextMuted,fontSize=11.sp)
+                        val autoChoices=buildList{
+                            add(HayTvTrackChoice(-1,-1,"Otomatik • cihaz ve dil tercihleri"))
+                            if(HayTvAudioChannelPolicy.canPrefer(2,liveCounts))add(HayTvTrackChoice(-4,-1,"Otomatik • en fazla 2 kanal tercihi"))
+                            if(HayTvAudioChannelPolicy.canPrefer(1,liveCounts))add(HayTvTrackChoice(-5,-1,"Otomatik • mono tercihi"))
+                        }
+                        autoChoices+trackChoices.filter{it.groupIndex>=0&&HayTvAudioChannelPolicy.matches(audioFilter,it.channels)}
+                    }else trackChoices
+                    fun freshTrack(choice:HayTvTrackChoice,tracks:androidx.media3.common.Tracks)=tracks.groups.singleOrNull{it.mediaTrackGroup==choice.mediaGroup}
+                        ?.takeIf{group->group.type==trackDialogType&&choice.trackIndex in 0 until group.length&&group.isTrackSupported(choice.trackIndex)&&
+                            (choice.format==null||group.getTrackFormat(choice.trackIndex)==choice.format)}
+                    if(trackDialogType==C.TRACK_TYPE_AUDIO&&displayed.any{it.groupIndex>=0&&freshTrack(it,dialogTracks)==null})
+                        HayTvTextButton(onClick={openTrackPicker(C.TRACK_TYPE_AUDIO,"Ses dili")}){Text("Parçaları yeniden tara")}
+                    displayed.forEach { choice ->
                         HayTvTextButton(
                             onClick = {
                                 if(!mayPlaySelectedEntry||playerControlsLocked||trackDialogMediaTag==null||
+                                    AdvancedPrefs.get(context).profile.name!=historyProfile||currentChannel?.let(::familyAllowedFresh)!=true||
                                     !frameTracker.owns(trackDialogMediaTag)||player.currentMediaItem?.localConfiguration?.tag!==trackDialogMediaTag||
                                     player.currentMediaItem?.mediaId!=entryPlaybackKey){
                                     trackDialogType=C.TRACK_TYPE_UNKNOWN;trackDialogMediaTag=null
@@ -6873,6 +6918,15 @@ private fun HayTvPlayerSession.PlayerContent(
                                     player.trackSelectionParameters=player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
                                         .clearViewportSizeConstraints().setMaxVideoSize(Int.MAX_VALUE,Int.MAX_VALUE).setMaxVideoBitrate(Int.MAX_VALUE)
                                         .setForceLowestBitrate(false).setForceHighestSupportedBitrate(highestVideoQuality).build()
+                                } else if(trackDialogType==C.TRACK_TYPE_AUDIO&&choice.groupIndex<0){
+                                    val maximum=when(choice.groupIndex){-4->2;-5->1;else->Int.MAX_VALUE}
+                                    if(maximum!=Int.MAX_VALUE&&!HayTvAudioChannelPolicy.canPrefer(maximum,supportedAudioChannelCounts(player.currentTracks))){
+                                        android.widget.Toast.makeText(context,"Bu kanal düzeni artık desteklenmiyor.",android.widget.Toast.LENGTH_SHORT).show()
+                                        return@HayTvTextButton
+                                    }
+                                    player.trackSelectionParameters=player.trackSelectionParameters.buildUpon()
+                                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO,false).clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                        .setMaxAudioChannelCount(maximum).build()
                                 } else if (choice.groupIndex == -2) {
                                     player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).clearOverridesOfType(C.TRACK_TYPE_TEXT).build()
                                 } else if (choice.groupIndex < 0) {
@@ -6881,11 +6935,12 @@ private fun HayTvPlayerSession.PlayerContent(
                                         .clearOverridesOfType(trackDialogType)
                                         .build()
                                 } else {
-                                    val group = player.currentTracks.groups.firstOrNull { it.mediaTrackGroup == choice.mediaGroup }
-                                    if (group != null && group.type == trackDialogType && choice.trackIndex in 0 until group.length && group.isTrackSupported(choice.trackIndex)) {
+                                    val group = freshTrack(choice,player.currentTracks)
+                                    if (group != null) {
                                         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                                             .setTrackTypeDisabled(trackDialogType, false)
                                             .clearOverridesOfType(trackDialogType)
+                                            .apply{if(trackDialogType==C.TRACK_TYPE_AUDIO)setMaxAudioChannelCount(Int.MAX_VALUE)}
                                             .addOverride(TrackSelectionOverride(group.mediaTrackGroup, choice.trackIndex))
                                             .build()
                                     } else {
@@ -6894,9 +6949,12 @@ private fun HayTvPlayerSession.PlayerContent(
                                 }
                                 trackDialogType = C.TRACK_TYPE_UNKNOWN
                             },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled=choice.groupIndex<0||freshTrack(choice,dialogTracks)!=null
                         ) {
-                            val selected=if(trackDialogType==C.TRACK_TYPE_VIDEO&&choice.groupIndex<0)(choice.groupIndex == -3)==highestVideoQuality && !player.trackSelectionParameters.overrides.values.any{it.type==C.TRACK_TYPE_VIDEO} else if(choice.groupIndex>=0)player.currentTracks.groups.firstOrNull{it.mediaTrackGroup==choice.mediaGroup}?.let{choice.trackIndex in 0 until it.length && it.isTrackSelected(choice.trackIndex)}==true else false
+                            val selected=if(trackDialogType==C.TRACK_TYPE_AUDIO&&choice.groupIndex<0){
+                                !player.trackSelectionParameters.overrides.values.any{it.type==C.TRACK_TYPE_AUDIO}&&player.trackSelectionParameters.maxAudioChannelCount==when(choice.groupIndex){-4->2;-5->1;else->Int.MAX_VALUE}
+                            }else if(trackDialogType==C.TRACK_TYPE_VIDEO&&choice.groupIndex<0)(choice.groupIndex == -3)==highestVideoQuality && !player.trackSelectionParameters.overrides.values.any{it.type==C.TRACK_TYPE_VIDEO} else if(choice.groupIndex>=0)player.currentTracks.groups.firstOrNull{it.mediaTrackGroup==choice.mediaGroup}?.let{choice.trackIndex in 0 until it.length && it.isTrackSelected(choice.trackIndex)}==true else false
                             Text((if(selected)"✓ " else "")+choice.label, color = Color.White, modifier = Modifier.fillMaxWidth())
                         }
                     }
