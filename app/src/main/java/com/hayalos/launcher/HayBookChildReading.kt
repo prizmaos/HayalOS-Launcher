@@ -61,6 +61,9 @@ internal object HayBookChildMode {
     var customAuthor by remember(owner){mutableStateOf("")}
     var customAge by remember(owner){mutableStateOf("7–9")}
     var customBusy by remember{mutableStateOf(false)}
+    var localBooks by remember(owner){mutableStateOf<List<HayBookRecord>>(emptyList())}
+    var localPage by remember(owner){mutableIntStateOf(0)}
+    var localExpanded by remember(owner){mutableStateOf(false)}
     val customPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         if(uri!=null&&HayBookChildMode.isOwner(ctx)&&!customBusy){
             customBusy=true
@@ -78,6 +81,7 @@ internal object HayBookChildMode {
     LaunchedEffect(owner,customRevision){
         if(owner)rows=withContext(Dispatchers.IO){runCatching{storyCatalog(ctx)+HayBookChildCustomStore.read(ctx).orEmpty()}.getOrDefault(emptyList())}
         else{preview=null;onDismiss()}
+        if(owner)localBooks=withContext(Dispatchers.IO){HayBookChildCustomStore.localBooks(ctx)}
     }
     fun change(next:HayBookChildMode.Config){
         if(HayBookChildMode.update(ctx,config,next)){config=next;status="Ayar kaydedildi."}
@@ -100,6 +104,32 @@ internal object HayBookChildMode {
                 if(HayBookChildMode.isOwner(ctx))customPicker.launch(arrayOf("text/plain","application/octet-stream"))
             }
             Text("Yalnız düz metin, en fazla 100.000 karakter. Kaynak dosya/link paylaşılmaz; yeni hikâye ayrıca onaylanmadıkça çocuk göremez.",fontSize=11.sp)
+            GlassButton("Kitaplığımdan yerel kitap seç • "+localBooks.size,Icons.Rounded.LibraryBooks,Modifier.fillMaxWidth(),selected=localExpanded){localExpanded=!localExpanded}
+            if(localExpanded){
+                Text("Sadece HayBook içindeki kendi UTF-8 TXT dosyaların; değişmez metin kopyası oluşturulur. Orijinal kitap düzenlenmez.",fontSize=11.sp)
+                val slice=HayBookBookmarkTimeline.slice(localBooks,localPage)
+                slice.items.forEach{book->
+                    GlassButton(book.title,Icons.Rounded.MenuBook,Modifier.fillMaxWidth(),enabled=!customBusy){
+                        if(HayBookChildMode.isOwner(ctx)&&!customBusy){
+                            customBusy=true
+                            customScope.launch{
+                                try{
+                                    val text=withContext(Dispatchers.IO){HayBookChildCustomStore.localText(ctx,book)}
+                                    if(HayBookChildMode.isOwner(ctx)){
+                                        customText=text;customTitle=book.title.trim().take(100).ifBlank{"Yerel kitap"};customAuthor=book.author.trim().take(100);customAge="7–9"
+                                        status=if(text==null)"Kitap okunamadı veya değişti."else""
+                                    }
+                                }finally{customBusy=false}
+                            }
+                        }
+                    }
+                }
+                if(slice.items.isEmpty())Text("Uygun yerel TXT kitabı yok.",fontSize=11.sp)
+                if(slice.pages>1)Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    if(slice.index>0)GlassButton("Önceki",Icons.Rounded.ChevronLeft,Modifier.weight(1f)){localPage=slice.index-1}
+                    if(slice.index+1<slice.pages)GlassButton("Sonraki",Icons.Rounded.ChevronRight,Modifier.weight(1f)){localPage=slice.index+1}
+                }
+            }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                 GlassButton("Tüm uygun",Icons.Rounded.MenuBook,Modifier.weight(1f),selected=filter=="Tümü"){filter="Tümü"}
                 GlassButton("Onaylı",Icons.Rounded.CheckCircle,Modifier.weight(1f),selected=filter=="Onaylı"){filter="Onaylı"}
