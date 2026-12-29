@@ -41,6 +41,21 @@ internal object HayTvEpgSourcePolicy{
         LocalDateTime.parse(digits,format).toInstant(ZoneOffset.of(zone)).toEpochMilli()
     }.getOrNull() }
 
+    /** Reads only a bounded playlist header, including content-URI and gzip imports. */
+    fun readPlaylistGuide(raw:java.io.InputStream):String?=raw.buffered().use{buffered->
+        buffered.mark(2);val first=buffered.read();val second=buffered.read();buffered.reset()
+        val input=if(first==0x1f&&second==0x8b)java.util.zip.GZIPInputStream(buffered) else buffered
+        input.use{stream->
+            val out=java.io.ByteArrayOutputStream()
+            while(out.size()<8192){
+                val ch=stream.read()
+                if(ch<0||ch==10||ch==13)return playlistGuide(out.toString("UTF-8"))
+                out.write(ch)
+            }
+            null
+        }
+    }
+
     fun playlistGuide(header:String):String?{
         val line=header.removePrefix("\uFEFF").lineSequence().firstOrNull()?.trim().orEmpty()
         if(!line.startsWith("#EXTM3U",true)||line.length>8192)return null
