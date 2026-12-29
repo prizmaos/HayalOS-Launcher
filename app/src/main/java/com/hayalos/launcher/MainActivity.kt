@@ -669,12 +669,14 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
         // Medya oturumu sorgusunu ilk çizimden sonraya bırak.
         delay(1400)
         val saved = ctx.getSharedPreferences("hayalos_continue", 0)
-        val guestSession = advanced.profile == HayalProfile.GUEST
+        val guestSession = advanced.profile != HayalProfile.MAIN
         store.updateGuestMode(guestSession)
         // Misafir oturumunda önceki kullanıcının "Devam et" geçmişini gösterme
         // ve misafir oturumunda izlenen içeriği kalıcı geçmişe yazma.
         if (guestSession) {
             live.lastMedia = null
+            live.media = null
+            return@LaunchedEffect
         } else {
             val savedTitle = saved.getString("title", "").orEmpty()
             if (savedTitle.isNotBlank() && live.lastMedia == null) {
@@ -726,7 +728,14 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
             HayalDiagnostics.markCleanStart(ctx)
         }
     }
-    LaunchedEffect(page) {
+    LaunchedEffect(page,advanced.profile) {
+        if(advanced.profile!=HayalProfile.MAIN){
+            val target=RestrictedLauncherNavigation.page(advanced.profile,page,advanced.guestExpired(),HayBookChildMode.restricted(ctx))
+            val canonical=when(target){"restricted_home"->"home";"guest_expired"->"settings";else->target}
+            if(page!=canonical)page=canonical
+            appearanceTarget=null;renaming=null;noteEdit=false;pendingCastConfirmation="";pendingSharedMedia=""
+            if(target!="haybook")pendingBookUri=""
+        }
         HayalFocusHub.rememberItem("nav", page)
         // Ekran değiştiğinde yarım kalan çoklu basış zamanlayıcılarını ve tuş durumlarını sıfırla.
         pendingRemoteShorts.values.forEach { it.cancel() }
@@ -741,7 +750,7 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
         var lastConsentPhone = ""
         var lastConsentAt = 0L
         HayTvPhoneRemote.relaySignals.collect { event ->
-            if(advanced.guestExpired())return@collect
+            if(advanced.profile!=HayalProfile.MAIN)return@collect
             if(!HayalSections.enabled(ctx,"cast"))return@collect
             val signal = event.optJSONObject("signal") ?: return@collect
             val phoneHash = event.optString("phoneHash")
@@ -808,7 +817,7 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
     }
     LaunchedEffect(Unit) {
         HayTvPhoneRemote.commands.collect { action ->
-            if(advanced.guestExpired())return@collect
+            if(advanced.profile!=HayalProfile.MAIN)return@collect
             if(!HayalSections.enabled(ctx,"cast"))return@collect
             if(isDiscreteDeduplicatedAction(action) && !HayalFocusHub.shouldAcceptKey("cast:$action", 75L))return@collect
             HayalFocusHub.recordKeyEvent("HayCast", 0, action)
@@ -937,7 +946,7 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
     }
     LaunchedEffect(Unit) {
         HayTvPhoneRemote.appLaunchRequests.collect { packageName ->
-            if(advanced.guestExpired())return@collect
+            if(advanced.profile!=HayalProfile.MAIN)return@collect
             if (!HayalSections.enabled(ctx, "cast") || !advanced.canLaunch(packageName)) {
                 Toast.makeText(ctx, "Bu uygulama mevcut profilde engellenmiş.", Toast.LENGTH_SHORT).show()
                 return@collect
@@ -956,7 +965,7 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
     }
     LaunchedEffect(Unit) {
         HayTvPhoneRemote.textRequests.collect { remoteText ->
-            if(advanced.guestExpired())return@collect
+            if(advanced.profile!=HayalProfile.MAIN)return@collect
             if (HayalRemoteAccessibilityService.connected) {
                 ctx.sendBroadcast(
                     Intent(HayalRemoteAccessibilityService.ACTION_INSERT_TEXT)
@@ -971,9 +980,9 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
     }
     LaunchedEffect(Unit) {
         HayTvPhoneRemote.castRequests.collect { sharedUrl ->
-            if(advanced.guestExpired())return@collect
+            if(advanced.profile!=HayalProfile.MAIN)return@collect
             if (!HayalSections.enabled(ctx, "cast") || !HayalSections.enabled(ctx, "player")) return@collect
-            if (pendingCastConfirmation.isNotBlank() && !advanced.guestExpired()) {
+            if (pendingCastConfirmation.isNotBlank() && advanced.profile==HayalProfile.MAIN) {
                 Toast.makeText(ctx, "Önce TV'deki bekleyen HayCast isteğini yanıtlayın.", Toast.LENGTH_LONG).show()
                 return@collect
             }
@@ -995,7 +1004,7 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
     }
     LaunchedEffect(Unit) {
         HayTvPhoneRemote.contentRequests.collect { key ->
-            if(advanced.guestExpired())return@collect
+            if(advanced.profile!=HayalProfile.MAIN)return@collect
             if (!HayalSections.enabled(ctx, "cast") || !HayalSections.enabled(ctx, "player")) return@collect
             val sourceId = key.substringBefore("|")
             val itemId = key.substringAfter("|", "")
@@ -1055,7 +1064,7 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
         if(!pageEnabled){pendingSharedMedia="";pendingBookUri="";page="home";Toast.makeText(ctx,"Bu bölüm kapalı. Ayarlar > Modüler özellik yönetimi ile açabilirsin.",Toast.LENGTH_SHORT).show()}
     }
 
-    val apps = rawApps.map { a -> store.names[a.pkg]?.let { a.copy(label = it) } ?: a }
+    val apps = rawApps.map { a -> if(advanced.profile==HayalProfile.MAIN)store.names[a.pkg]?.let { a.copy(label = it) } ?: a else a.copy(label=a.originalLabel) }
     val visibleApps = orderApps(apps.filter { it.pkg !in store.hidden && advanced.canLaunch(it.pkg) }, cfg, store)
 
     val open: (TvApp) -> Unit = { a ->
@@ -1087,13 +1096,13 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
             destination.appsTab?.let { appsTab = it }
             page = target
             }
-        }, { tab -> if(!advanced.guestExpired()){appsTab = tab; page = "apps"} }, { action -> if(!advanced.guestExpired())openSys(ctx, action) },
+        }, { tab -> if(!advanced.guestExpired()){appsTab = tab; page = "apps"} }, { action -> if(advanced.profile==HayalProfile.MAIN)openSys(ctx, action) },
         { if(!advanced.guestExpired())quick = true }, { if(!advanced.guestExpired())noteEdit = true },
         { AppCache.clear(); tick++ }
     ).apply { currentPage=page }
 
     val dispatchRemoteAction: (String) -> Unit = { chosen ->
-        if (chosen != "none" && !advanced.guestExpired()) performRemoteAction(
+        if (chosen != "none" && advanced.profile==HayalProfile.MAIN) performRemoteAction(
             chosen,
             { page = it },
             { tab -> appsTab = tab; page = "apps" },
@@ -1447,13 +1456,15 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
             }
         ) {
             ThemeBackground(theme, cfg.anim.value && !safeModeActive && !cfg.lite.value, cfg.motionSpeed.intValue)
-            WallpaperLayer()
+            if(advanced.profile==HayalProfile.MAIN)WallpaperLayer()
             BoxWithConstraints(Modifier.fillMaxSize()) {
             val safeArea=if(DisplaySafeAreaPolicy.appliesTo(page,displayScale.scaleClass))DisplaySafeAreaPrefs.read(ctx,displayScale.scaleClass)else DisplaySafeAreaPolicy.Calibration()
             val menuTransition=themeMenuTransitionModifier(ctx,theme.id,if(pageEnabled)page else "home",cfg.anim.value&&!cfg.lite.value&&!safeModeActive)
             Box(Modifier.fillMaxSize().then(menuTransition).padding(horizontal=maxWidth*safeArea.horizontal/100f,vertical=maxHeight*safeArea.vertical/100f).onFocusChanged { pageHasFocus = it.hasFocus }.focusGroup()) {
             pageStateHolder.SaveableStateProvider(page) {
-                when (if(advanced.guestLeaseExpired||advanced.guestExpired()) "guest_expired" else if(pageEnabled)page else "home") {
+                Box(Modifier.fillMaxSize().then(rememberHayalSectionProbe(ctx,if(pageEnabled)page else "home"))) {
+                when (RestrictedLauncherNavigation.page(advanced.profile,if(pageEnabled)page else "home",advanced.guestLeaseExpired||advanced.guestExpired(),HayBookChildMode.restricted(ctx))) {
+                "restricted_home" -> RestrictedHomePage(ui,apps)
                 "guest_expired" -> RestrictedProfileSettings(ui){if(advanced.profile==HayalProfile.MAIN)page="home"}
                 "apps" -> HayalCenterShell(ui, "apps") { AppsPage(ui, apps.filter { advanced.canLaunch(it.pkg) }, appsTab) { page = "home" } }
                 "recent" -> RecentAppsPage(ui) { page = recentReturnPage }
@@ -1500,6 +1511,7 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
                     else -> HomeLayout(ui, theme, showRadio = radioAllowed && !overlayOpen,
                         onExpandRadio = { pendingSharedMedia = ""; page = "haytv" })
                 }
+                }
             }
             }
             }
@@ -1537,7 +1549,7 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
                         if(advanced.profile==HayalProfile.MAIN&&!store.guestMode&&advanced.canLaunch(failure.first.pkg))appInfo(ctx,failure.first.pkg)
                     })
             }
-            appearanceTarget?.takeUnless{advanced.guestExpired()}?.let { target ->
+            appearanceTarget?.takeIf{advanced.profile==HayalProfile.MAIN}?.let { target ->
                 ThemeElementAppearanceDialog(
                     themeId = LocalTheme.current.id,
                     elementId = "app.${target.pkg}",
@@ -1564,8 +1576,9 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
                 )
             }
             if (quick && !advanced.guestExpired()) QuickSettingsDialog(ui) { quick = false }
-            if (noteEdit && !advanced.guestExpired()) NoteDialog(cfg.note.value, { cfg.saveNote(it) }) { noteEdit = false }
-            NotificationHeadsUp(ui, visible = !advanced.guestExpired() && page != "notif" && !(page == "haybook" && HayBookStudyQuiet.active), playerPage = radioPlayerPage)
+            if (noteEdit && advanced.profile==HayalProfile.MAIN) NoteDialog(cfg.note.value, { cfg.saveNote(it) }) { noteEdit = false }
+            HayalContextualScreenTour(page)
+            NotificationHeadsUp(ui, visible = advanced.profile==HayalProfile.MAIN && page != "notif" && !(page == "haybook" && HayBookStudyQuiet.active), playerPage = radioPlayerPage)
             HayCastCaptureIndicator(Modifier.align(Alignment.TopCenter).padding(top=8.dp))
             renaming?.let { app ->
                 RenameDialog(app, store, rawApps.firstOrNull { it.pkg == app.pkg }?.originalLabel ?: app.originalLabel) { renaming = null }

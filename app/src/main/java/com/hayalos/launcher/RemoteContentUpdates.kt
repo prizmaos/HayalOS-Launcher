@@ -19,8 +19,7 @@ data class RemoteContentResult(
 
 /** Downloads verified non-code content. APK releases remain the only way to change executable code. */
 object RemoteContentUpdates {
-    private const val MANIFEST_URL = "https://raw.githubusercontent.com/yataypak/HayalOS-Launcher/main/content/manifest.json"
-    private const val FILE_BASE_URL = "https://raw.githubusercontent.com/yataypak/HayalOS-Launcher/main/content/"
+    // Explicitly selected public GitHub mirror; manifest and files limited to its /main/content/ path.
     private const val MAX_MANIFEST_BYTES = 256 * 1024
     private const val MAX_CONTENT_BYTES = 2 * 1024 * 1024
     private const val MAX_FILES = 12
@@ -31,7 +30,10 @@ object RemoteContentUpdates {
     @Synchronized
     fun checkAndInstall(context: Context, authorization:()->Boolean = { AdvancedPrefs.get(context).profile==HayalProfile.MAIN }): RemoteContentResult {
         require(authorization()) { "İçerik güncellemesi yetkisi yok." }
-        val manifestBytes = download(MANIFEST_URL, MAX_MANIFEST_BYTES)
+        val source=CatalogSourcePolicy.source(context)?:error("Kamuya açık yetkili katalog aynası tanımlanmamış.")
+        val fileBase=CatalogSourcePolicy.base(source)?:error("Katalog kaynağı geçersiz.")
+        fun authorized()=authorization()&&CatalogSourcePolicy.source(context)==source
+        val manifestBytes = download(fileBase+"manifest.json", MAX_MANIFEST_BYTES)
         val manifest = JSONObject(manifestBytes.toString(Charsets.UTF_8))
         val version = manifest.optInt("version", -1)
         require(version >= 1) { "İçerik manifest sürümü geçersiz." }
@@ -58,7 +60,7 @@ object RemoteContentUpdates {
                 require(idPattern.matches(id)) { "İçerik kimliği geçersiz." }
                 require(filePattern.matches(fileName)) { "İçerik dosya adı geçersiz." }
                 require(seenIds.add(id) && seenFiles.add(fileName)) { "Manifest içinde yinelenen içerik kaydı var." }
-                require(url == FILE_BASE_URL + fileName) { "İzin verilmeyen içerik adresi." }
+                require(url == fileBase + fileName) { "İzin verilmeyen içerik adresi." }
                 require(expectedSize in 1..MAX_CONTENT_BYTES.toLong()) { "İçerik boyutu sınır dışında." }
                 require(hashPattern.matches(expectedHash)) { "İçerik SHA-256 değeri geçersiz." }
 
@@ -68,10 +70,10 @@ object RemoteContentUpdates {
                     continue
                 }
 
-                require(authorization()) { "İçerik güncellemesi iptal edildi." }
+                require(authorized()) { "İçerik güncellemesi iptal edildi." }
                 require(CatalogMaintenancePolicy.permits(CatalogMaintenance.quota(context),occupiedBytes(),expectedSize)) { "Uzak içerik depolama kotası dolu. Ayarlardan artırın." }
                 val bytes = download(url, MAX_CONTENT_BYTES)
-                require(authorization()) { "İçerik güncellemesi iptal edildi." }
+                require(authorized()) { "İçerik güncellemesi iptal edildi." }
                 require(bytes.size.toLong() == expectedSize) { "$fileName boyut doğrulaması başarısız." }
                 require(sha256(bytes).equals(expectedHash, true)) { "$fileName SHA-256 doğrulaması başarısız." }
                 // Catalogs are data-only JSON; reject malformed payloads before staging.
@@ -83,7 +85,7 @@ object RemoteContentUpdates {
             }
 
             // Only after the complete manifest and every payload pass validation do we publish.
-            require(authorization()) { "İçerik güncellemesi iptal edildi." }
+            require(authorized()) { "İçerik güncellemesi iptal edildi." }
             stagedFiles.forEach { (staged, target) ->
                 try {
                     Files.move(staged.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
@@ -98,6 +100,7 @@ object RemoteContentUpdates {
 
         context.getSharedPreferences("hayalos_content_updates", Context.MODE_PRIVATE).edit()
             .putInt("manifest_version", version)
+            .putString("last_check_source",source)
             .putLong("last_check", System.currentTimeMillis())
             .apply()
         val summary = if (updated > 0) "$updated içerik dosyası güncellendi." else "İçerikler zaten güncel."
@@ -111,8 +114,11 @@ object RemoteContentUpdates {
         return runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
     }
 
-    fun lastCheck(context: Context): Long =
-        context.getSharedPreferences("hayalos_content_updates", Context.MODE_PRIVATE).getLong("last_check", 0L)
+    fun lastCheck(context: Context): Long {
+        val source=CatalogSourcePolicy.source(context)?:return 0L
+        val p=context.getSharedPreferences("hayalos_content_updates",Context.MODE_PRIVATE)
+        return if(p.getString("last_check_source",null)==source)p.getLong("last_check",0L)else 0L
+    }
 
     private fun download(url: String, maxBytes: Int): ByteArray {
         var connection: HttpURLConnection? = null

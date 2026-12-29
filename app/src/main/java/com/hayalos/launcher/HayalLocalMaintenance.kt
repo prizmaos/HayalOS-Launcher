@@ -175,6 +175,7 @@ internal fun HayalMaintenancePanel(){
     var historyOpen by remember{mutableStateOf(false)}
     var clearHistory by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("")}
+    var mirrorInput by remember{mutableStateOf(CatalogSourcePolicy.source(context).orEmpty())}
     val interval=remember(revision){HayalLocalMaintenance.days(context)}
     LaunchedEffect(owner,revision){
         report=null;history=emptyList()
@@ -205,10 +206,18 @@ internal fun HayalMaintenancePanel(){
         val catalogDays=CatalogMaintenance.days(context)
         val catalogQuota=CatalogMaintenance.quotaMb(context)
         Text("Doğrulanmış uzak katalog • yalnız ölçülmeyen ağda",color=homeInk(theme),fontSize=13.sp)
+        Text("Kaynak: "+(CatalogSourcePolicy.source(context)?:"Tanımlı kamuya açık ayna yok; paketli içerik korunur."),color=homeMuted(theme),fontSize=11.sp)
+        Text("Özel GitHub deposu anonim raw adresi olarak kullanılamaz. Yalnız yetkili olduğunuz kamuya açık GitHub sahibi/depo adını girin. API anahtarı istenmez.",color=homeMuted(theme),fontSize=11.sp)
+        val (editing,gate)=rememberTvKeyboardGate()
+        androidx.compose.material3.OutlinedTextField(mirrorInput,{mirrorInput=it.take(140)},label={Text("Kamuya açık GitHub sahibi/depo")},readOnly=!editing,singleLine=true,modifier=Modifier.fillMaxWidth().then(gate))
+        GlassButton("Ayna kaynağını kaydet",Icons.Rounded.Tune,Modifier.fillMaxWidth()){
+            if(CatalogSourcePolicy.configure(context,mirrorInput)){if(mirrorInput.isBlank())CatalogMaintenance.configure(context,0);revision++;message="Ayna ayarı kaydedildi; ağ erişimi henüz test edilmedi."}
+            else message="Geçersiz depo adı veya yetki."
+        }
         Text("Seçim otomatik JSON içerik indirmesini açıkça etkinleştirir. APK veya kullanıcı dosyası indirilmez.",color=homeMuted(theme),fontSize=11.sp)
         Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
             CatalogMaintenancePolicy.intervals.forEach{days->
-                GlassButton(if(days==0)"Kapalı"else days.toString()+" gün",Icons.Rounded.Tune,Modifier.weight(1f),selected=catalogDays==days){
+                GlassButton(if(days==0)"Kapalı"else days.toString()+" gün",Icons.Rounded.Tune,Modifier.weight(1f),selected=catalogDays==days,enabled=days==0||CatalogSourcePolicy.source(context)!=null){
                     if(CatalogMaintenance.configure(context,days)){revision++;message="Uzak katalog zamanlaması güncellendi."}
                     else message="Zamanlama değiştirilemedi."
                 }

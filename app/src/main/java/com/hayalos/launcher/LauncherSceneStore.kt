@@ -62,27 +62,29 @@ internal object LauncherSceneStore {
         val e=p(c).edit();if(id==null)e.remove("boot_scene")else e.putString("boot_scene",id)
         return e.commit()
     }
-    data class Schedule(val sceneId:String,val hour:Int)
+    data class Schedule(val sceneId:String,val hour:Int,val days:String="daily")
     fun schedule(c:Context):Schedule?{
         if(!owner(c))return null
         val id=p(c).getString("schedule_scene",null)?:return null
         val hour=p(c).getInt("schedule_hour",-1)
-        return if(hour in 0..23&&scenes(c).any{it.id==id})Schedule(id,hour)else null
+        val days=p(c).getString("schedule_days","daily").orEmpty().takeIf{it in setOf("daily","weekdays","weekend")}?:"daily"
+        return if(hour in 0..23&&scenes(c).any{it.id==id})Schedule(id,hour,days)else null
     }
-    fun configureSchedule(c:Context,scene:Scene?,hour:Int):Boolean{
-        if(!owner(c)||hour !in 0..23||scene!=null&&scenes(c).none{it==scene})return false
+    fun configureSchedule(c:Context,scene:Scene?,hour:Int,days:String="daily"):Boolean{
+        if(!owner(c)||hour !in 0..23||days !in setOf("daily","weekdays","weekend")||scene!=null&&scenes(c).none{it==scene})return false
         val e=p(c).edit().remove("schedule_last_day")
-        if(scene==null)e.remove("schedule_scene").remove("schedule_hour")
-        else e.putString("schedule_scene",scene.id).putInt("schedule_hour",hour)
+        if(scene==null)e.remove("schedule_scene").remove("schedule_hour").remove("schedule_days")
+        else e.putString("schedule_scene",scene.id).putInt("schedule_hour",hour).putString("schedule_days",days)
         return e.commit()
     }
     fun shouldApply(hour:Int,currentHour:Int,today:String,lastDay:String?):Boolean =
         hour in 0..23&&currentHour==hour&&today.isNotBlank()&&today!=lastDay
+    fun validDay(days:String,day:Int):Boolean=day in 1..7&&when(days){"daily"->true;"weekdays"->day in java.util.Calendar.MONDAY..java.util.Calendar.FRIDAY;"weekend"->day==java.util.Calendar.SATURDAY||day==java.util.Calendar.SUNDAY;else->false}
     fun applySchedule(c:Context,cfg:Cfg):Boolean {
         val sc=schedule(c)?:return false
         val now=java.util.Calendar.getInstance()
         val date=now.get(java.util.Calendar.YEAR).toString()+"-"+now.get(java.util.Calendar.DAY_OF_YEAR)
-        if(!shouldApply(sc.hour,now.get(java.util.Calendar.HOUR_OF_DAY),date,p(c).getString("schedule_last_day",null)))return false
+        if(!validDay(sc.days,now.get(java.util.Calendar.DAY_OF_WEEK))||!shouldApply(sc.hour,now.get(java.util.Calendar.HOUR_OF_DAY),date,p(c).getString("schedule_last_day",null)))return false
         val scene=scenes(c).firstOrNull{it.id==sc.sceneId}?:return false
         // Only local appearance while the foreground launcher is on its home screen; no app or OS action.
         if(apply(c,cfg,scene,diff(c,cfg,scene)))return p(c).edit().putString("schedule_last_day",date).commit()
@@ -108,11 +110,19 @@ internal object LauncherSceneStore {
         val current=snapshot(cfg)
         return scene.values.mapNotNull{(k,next)->current[k]?.takeIf{it!=next}?.let{k to (it to next)}}.toMap()
     }
-    fun apply(c:Context,cfg:Cfg,scene:Scene,preview:Map<String,Pair<Any,Any>>):Boolean{
-        if(!owner(c)||scenes(c).none{it==scene}||diff(c,cfg,scene)!=preview)return false
-        cfg.applySceneValues(resolve(scene.values,ids()))
-        return diff(c,cfg,scene).isEmpty()
+    fun selectedValues(preview:Map<String,Pair<Any,Any>>,selected:Set<String>):Map<String,Any>? {
+        if(!preview.keys.containsAll(selected))return null
+        return selected.associateWith{preview.getValue(it).second}
     }
+    fun applySelected(c:Context,cfg:Cfg,scene:Scene,preview:Map<String,Pair<Any,Any>>,selected:Set<String>):Boolean {
+        if(!owner(c)||scenes(c).none{it==scene}||diff(c,cfg,scene)!=preview)return false
+        val chosen=selectedValues(preview,selected)?:return false
+        cfg.applySceneValues(resolve(chosen,ids()))
+        val current=snapshot(cfg)
+        return chosen.all{(key,value)->current[key]==value}
+    }
+    fun apply(c:Context,cfg:Cfg,scene:Scene,preview:Map<String,Pair<Any,Any>>):Boolean =
+        applySelected(c,cfg,scene,preview,preview.keys)
     fun undo(c:Context,cfg:Cfg,change:Change):Boolean{
         if(!owner(c)||change !in history(c))return false
         val current=snapshot(cfg)

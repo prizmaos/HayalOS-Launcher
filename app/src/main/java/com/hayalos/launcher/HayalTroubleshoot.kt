@@ -34,10 +34,22 @@ private fun localTroubleshootSnapshot(context:Context,topic:HayalTroubleshootPol
     val inputs=if(topic==HayalTroubleshootPolicy.Topic.REMOTE)runCatching{
         InputDevice.getDeviceIds().count{InputDevice.getDevice(it)?.isVirtual==false}
     }.getOrNull()else null
-    val free=if(topic in setOf(HayalTroubleshootPolicy.Topic.BOOK,HayalTroubleshootPolicy.Topic.UPDATE))runCatching{
+    val free=if(topic in setOf(HayalTroubleshootPolicy.Topic.BOOK,HayalTroubleshootPolicy.Topic.UPDATE,HayalTroubleshootPolicy.Topic.STORAGE))runCatching{
         StatFs(context.filesDir.path).availableBytes/(1024L*1024L)
     }.getOrNull()else null
-    return HayalTroubleshootPolicy.Snapshot(network,sources,pairs,inputs,free,BuildConfig.VERSION_NAME.takeIf{topic==HayalTroubleshootPolicy.Topic.UPDATE})
+    val system=owner&&topic==HayalTroubleshootPolicy.Topic.SYSTEM
+    val notifications=owner&&topic==HayalTroubleshootPolicy.Topic.NOTIFICATIONS
+    val memory=if(system)runCatching{
+        val am=context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        android.app.ActivityManager.MemoryInfo().also{am.getMemoryInfo(it)}.lowMemory
+    }.getOrNull()else null
+    val notifAllowed=if(notifications)runCatching{
+        context.packageName in androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(context)
+    }.getOrNull()else null
+    return HayalTroubleshootPolicy.Snapshot(network,sources,pairs,inputs,free,BuildConfig.VERSION_NAME.takeIf{topic==HayalTroubleshootPolicy.Topic.UPDATE},
+        if(system)runCatching{HayalDiagnostics.isSafeModeActive(context)}.getOrNull()else null,
+        if(system)runCatching{HayalDiagnostics.crashCountInWindow(context)}.getOrNull()else null,memory,notifAllowed,
+        if(notifications)com.hayalos.launcher.service.HayalNotificationListener.connected else null)
 }
 
 /** Explicit read-only check; no streaming, network request, setting changes or private export. */
@@ -46,7 +58,7 @@ internal fun HayalTroubleshootCard(ui:UiCtx){
     val context=LocalContext.current
     val profile=AdvancedPrefs.get(context).profile
     var topic by remember(profile){mutableStateOf(HayalTroubleshootPolicy.Topic.PLAYER)}
-    var check by remember(profile,topic){mutableIntStateOf(0)}
+    var check by remember(profile,topic){mutableIntStateOf(1)}
     var snapshot by remember(profile,topic){mutableStateOf<HayalTroubleshootPolicy.Snapshot?>(null)}
     var busy by remember(profile,topic){mutableStateOf(false)}
     LaunchedEffect(profile,topic,check){
@@ -70,6 +82,14 @@ internal fun HayalTroubleshootCard(ui:UiCtx){
         snapshot?.let{current->
             HayalTroubleshootPolicy.rows(topic,current).forEach{row->
                 InfoText((if(row.attention)"Dikkat • " else "")+"${row.label}: ${row.value}")
+            }
+            val actions=HayalTroubleshootPolicy.actions(topic,current)
+            if(actions.isEmpty())InfoText("Yerel bulgulardan belirli bir sorun doğrulanamadı. Bu, bütün hizmetlerin çalıştığını kanıtlamaz.",muted=true)
+            actions.forEach{action->
+                InfoText(action.reason,muted=true)
+                InfoActionButton(action.label,Modifier.fillMaxWidth(),enabled=profile==HayalProfile.MAIN&&HayalSections.pageEnabled(context,action.route)){
+                    if(AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&HayalSections.pageEnabled(context,action.route))ui.go(action.route)
+                }
             }
             InfoText("Bu sonuçları cihazın o anki durumu olarak değerlendir.",muted=true)
         }

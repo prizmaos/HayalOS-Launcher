@@ -25,7 +25,7 @@ internal object CatalogMaintenance {
     fun quota(c:Context)=quotaMb(c)*1024L*1024L
     fun configureQuota(c:Context,mb:Int):Boolean=owner(c)&&mb in CatalogMaintenancePolicy.quotasMb&&prefs(c).edit().putInt("quota_mb",mb).commit()
     fun configure(c:Context,days:Int):Boolean=runCatching{
-        require(owner(c)&&days in CatalogMaintenancePolicy.intervals)
+        require(owner(c)&&days in CatalogMaintenancePolicy.intervals&&(days==0||CatalogSourcePolicy.source(c)!=null))
         val prior=this.days(c)
         require(prefs(c).edit().putInt("days",days).commit())
         try{
@@ -40,7 +40,7 @@ internal object CatalogMaintenance {
         }catch(e:Exception){prefs(c).edit().putInt("days",prior).commit();throw e}
         true
     }.getOrDefault(false)
-    fun authorized(c:Context)=owner(c)&&days(c)>0
+    fun authorized(c:Context)=owner(c)&&days(c)>0&&CatalogSourcePolicy.source(c)!=null
     fun status(c:Context)=if(owner(c))prefs(c).getString("status","Henüz otomatik deneme yok").orEmpty() else "Ana kullanıcı gerekli"
     suspend fun refreshIfDue(c:Context):Boolean=withContext(Dispatchers.IO){
         if(!authorized(c)||!CatalogMaintenancePolicy.due(days(c),RemoteContentUpdates.lastCheck(c),System.currentTimeMillis()))return@withContext true

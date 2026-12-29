@@ -128,6 +128,7 @@ fun PerfLabPage(ui: UiCtx, onBack: () -> Unit) {
         }
         Spacer(Modifier.padding(4.dp))
         HayalStartupHistoryPanel(ctx)
+        HayalSectionMeasurementPanel(ctx)
         Spacer(Modifier.padding(4.dp))
         HayalFrameLabPanel(ctx)
         Spacer(Modifier.padding(4.dp))

@@ -85,10 +85,17 @@ internal object StorageOverview {
         }
         return Category(root.id,root.title,bytes,files,largest,partial,largestFiles)
     }
-    suspend fun report(context:Context):Report=withContext(Dispatchers.IO){
+    suspend fun categoryMeasurement(context:Context,id:String):Category?=withContext(Dispatchers.IO){
+        if(!allowed(context))return@withContext null
+        val root=roots(context).firstOrNull{it.id==id}?:return@withContext null
+        val result=scan(root)
+        if(allowed(context))result else null
+    }
+    fun categoryIds(context:Context):List<String> = roots(context).map{it.id}
+    suspend fun report(context:Context,selected:Set<String>?=null):Report=withContext(Dispatchers.IO){
         require(allowed(context)){"Depolama raporu yalnız ana profilde açık."}
         val disk=runCatching{StatFs(context.filesDir.absolutePath)}.getOrNull()
-        val rows=roots(context).map{scan(it)}
+        val rows=roots(context).filter{selected==null||it.id in selected}.map{scan(it)}
         require(allowed(context)){"Profil değişti."}
         Report(disk?.totalBytes,disk?.availableBytes,rows)
     }
@@ -114,12 +121,14 @@ internal object StorageOverview {
     var largestCategory by remember{mutableStateOf<String?>(null)}
     var warningCategory by remember{mutableStateOf<String?>(null)}
     var warningRevision by remember{mutableIntStateOf(0)}
+    var selectedIds by remember{mutableStateOf(StorageOverview.categoryIds(context).toSet())}
+    var selectedDialog by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("")}
     var revision by remember{mutableIntStateOf(0)}
-    LaunchedEffect(allowed,revision){
+    LaunchedEffect(allowed,revision,selectedIds){
         if(!allowed){report=null;confirm=false;largestCategory=null;warningCategory=null;return@LaunchedEffect}
         busy=true
-        try{report=StorageOverview.report(context)}
+        try{report=StorageOverview.report(context,selectedIds)}
         catch(c:kotlinx.coroutines.CancellationException){throw c}
         catch(_:Exception){report=null;message="Depolama raporu okunamadı."}
         finally{busy=false}
@@ -130,6 +139,7 @@ internal object StorageOverview {
         else{
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                 GlassButton("Yenile",Icons.Rounded.Refresh,Modifier.weight(1f),enabled=!busy){revision++;message="";largestCategory=null}
+                GlassButton("Kategoriler ("+selectedIds.size+")",Icons.Rounded.Settings,Modifier.weight(1f),enabled=!busy){selectedDialog=true}
                 GlassButton("Görsel önbelleğini temizle",Icons.Rounded.Delete,Modifier.weight(1f),enabled=!busy&&report?.rows?.any{it.id=="images"&&!it.partial&&it.bytes>0}==true){confirm=true}
             }
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -147,11 +157,11 @@ internal object StorageOverview {
                         }
                         Text(
                             if(summary.reclaimableExact)"Tahmini güvenli kazanım (görsel önbelleği): ${StorageOverview.size(summary.reclaimableCacheBytes)}"
-                            else "Görsel önbelleği kısmi ölçüldüğü için kazanım tahmini gösterilmiyor.",
+                            else "Görsel önbelleği ölçülmedi veya kısmi; kazanım tahmini gösterilmiyor.",
                             color=homeMuted(LocalTheme.current),fontSize=11.sp
                         )
                     }
-                    Text("Aşağıdaki kategoriler yalnız uygulamaya ait bilinen klasörlerdir. Tüm Android verileri veya harici diskin tamamı taranmaz; dosya içeriği okunmaz.",color=homeMuted(LocalTheme.current),fontSize=11.sp)
+                    Text("Seçili gelen "+selectedIds.size+" kategori ölçülür. Tüm Android verileri veya harici diskin tamamı taranmaz; dosya içeriği okunmaz.",color=homeMuted(LocalTheme.current),fontSize=11.sp)
                     r.rows.forEach{row->
                         val share=StorageOverviewPolicy.sharePercent(row.bytes,summary.totalMeasuredBytes)
                         Column(Modifier.fillMaxWidth().background(hayalSurfaceBrush(LocalTheme.current)).padding(9.dp)){
@@ -167,6 +177,16 @@ internal object StorageOverview {
                                     StorageOverviewPolicy.WarningStatus.PARTIAL_UNKNOWN->"$warning GiB • kısmi ölçüm, kalan alan bilinmiyor"
                                 }
                                 Text(warningText,color=if(warningStatus==StorageOverviewPolicy.WarningStatus.LIMIT_REACHED)MaterialTheme.colorScheme.error else homeMuted(LocalTheme.current),fontSize=11.sp)
+                                if(row.id !in StorageCategoryQuota.integratedCategories)Text("Yazma kotası bu bölümde henüz etkin değil; yalnızca ölçüm ve uyarı.",color=homeMuted(LocalTheme.current),fontSize=10.sp)
+                                else {
+                                    val limit=remember(warningRevision,row.id){StorageCategoryQuota.limit(context,row.id)}
+                                    Text("Uygulanan yerel yazma kotası: "+limit+" GiB (0=kapalı)",color=homeMuted(LocalTheme.current),fontSize=10.sp)
+                                    GlassButton("Yazma kotası",Icons.Rounded.Settings,Modifier.fillMaxWidth(),enabled=!busy){
+                                        val limits=StorageCategoryQuotaPolicy.limits
+                                        val next=limits[(limits.indexOf(limit)+1)%limits.size]
+                                        if(StorageCategoryQuota.configure(context,row.id,next)){warningRevision++;message="Yeni yazma sınırı kaydedildi; mevcut dosyalar korunur."}
+                                    }
+                                }
                                 GlassButton("Uyarı eşiği",Icons.Rounded.Settings,Modifier.fillMaxWidth(),enabled=!busy){
                                     if(StorageOverview.allowed(context))warningCategory=row.id
                                 }
@@ -188,6 +208,20 @@ internal object StorageOverview {
                 }
             }
         }
+    }
+    if(selectedDialog&&allowed){
+        HayalDialogFocusGuard("storage_category_selection")
+        var draft by remember{mutableStateOf(selectedIds)}
+        val labels=mapOf("books" to "Kitaplar","recordings" to "Kayıtlar","transfers" to "Aktarımlar","captures" to "Ekran kayıtları","wallpapers" to "Duvar kağıtları","images" to "Görseller","updates" to "Güncellemeler","components" to "Bileşenler")
+        AlertDialog(onDismissRequest={selectedDialog=false},title={Text("Ölçülecek kategoriler")},text={
+            Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())){
+                StorageOverview.categoryIds(context).forEach{id->Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                    Checkbox(id in draft,{checked->draft=if(checked)draft+id else draft-id})
+                    Text(labels[id]?:id)
+                }}
+                TextButton(onClick={draft=StorageOverview.categoryIds(context).toSet()}){Text("Tümünü seç")}
+            }
+        },confirmButton={TextButton(onClick={if(StorageOverview.allowed(context)){selectedIds=draft;selectedDialog=false;largestCategory=null}},enabled=draft.isNotEmpty()){Text("Ölç")}},dismissButton={TextButton(onClick={selectedDialog=false}){Text("Vazgeç")}})
     }
     val selected=report?.rows?.firstOrNull{it.id==largestCategory}
     if(selected!=null&&allowed){

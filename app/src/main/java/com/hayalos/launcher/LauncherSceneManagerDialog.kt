@@ -20,6 +20,8 @@ internal fun LauncherSceneManagerDialog(ui:UiCtx,onDismiss:()->Unit) {
     var selected by remember{mutableStateOf<LauncherSceneStore.Scene?>(null)}
     var preview by remember{mutableStateOf<Map<String,Pair<Any,Any>>>(emptyMap())}
     var scheduleHour by remember{mutableIntStateOf(LauncherSceneStore.schedule(ctx)?.hour?:20)}
+    var scheduleDays by remember{mutableStateOf(LauncherSceneStore.schedule(ctx)?.days?:"daily")}
+    var selectedKeys by remember{mutableStateOf<Set<String>>(emptySet())}
     var undo by remember{mutableStateOf<LauncherSceneStore.Change?>(null)}
     val scenes=remember(revision){LauncherSceneStore.scenes(ctx)}
     val history=remember(revision){LauncherSceneStore.history(ctx)}
@@ -28,7 +30,7 @@ internal fun LauncherSceneManagerDialog(ui:UiCtx,onDismiss:()->Unit) {
     HayalDialogFocusGuard("launcher_local_scene_manager")
     AlertDialog(onDismissRequest=onDismiss,title={Text("Kişisel sahneler ve geçmiş")},text={
         Column(Modifier.heightIn(max=430.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            Text("Yalnız görünüm, tema, widget ve modül tercihleri. Kaynaklar, dosyalar, hesabınız ve parolalar dahil edilmez.")
+            Text("Güvenli ayar karşılaştırması: görünüm, tema, widget, uygulama merkezi ve modül tercihleri. Kaynaklar, dosyalar, hesaplar, izinler ve parolalar dahil edilmez.")
             val (editing,gate)=rememberTvKeyboardGate()
             OutlinedTextField(name,{name=it.take(40)},label={Text("Yeni sahne adı")},singleLine=true,readOnly=!editing,modifier=Modifier.fillMaxWidth().then(gate))
             TextButton(onClick={
@@ -40,7 +42,7 @@ internal fun LauncherSceneManagerDialog(ui:UiCtx,onDismiss:()->Unit) {
             if(scenes.isEmpty())Text("Henüz kişisel sahne yok.")
             scenes.forEach{scene->
                 Text(scene.name+(if(boot==scene.id)" • Açılışta uygulanır" else ""))
-                TextButton(onClick={preview=LauncherSceneStore.diff(ctx,cfg,scene);selected=scene}){Text("İncele / uygula")}
+                TextButton(onClick={preview=LauncherSceneStore.diff(ctx,cfg,scene);selectedKeys=preview.keys;selected=scene}){Text("İncele / uygula")}
             }
             HorizontalDivider()
             Text("Son "+history.size+" görünüm değişikliği")
@@ -56,19 +58,28 @@ internal fun LauncherSceneManagerDialog(ui:UiCtx,onDismiss:()->Unit) {
         AlertDialog(onDismissRequest={selected=null},title={Text(scene.name)},text={
             Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())){
                 if(preview.isEmpty())Text("Görünüm zaten aynı.")
-                preview.forEach{(k,v)->Text((LauncherSceneStore.labels[k]?:k)+": "+v.first+" → "+v.second)}
-                TextButton(onClick={scheduleHour=(scheduleHour+1)%24}){Text("Günlük saat • "+scheduleHour+":00")}
+                if(preview.isNotEmpty()){
+                    Text("Genel güvenli ayar farkı: "+selectedKeys.size+"/"+preview.size+" seçili. İşaretlenmeyen ayarlar korunur.")
+                    TextButton(onClick={selectedKeys=if(selectedKeys.size==preview.size)emptySet()else preview.keys}){Text(if(selectedKeys.size==preview.size)"Seçimi temizle"else "Tüm farkları seç")}
+                }
+                preview.forEach{(k,v)->Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                    Checkbox(checked=k in selectedKeys,onCheckedChange={checked->selectedKeys=if(checked)selectedKeys+k else selectedKeys-k})
+                    Text((LauncherSceneStore.labels[k]?:k)+": "+v.first+" → "+v.second,modifier=Modifier.weight(1f))
+                }}
+                TextButton(onClick={scheduleHour=(scheduleHour+1)%24}){Text("Saat • "+scheduleHour+":00")}
+                val dayOptions=listOf("daily","weekdays","weekend")
+                TextButton(onClick={scheduleDays=dayOptions[(dayOptions.indexOf(scheduleDays)+1)%3]}){Text("Günler • "+when(scheduleDays){"weekdays"->"Hafta içi";"weekend"->"Hafta sonu";else->"Her gün"})}
                 TextButton(onClick={
-                    if(LauncherSceneStore.configureSchedule(ctx,scene,scheduleHour)){message="Günlük yerel sahne kısayolu etkin. HayalOS ön planda ve ana ekrandaysa çalışır.";revision++;selected=null}
+                    if(LauncherSceneStore.configureSchedule(ctx,scene,scheduleHour,scheduleDays)){message="Günlük yerel sahne kısayolu etkin. HayalOS ön planda ve ana ekrandaysa çalışır.";revision++;selected=null}
                 }){Text("Günlük saat kısayolunu onayla")}
                 TextButton(onClick={
                     if(ui.store.mayManageLibrary()&&LauncherSceneStore.setBoot(ctx,scene.id)){message="Bu sahne sonraki normal HayalOS açılışında uygulanacak.";revision++;selected=null}
                 }){Text("Açılışta otomatik uygula • Onayla")}
             }
         },confirmButton={TextButton(onClick={
-            message=if(ui.store.mayManageLibrary()&&LauncherSceneStore.apply(ctx,cfg,scene,preview))"Görünüm uygulandı."else "Ayarlar değişti, yeniden önizleyin."
+            message=if(ui.store.mayManageLibrary()&&LauncherSceneStore.applySelected(ctx,cfg,scene,preview,selectedKeys))"Seçilen görünüm ayarları uygulandı."else "Ayarlar değişti, yeniden önizleyin."
             revision++;selected=null
-        }){Text("Şimdi uygula")}},dismissButton={TextButton(onClick={selected=null}){Text("Vazgeç")}})
+        },enabled=preview.isEmpty()||selectedKeys.isNotEmpty()){Text("Seçilenleri uygula")}},dismissButton={TextButton(onClick={selected=null}){Text("Vazgeç")}})
     }
     undo?.let{item->
         HayalDialogFocusGuard("launcher_history_undo")

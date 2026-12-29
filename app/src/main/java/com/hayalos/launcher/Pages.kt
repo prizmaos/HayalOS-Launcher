@@ -4402,6 +4402,7 @@ fun HayalGuidePage(ui: UiCtx, onBack: () -> Unit) {
         }
         if(guideQuery.isBlank()&&guideCategory in setOf("Tümü","Sorun giderme"))HayalTroubleshootCard(ui)
         if(guideQuery.isBlank()&&guideCategory in setOf("Tümü","Kumanda"))HayalRemoteTrainingCard()
+        if(guideQuery.isBlank()&&guideCategory=="Tümü")HayalContextualTourGuide(ui)
         if (filtered.isEmpty()) InformationCard("Sonuç bulunamadı") {
             InfoText("Başka bir kelimeyle ara veya Tümü filtresine dön.", muted = true)
             InfoActionButton("Filtreyi temizle", Modifier.fillMaxWidth()) { guideQuery = ""; guideCategory = "Tümü" }
