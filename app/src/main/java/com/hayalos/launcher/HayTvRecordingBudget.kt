@@ -13,23 +13,29 @@ internal object HayTvRecordingBudget{
     private val lock=Any()
     private const val RESERVE="recording_reserve_mib"
     private const val CAP="recording_cap_mib"
+    private const val QUALITY="recording_hls_quality_v1"
     private fun prefs(context:Context)=context.getSharedPreferences("haytv_player",Context.MODE_PRIVATE)
     fun read(context:Context):HayTvRecordingBudgetPolicy.Settings=runCatching{
-        HayTvRecordingBudgetPolicy.Settings(prefs(context).getInt(RESERVE,64),prefs(context).getInt(CAP,2048)).takeIf{it.valid()}
+        HayTvRecordingBudgetPolicy.Settings(prefs(context).getInt(RESERVE,64),prefs(context).getInt(CAP,2048),runCatching{HayTvRecordingQualityPolicy.Quality.valueOf(prefs(context).getString(QUALITY,"BEST").orEmpty())}.getOrDefault(HayTvRecordingQualityPolicy.Quality.BEST)).takeIf{it.valid()}
     }.getOrNull()?:HayTvRecordingBudgetPolicy.Settings()
     fun change(context:Context,expected:HayTvRecordingBudgetPolicy.Settings,next:HayTvRecordingBudgetPolicy.Settings):Boolean=synchronized(lock){
         if(!canManageHayTvSources(context)||!next.valid()||read(context)!=expected)return@synchronized false
-        prefs(context).edit().putInt(RESERVE,next.reserveMiB).putInt(CAP,next.capMiB).commit()&&read(context)==next
+        prefs(context).edit().putInt(RESERVE,next.reserveMiB).putInt(CAP,next.capMiB).putString(QUALITY,next.quality.name).commit()&&read(context)==next
     }
-    fun canStart(context:Context)=HayTvRecordingBudgetPolicy.canWrite(read(context),context.filesDir.usableSpace,0)
+    fun canStart(context:Context)=HayTvRecordingBudgetPolicy.canWriteMedia(read(context),context.filesDir.usableSpace,0)
     fun requireStart(context:Context,budget:HayTvRecordingBudgetPolicy.Settings=read(context)){
-        require(HayTvRecordingBudgetPolicy.canWrite(budget,context.filesDir.usableSpace,0)){"Kayıt için ayrılan boş alan yetersiz."}
+        if(!HayTvRecordingBudgetPolicy.canWriteMedia(budget,context.filesDir.usableSpace,0))throw HayTvRecordingSpaceException("Kayıt ve sonlandırma için boş alan yetersiz.")
     }
     fun <T> withWriteSpace(folder:File,budget:HayTvRecordingBudgetPolicy.Settings,plannedBytes:Long,write:()->T):T=synchronized(lock){
-        require(HayTvRecordingBudgetPolicy.canWrite(budget,folder.usableSpace,plannedBytes)){"Kayıt için ayrılan boş alan sınırına ulaşıldı."}
+        if(!HayTvRecordingBudgetPolicy.canWriteMedia(budget,folder.usableSpace,plannedBytes))throw HayTvRecordingSpaceException("Kayıt için ayrılan boş alan sınırına ulaşıldı.")
+        write()
+    }
+    fun <T> withFinalizationSpace(folder:File,budget:HayTvRecordingBudgetPolicy.Settings,plannedBytes:Long,write:()->T):T=synchronized(lock){
+        if(!HayTvRecordingBudgetPolicy.canWrite(budget,folder.usableSpace,plannedBytes))throw HayTvRecordingSpaceException("Kayıt sonlandırma alanı yetersiz.")
         write()
     }
 }
+internal class HayTvRecordingSpaceException(message:String):IllegalStateException(message)
 
 @Composable
 internal fun HayTvRecordingBudgetPanel(context:Context){
@@ -53,6 +59,9 @@ internal fun HayTvRecordingBudgetPanel(context:Context){
             Text("Kayıt sınırı: ${settings.capMiB} MiB")
         }
     }
+    HayTvTextButton(enabled=allowed,onClick={val options=HayTvRecordingQualityPolicy.Quality.values();update(settings.copy(quality=options[(settings.quality.ordinal+1)%options.size]))},modifier=Modifier.fillMaxWidth()){Text("HLS kayıt kalitesi: "+settings.quality.label)}
+    Text("Çok varyantlı HLS kaynaklarında gerçek varyant seçilir. Tek kalite veya doğrudan dosya aynen kaydedilir; dönüştürme yapılmaz. Uygun varyant yoksa açık sınır seçimi durdurulur.",fontSize=11.sp)
+    Text("Medya yazımlarında sonlandırma için ayrıca 2 MiB korunur.",fontSize=11.sp)
     HayTvTextButton(enabled=allowed,onClick={
         val next=cycle(HayTvRecordingNetworkPolicy.options,networkMode)
         if(HayTvRecordingNetworkPrefs.change(context,networkMode,next)){
@@ -60,8 +69,9 @@ internal fun HayTvRecordingBudgetPanel(context:Context){
         }else message="Bağlantı ayarı değişti veya erişim kapalı."
     },modifier=Modifier.fillMaxWidth()){Text("Kayıt bağlantısı: "+HayTvRecordingNetworkPolicy.label(networkMode))}
     Text("Bağlanma/okuma zaman aşımı yalnız yeni kayıtlar için değişir. Normal izleme etkilenmez.",fontSize=11.sp)
-    val usableNow=remember(settings){context.filesDir.usableSpace}
-    val recordableBytes=remember(settings,usableNow){HayTvRecordingBudgetPolicy.safeRecordableBytes(settings,usableNow)}
+    var usableNow by remember(context){mutableLongStateOf(context.filesDir.usableSpace)}
+    LaunchedEffect(context){while(true){usableNow=context.filesDir.usableSpace;kotlinx.coroutines.delay(2000L)}}
+    val recordableBytes=remember(settings,usableNow){HayTvRecordingBudgetPolicy.safeMediaBytes(settings,usableNow)}
     val lowHeadroom=remember(settings,usableNow){HayTvRecordingBudgetPolicy.isLowHeadroom(settings,usableNow)}
     if(recordableBytes>0L){
         val sdMin=HayTvRecordingBudgetPolicy.estimatedMinutes(recordableBytes,4)

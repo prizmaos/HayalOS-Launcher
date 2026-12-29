@@ -354,6 +354,7 @@ private class HayTvPlayerSession(
     val recordDeleteFocus = FocusRequester()
     var recordFocusPulse by mutableIntStateOf(0)
     var recordings by mutableStateOf<List<HayTvRecording>>(emptyList())
+    var incompleteRecordings by mutableIntStateOf(0)
     var recordingDelete by mutableStateOf<HayTvRecording?>(null)
     var recordingRevision by mutableIntStateOf(0)
 
@@ -784,9 +785,10 @@ private fun HayTvPlayerSession.PlayerFocusEffects(
 private fun HayTvPlayerSession.RecordingListEffect() {
     LaunchedEffect(recordingsDialog, recordingRevision) {
         if(recordingsDialog&&canManageHayTvSources(context)){
-            val actual=withContext(Dispatchers.IO){HayTvRecordings.list(context).sortedWith(compareBy<HayTvRecording>({it.meta.kind},{it.meta.series},{it.meta.season.toIntOrNull()?:Int.MAX_VALUE},{it.meta.episode},{-it.created}))}
-            if(canManageHayTvSources(context))recordings=actual else recordings=emptyList()
-        }else if(!canManageHayTvSources(context))recordings=emptyList()
+            val actual=withContext(Dispatchers.IO){HayTvRecordings.list(context).sortedWith(compareBy<HayTvRecording>({it.meta.kind},{it.meta.series},{it.meta.season.toIntOrNull()?:Int.MAX_VALUE},{it.meta.episode},{-it.created})) to HayTvRecordings.incompleteCount(context)}
+            if(canManageHayTvSources(context)){recordings=actual.first;incompleteRecordings=actual.second}
+            else{recordings=emptyList();incompleteRecordings=0}
+        }else if(!canManageHayTvSources(context)){recordings=emptyList();incompleteRecordings=0}
     }
 }
 
@@ -5952,6 +5954,7 @@ private fun HayTvPlayerSession.PlayerContent(
             LazyColumn(Modifier.heightIn(max = 360.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 item {
                     Text(scheduleStatus,fontSize=12.sp,color=HayTextMuted)
+                    if(incompleteRecordings>0&&!recordingActive&&!recordingFinishing&&!HayTvScheduledRecording.active(context))Text("$incompleteRecordings tamamlanmamış yerel kayıt klasörü korunuyor; tamamlanmış kayıt olarak aktarılmıyor.",fontSize=11.sp,color=HayTextMuted)
                     HayTvForegroundRecordingPanel(localRecordTitle,recordScheduledAt,recordWallEnd,recordingActive,recordingPaused,recordingFinishing,
                         if(recordScheduledAt>0L)scheduleRemaining else recordingElapsed,{cancelForegroundPlan()},{toggleRecordingPause()},{finishRecording()})
                     HayTvRecordingRetentionPanel(recordingRetention,recordings,
@@ -5969,6 +5972,8 @@ private fun HayTvPlayerSession.PlayerContent(
                 if (recordings.isEmpty()) item { Text("Henüz tamamlanmış kayıt yok.") }
                 itemsIndexed(recordings, key = { _,record -> record.id }) { index,record ->
                     if(index==0||recordings[index-1].meta.kind!=record.meta.kind||recordings[index-1].meta.series!=record.meta.series||recordings[index-1].meta.season!=record.meta.season)Text(when(record.meta.kind){"episode"->"Diziler / "+record.meta.series+" / Sezon "+record.meta.season;"movie"->"Filmler";else->"TV kayıtları"},color=HayPurpleBright,fontSize=12.sp,fontWeight=FontWeight.Bold)
+                    val recordingEvidence=listOf(record.meta.quality,record.meta.completion).filter{it.isNotBlank()}.joinToString(" • ")
+                    if(recordingEvidence.isNotBlank())Text(recordingEvidence,fontSize=10.sp,color=HayTextMuted,maxLines=2)
                     Row(Modifier.fillMaxWidth().focusGroup(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                         HayPlayerKey(Icons.Rounded.PlayArrow,(if(record.meta.kind=="episode")record.meta.series+" • Sezon "+record.meta.season+" • "+record.meta.episode else record.title)+" • "+listOf(record.meta.year,record.meta.date).filter{it.isNotBlank()}.joinToString(" / ")+" • "+(record.bytes/1024/1024)+" MB",38.dp,Modifier.weight(1f).then(if(index==0)Modifier.focusRequester(recordListFocus)else Modifier)){
                             if(!canManageHayTvSources(context)||recordDeletionRunning)return@HayPlayerKey

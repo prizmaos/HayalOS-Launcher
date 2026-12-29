@@ -23,8 +23,8 @@ internal class HayTvRecordingControl {
     @Volatile var stopRequested = false
 }
 
-internal data class HayRecordingMeta(val kind:String="live",val series:String="",val season:String="",val episode:String="",val year:String="",val date:String="",val channel:String="") {
-    fun json()=org.json.JSONObject().put("kind",kind).put("series",series).put("season",season).put("episode",episode).put("year",year).put("date",date).put("channel",channel)
+internal data class HayRecordingMeta(val kind:String="live",val series:String="",val season:String="",val episode:String="",val year:String="",val date:String="",val channel:String="",val quality:String="",val completion:String="") {
+    fun json()=org.json.JSONObject().put("kind",kind).put("series",series).put("season",season).put("episode",episode).put("year",year).put("date",date).put("channel",channel).put("quality",quality).put("completion",completion)
 }
 
 internal class HayTvLocalTimeshift(
@@ -53,6 +53,9 @@ internal class HayTvLocalTimeshift(
     private var removedDiscontinuities = 0L
     private var lastSourceSequence: Long? = null
     private var targetSeconds = 0
+    private var recordedQuality="HLS • tek kalite"
+    private var completion="Tamamlandı"
+    private var savedDuration=0.0
 
     private fun origin(url: URL): String = url.protocol.lowercase(Locale.ROOT) + "://" + url.host.lowercase(Locale.ROOT) + ":" +
         (if (url.port < 0) url.defaultPort else url.port)
@@ -117,11 +120,11 @@ internal class HayTvLocalTimeshift(
             Variant(variant,height,bandwidth)
         }
         if(variants.isNotEmpty()){
-            // Keep recordings bounded and compatible with the existing MPEG-TS DVR.
-            // Prefer full HD or better if offered; actual codec/segment validation still applies.
-            val bounded=variants.filter{it.height in 0..2160}
-            val best=(bounded.ifEmpty{variants}).maxWithOrNull(compareBy<Variant>{it.height}.thenBy{it.bandwidth})!!
-            return URL(URL(address),best.url).toString()
+            val quality=if(recordingTitle!=null)recordingBudget.quality else HayTvRecordingQualityPolicy.Quality.BEST
+            val best=HayTvRecordingQualityPolicy.select(quality,variants.mapIndexed{index,v->HayTvRecordingQualityPolicy.Variant(index,v.height,v.bandwidth)})
+                ?:error("Seçilen kayıt kalitesi için uygun HLS varyantı bulunamadı.")
+            recordedQuality=HayTvRecordingQualityPolicy.label(best)
+            return URL(URL(address),variants[best.index].url).toString()
         }
         require(list.none { it.startsWith("#EXT-X-STREAM-INF:") }) { "Ayrı ses kanallı HLS yerel Timeshift için desteklenmiyor." }
         return address
@@ -161,7 +164,7 @@ internal class HayTvLocalTimeshift(
         }
         val file = File(folder, "s-" + nextSequence + ".ts")
         if (recordingTitle != null) {
-            require(bytes + data.size <= minOf(maxBytes,recordingBudget.capBytes)) { "Kayıt boyut sınırına ulaştı." }
+            if(saved.size>=11990||bytes+data.size>minOf(maxBytes,recordingBudget.capBytes))throw HayTvRecordingSpaceException("Kayıt boyut veya parça sınırına ulaşıldı.")
             val temp=File(folder,"s-$nextSequence.part")
             try{
                 HayTvRecordingBudget.withWriteSpace(folder,recordingBudget,data.size.toLong()){
@@ -174,10 +177,12 @@ internal class HayTvLocalTimeshift(
         saved.add(Saved(nextSequence++, segment.duration, file, segment.discontinuity || jump))
         lastSourceSequence = segment.sequence
         bytes += data.size
-        var seconds = saved.sumOf { it.duration }
+        savedDuration+=segment.duration
+        var seconds = savedDuration
         while (recordingTitle == null && saved.size > 3 && (seconds > maxWindowSeconds || bytes > maxBytes || saved.size > 300)) {
             val old = saved.removeFirst()
             seconds -= old.duration
+            savedDuration-=old.duration
             bytes -= old.file.length()
             if (old.discontinuity) removedDiscontinuities++
             old.file.delete()
@@ -200,8 +205,10 @@ internal class HayTvLocalTimeshift(
             if (finalized) append("#EXT-X-ENDLIST\n")
         }
         val temp = File(folder, "index.tmp")
-        temp.writeText(value)
-        check(temp.renameTo(manifest)) { "Yerel yayın listesi güncellenemedi." }
+        val data=value.toByteArray(Charsets.UTF_8)
+        fun write(){try{temp.writeBytes(data);check(temp.renameTo(manifest)){"Yerel yayın listesi güncellenemedi."}}finally{temp.delete()}}
+        if(recordingTitle!=null)HayTvRecordingBudget.withFinalizationSpace(folder,recordingBudget,data.size.toLong(),::write)
+        else write()
     }
 
     suspend fun record(onReady: suspend (String) -> Unit) = withContext(Dispatchers.IO) {
@@ -229,7 +236,7 @@ internal class HayTvLocalTimeshift(
                     if (recordingControl?.paused == true) {
                         observedSequence=segment.sequence;lastNew=SystemClock.elapsedRealtime();continue
                     }
-                    if (recordingTitle != null && saved.sumOf { it.duration } >= maxWindowSeconds) return@withContext
+                    if (recordingTitle != null && savedDuration >= maxWindowSeconds){if(vod)completion="Kısmi • süre sınırı";return@withContext}
                     store(segment)
                     observedSequence=segment.sequence
                     lastNew = SystemClock.elapsedRealtime()
@@ -244,14 +251,24 @@ internal class HayTvLocalTimeshift(
                 require(SystemClock.elapsedRealtime() - lastNew < 45_000L) { "Yerel canlı yayın güncellenmiyor." }
                 delay((targetSeconds * 500L).coerceIn(1000L, 6000L))
             }
+        } catch(cancel:kotlinx.coroutines.CancellationException){
+            completion="Kısmi • işlem kesildi"
+            throw cancel
+        } catch(error:Exception){
+            completion=if(error is HayTvRecordingSpaceException)"Kısmi • boyut veya alan sınırı" else "Kısmi • yayın veya cihaz hatası"
+            throw error
         } finally {
-            if (recordingTitle != null && saved.isNotEmpty()) {
-                try {
-                    publish(finalized = true)
-                    File(folder, "metadata.json").writeText(recordingMeta.json().toString())
-                    File(folder, "title.txt").writeText(recordingTitle.take(200))
-                } catch (_: Exception) { folder.deleteRecursively() }
-            } else folder.deleteRecursively()
+            if(recordingTitle!=null&&saved.isNotEmpty()){
+                try{
+                    if(vod&&recordingControl?.stopRequested==true&&completion=="Tamamlandı")completion="Kısmi • VOD durduruldu"
+                    publish(finalized=true)
+                    HayTvRecordings.writeFinalMetadata(folder,recordingBudget,recordingMeta.copy(quality=recordedQuality,completion=completion),recordingTitle)
+                }catch(error:Exception){
+                    // Never delete already acquired TS segments if the disk fills during finalization.
+                    // The missing title marker keeps the incomplete directory out of completed exports.
+                    if(completion!="Kısmi • işlem kesildi")throw HayTvRecordingSpaceException("Kayıt sonlandırılamadı; yerel bölümler korundu.")
+                }
+            }else folder.deleteRecursively()
         }
     }
 }
@@ -264,8 +281,22 @@ internal object HayTvRecordings {
         if(parsed.protocol!="https")null else parsed.path.substringAfterLast('.',"").lowercase(Locale.ROOT).takeIf{it in setOf("mp4","mkv","mov","webm")}
     }.getOrNull()
     fun prepareRecordingFolder(folder: File, errorMessage: String = "Kayıt klasörü oluşturulamadı.") {
-        if (folder.exists() && !File(folder, "title.txt").isFile) folder.deleteRecursively()
-        require(folder.isDirectory || folder.mkdirs()) { errorMessage }
+        require(!folder.exists()||(folder.isDirectory&&folder.listFiles()?.isEmpty()==true)){"Önceki kayıt klasörü korunuyor; üzerine yazılmadı."}
+        require(folder.isDirectory||folder.mkdirs()){errorMessage}
+    }
+    internal fun writeFinalMetadata(folder:File,budget:HayTvRecordingBudgetPolicy.Settings,meta:HayRecordingMeta,title:String){
+        val items=listOf("metadata.json" to meta.json().toString(),"title.txt" to title.take(200))
+        val data=items.map{(name,value)->name to value.toByteArray(Charsets.UTF_8)}
+        HayTvRecordingBudget.withFinalizationSpace(folder,budget,data.sumOf{it.second.size.toLong()}){
+            for((name,bytes) in data){
+                val target=File(folder,name);val temp=File(folder,"$name.pending")
+                try{temp.writeBytes(bytes);check(temp.renameTo(target)){"Kayıt bilgisi tamamlanamadı."}}finally{temp.delete()}
+            }
+        }
+    }
+    fun incompleteCount(context:Context):Int=root(context).walkTopDown().maxDepth(8).count{folder->
+        folder.isDirectory&&HayTvRecordingStorage.validId(folder.name)&&!File(folder,"title.txt").isFile&&
+            folder.listFiles().orEmpty().any{it.isFile&&it.name.matches(Regex("s-[0-9]+[.]ts"))}
     }
     suspend fun saveDirect(context:Context,url:String,source:IptvSource?,title:String,meta:HayRecordingMeta,control:HayTvRecordingControl,recordingId:String="haytv-dvr-"+java.util.UUID.randomUUID())=withContext(Dispatchers.IO){
         val ext=directExtension(url)?:error("Doğrudan HTTPS video dosyası gerekli.")
@@ -288,7 +319,7 @@ internal object HayTvRecordings {
             val cap=recordingBudget.capBytes
             val declared=connection.contentLengthLong
             require(declared<=cap){"Dosya seçili kayıt boyut sınırını aşıyor."}
-            if(declared>0)require(HayTvRecordingBudgetPolicy.canWrite(recordingBudget,folder.usableSpace,declared)){"Bu dosya için ayrılan boş alan yetersiz."}
+            if(declared>0)require(HayTvRecordingBudgetPolicy.canWriteMedia(recordingBudget,folder.usableSpace,declared)){"Bu dosya için ayrılan boş alan yetersiz."}
             connection.inputStream.use{input->target.outputStream().buffered().use{out->
                 val buffer=ByteArray(128*1024);var count=0L
                 while(true){
@@ -301,8 +332,7 @@ internal object HayTvRecordings {
                 }
                 require(count>0&&(declared<0||count==declared)){"Eksik video dosyası."}
             }}
-            File(folder,"metadata.json").writeText(meta.json().toString())
-            File(folder,"title.txt").writeText(title.take(200));completed=true
+            writeFinalMetadata(folder,recordingBudget,meta.copy(quality="Doğrudan "+ext.uppercase(Locale.ROOT),completion="Tamamlandı"),title);completed=true
         }finally{connection.disconnect();if(!completed)folder.deleteRecursively()}
     }
     fun list(context: Context): List<HayTvRecording> = root(context).walkTopDown().maxDepth(8).filter { it.isDirectory && HayTvRecordingStorage.validId(it.name) }.mapNotNull { folder ->
@@ -310,7 +340,7 @@ internal object HayTvRecordings {
         val title = File(folder, "title.txt")
         if (!folder.isDirectory || !title.isFile) return@mapNotNull null
         val meta=runCatching{org.json.JSONObject(File(folder,"metadata.json").readText())}.getOrNull()
-        HayTvRecording(folder.name, title.readText().take(200), android.net.Uri.fromFile(manifest).toString(), folder.listFiles().orEmpty().sumOf { it.length() }, title.lastModified(),HayRecordingMeta(meta?.optString("kind","live")?:"live",meta?.optString("series").orEmpty(),meta?.optString("season").orEmpty(),meta?.optString("episode").orEmpty(),meta?.optString("year").orEmpty(),meta?.optString("date").orEmpty(),meta?.optString("channel").orEmpty()))
+        HayTvRecording(folder.name, title.readText().take(200), android.net.Uri.fromFile(manifest).toString(), folder.listFiles().orEmpty().sumOf { it.length() }, title.lastModified(),HayRecordingMeta(meta?.optString("kind","live")?:"live",meta?.optString("series").orEmpty(),meta?.optString("season").orEmpty(),meta?.optString("episode").orEmpty(),meta?.optString("year").orEmpty(),meta?.optString("date").orEmpty(),meta?.optString("channel").orEmpty(),meta?.optString("quality").orEmpty().take(80),meta?.optString("completion").orEmpty().take(80)))
     }.sortedByDescending { it.created }.toList()
     private fun safeName(value:String)=value.replace(Regex("[^\\p{L}\\p{N} ._-]"),"_").trim('.',' ').take(80).ifBlank{"Bilinmiyor"}
     suspend fun export(context:Context,uri:android.net.Uri,ids:Set<String>)=withContext(Dispatchers.IO){
