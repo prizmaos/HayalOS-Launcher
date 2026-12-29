@@ -37,7 +37,7 @@ internal object HayTvEpgManualMappingPolicy {
     }
     fun target(entry:IptvEntry):String?=xmlId(entry.epgId.ifBlank{entry.id})
     fun supports(source:IptvSource):Boolean=source.id.isNotBlank()&&
-        (source.epgUrl.isNotBlank()||source.type in setOf("nexus","m3u","url","txt","xtream"))
+        (source.epgUrl.isNotBlank()||source.type in setOf("nexus","m3u","url","txt","xtream","file"))
     private fun live(source:IptvSource,entry:IptvEntry):Boolean=entry.sourceId==source.id&&entry.kind=="live"&&entry.id.isNotBlank()&&
         !hayRadioKind(entry.kind,entry.group,entry.sourceId,url=entry.streamUrl)
     fun eligibleTarget(source:IptvSource,entry:IptvEntry,entries:List<IptvEntry>,locked:Set<String>):String? {

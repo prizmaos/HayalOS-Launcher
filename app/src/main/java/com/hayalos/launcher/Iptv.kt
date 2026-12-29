@@ -2245,7 +2245,7 @@ internal object IptvRepository {
             }
         }
 
-    suspend fun loadEpgReport(source:IptvSource,currentEntries:List<IptvEntry>,manualMappings:Map<String,String>):HayTvGuideReport=withContext(Dispatchers.IO){
+    suspend fun loadEpgReport(source:IptvSource,currentEntries:List<IptvEntry>,manualMappings:Map<String,String>,context:Context?=null):HayTvGuideReport=withContext(Dispatchers.IO){
         val now=System.currentTimeMillis()
         if(HayTvEpgReportPolicy.logicalIds(currentEntries,source.id).isEmpty())
             return@withContext HayTvEpgReportPolicy.failure(HayTvGuideCause.NO_CHANNELS)
@@ -2253,7 +2253,7 @@ internal object IptvRepository {
             val address=source.epgUrl.ifBlank{
                 if(source.type=="xtream"&&source.username.isNotBlank()&&source.password.isNotBlank())
                     source.address.trimEnd('/')+"/xmltv.php?username="+Uri.encode(source.username)+"&password="+Uri.encode(source.password)
-                else if(source.type in setOf("m3u","url","txt"))discoverPlaylistEpg(source).orEmpty() else ""
+                else if(source.type in setOf("m3u","url","txt","file"))discoverPlaylistEpg(source,context).orEmpty() else ""
             }
             if(address.isBlank()){
                 if(source.type!="stalker")return@withContext HayTvEpgReportPolicy.failure(HayTvGuideCause.NO_ADDRESS)
@@ -2340,31 +2340,50 @@ internal object IptvRepository {
 
 
     /** Discover only a single HTTPS XMLTV URL explicitly advertised by the selected playlist. */
-    private fun discoverPlaylistEpg(source:IptvSource):String?{
-        val url=URL(source.address)
-        if(url.protocol !in setOf("http","https")||url.userInfo!=null)return null
-        val connection=url.openConnection() as HttpURLConnection
-        try{
-            val timeout=source.timeoutSeconds.coerceIn(5,30)*1000
-            connection.connectTimeout=timeout;connection.readTimeout=timeout;connection.instanceFollowRedirects=false
-            connection.setRequestProperty("User-Agent",source.userAgent.ifBlank{IPTV_DEFAULT_USER_AGENT})
-            requestHeaders(source).forEach{(name,value)->connection.setRequestProperty(name,value)}
-            val status=connection.responseCode
-            if(status !in 200..299)throw HayTvGuideFailure(if(status==401||status==403)HayTvGuideCause.AUTH else HayTvGuideCause.HTTP)
-            return connection.inputStream.buffered().use{raw->
-                raw.mark(2);val a=raw.read();val b=raw.read();raw.reset()
-                val input=if(a==0x1f&&b==0x8b)java.util.zip.GZIPInputStream(raw) else raw
-                input.use{stream->
-                    val out=ByteArrayOutputStream()
-                    while(out.size()<8192){
-                        val ch=stream.read()
-                        if(ch<0||ch==10||ch==13)return HayTvEpgSourcePolicy.playlistGuide(out.toString("UTF-8"))
-                        out.write(ch)
-                    }
-                    null
+    private fun discoverPlaylistEpg(source:IptvSource,context:Context?):String?{
+        if(source.type=="file"){
+            if(context==null)return null
+            val uri=Uri.parse(source.address)
+            if(uri.scheme!="content")return null
+            // Reuse only the selected playlist's existing SAF grant.
+            return context.contentResolver.openInputStream(uri)?.use{HayTvEpgSourcePolicy.readPlaylistGuide(it)}
+        }
+        val value=source.address.trim()
+        val header=value.removePrefix("\uFEFF")
+        if(header.startsWith("#EXTM3U",true)||header.startsWith("#EXTINF",true)||
+            source.type=="txt"&&header.contains('\n'))return HayTvEpgSourcePolicy.playlistGuide(header.take(8193))
+        val original=runCatching{URL(value)}.getOrNull()?:return null
+        var url=runCatching{URL(normalizeRepositoryRawUrl(value))}.getOrNull()?:return null
+        fun sameOrigin(a:URL,b:URL)=a.protocol.equals(b.protocol,true)&&a.host.equals(b.host,true)&&
+            (if(a.port>=0)a.port else a.defaultPort)==(if(b.port>=0)b.port else b.defaultPort)
+        fun safe(u:URL)=u.protocol in setOf("http","https")&&u.userInfo==null&&u.host.isNotBlank()
+        val credentialed=original.query!=null||url.query!=null||
+            source.username.isNotBlank()||source.password.isNotBlank()||source.customHeaders.isNotBlank()||source.referer.isNotBlank()
+        if(!safe(original)||!safe(url)||(!sameOrigin(original,url)&&credentialed))return null
+        repeat(5){
+            val connection=url.openConnection() as HttpURLConnection
+            try{
+                val timeout=source.timeoutSeconds.coerceIn(5,30)*1000
+                connection.connectTimeout=timeout;connection.readTimeout=timeout;connection.instanceFollowRedirects=false
+                connection.setRequestProperty("User-Agent",IPTV_DEFAULT_USER_AGENT)
+                if(sameOrigin(original,url)){
+                    connection.setRequestProperty("User-Agent",source.userAgent.ifBlank{IPTV_DEFAULT_USER_AGENT})
+                    requestHeaders(source).forEach{(name,headerValue)->connection.setRequestProperty(name,headerValue)}
                 }
-            }
-        }finally{connection.disconnect()}
+                val status=connection.responseCode
+                if(status in setOf(301,302,303,307,308)){
+                    val next=URL(url,connection.getHeaderField("Location")?:throw HayTvGuideFailure(HayTvGuideCause.HTTP))
+                    if(!safe(next)||(url.protocol=="https"&&next.protocol!="https")||
+                        (!sameOrigin(url,next)&&(credentialed||next.query!=null||url.query!=null)))
+                        throw HayTvGuideFailure(HayTvGuideCause.HTTP)
+                    url=next
+                }else{
+                    if(status !in 200..299)throw HayTvGuideFailure(if(status==401||status==403)HayTvGuideCause.AUTH else HayTvGuideCause.HTTP)
+                    return connection.inputStream.use{HayTvEpgSourcePolicy.readPlaylistGuide(it)}
+                }
+            }finally{connection.disconnect()}
+        }
+        throw HayTvGuideFailure(HayTvGuideCause.HTTP)
     }
 
     /** Bounded plain/gzip XMLTV; do not forward provider authorization to another origin. */
@@ -3718,7 +3737,7 @@ internal suspend fun loadHayTvEpgReport(context:Context,source:IptvSource,entrie
         !hayRadioKind(it.kind,it.group,it.sourceId,url=it.streamUrl)}
     val cacheKey=HayTvEpgReportMemory.Key(source,HayTvEpgSourcePolicy.catalogKey(scopedEntries,manualMappings),allowFallback)
     val loaded=if(source.type=="nexus")IptvNexusCatalog.loadEpgReport(source,scopedEntries,manualMappings,allowFallback)
-        else IptvRepository.loadEpgReport(source,scopedEntries,manualMappings)
+        else IptvRepository.loadEpgReport(source,scopedEntries,manualMappings,context)
     coroutineContext.ensureActive()
     if(!allowed())return@withContext HayTvEpgReportPolicy.failure(HayTvGuideCause.DENIED)
     // force refresh always reaches the selected provider; failure is labelled, not hidden as fresh.
