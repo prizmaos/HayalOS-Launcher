@@ -1247,6 +1247,7 @@ fun DockBar(ui: UiCtx, modifier: Modifier = Modifier, size: Dp = 38.dp, angledTi
     val dockPalette = listOf(Color(0xFFFFD36F), Color(0xFF75D8FF), Color(0xFFC5A2FF), Color(0xFF72DDAA), Color(0xFFFF9288), Color(0xFFFF6EAA), Color(0xFF8FA8FF), Color(0xFF65D6C4), Color(0xFFFFB86B), Color(0xFFE6EDF7))
     var showDockAppearance by remember { mutableStateOf(false) }
     var showSnapGrid by remember { mutableStateOf(false) }
+    var showDockCategories by remember { mutableStateOf<String?>(null) }
     var dockAppearanceRevision by remember { mutableIntStateOf(0) }
     val appearanceRevision = dockAppearanceRevision
     val iconShapeKind = if (angledTiles) 2 else dockPrefs.getInt("iconShape", if (t.isParchmentTheme()) 1 else 0).coerceIn(0, 4)
@@ -1371,7 +1372,25 @@ fun DockBar(ui: UiCtx, modifier: Modifier = Modifier, size: Dp = 38.dp, angledTi
         val gridRows=dockRows.coerceIn(1,3)
         val snapped=if(grid?.enabled==true&&!angledTiles&&maxHeight>=32.dp*gridRows)
             DockSnapGridPolicy.layout(grid,gridRows,uniqueDockItems.map{it.pkg})else null
-        if(snapped!=null&&uniqueDockItems.isNotEmpty()){
+        DockCategoryPrefs.revision
+        val categorized=snapOwner&&DockCategoryPrefs.enabled(context,t.id)&&snapped==null&&!angledTiles
+        if(categorized&&uniqueDockItems.isNotEmpty()){
+            val groups=DockCategoryPrefs.groups(uniqueDockItems,ui.store.appFolders,ui.store.appGroups)
+            Row(Modifier.fillMaxSize().focusGroup(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)){
+                LazyRow(Modifier.weight(1f).fillMaxHeight(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    groups.forEach{(name,members)->item(key="dock-category-$name"){
+                        FocusBox(Modifier.width(110.dp).fillMaxHeight(),t.shape(),onClick={showDockCategories=name},onLongClick={showDockAppearance=true}){
+                            focused->Column(Modifier.fillMaxSize().background(hayalSurfaceBrush(t,focused),t.shape()).padding(4.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                                Icon(Icons.Rounded.Apps,null,tint=homeFocus(t),modifier=Modifier.size(20.dp))
+                                Text("$name • ${members.size}",color=homeInk(t),fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            }
+                        }
+                    }}
+                    moduleTiles.forEach{(route,title,icon)->item(key="html-module-$route"){moduleTile(route,title,icon,82.dp)}}
+                }
+                if(showAllButton)DockAllAppsButton(onLongClick={showDockAppearance=true},compact=referenceCompact){ui.goApps("Tümü")}
+            }
+        } else if(snapped!=null&&uniqueDockItems.isNotEmpty()){
             val allById=uniqueDockItems.associateBy{it.pkg}
             val cellHeight=((dockViewportHeight-(gridRows-1).dp)/gridRows).coerceAtLeast(32.dp)
             val cellWidth=(if(referenceCompact)64.dp else maxOf(82.dp,dockIconSize+28.dp))
@@ -1446,6 +1465,7 @@ fun DockBar(ui: UiCtx, modifier: Modifier = Modifier, size: Dp = 38.dp, angledTi
             }
         }
     }
+    showDockCategories?.let{group->DockCategoryDialog(t,ui,dockItems,group){showDockCategories=null}}
     if(showSnapGrid)DockSnapGridDialog(t,dockItems.distinctBy{it.pkg},dockRows.coerceIn(1,3),ui.store.guestMode){showSnapGrid=false}
     if (showDockAppearance) DockAppearanceDialog(onDismiss = { showDockAppearance = false }, onChanged = { dockAppearanceRevision++ },
         onGrid=if(!angledTiles&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&!ui.store.guestMode){ {showDockAppearance=false;showSnapGrid=true} }else null)
@@ -1731,6 +1751,11 @@ private fun DockAppearanceDialog(onDismiss: () -> Unit, onChanged: () -> Unit, o
         Column(Modifier.fillMaxWidth(.94f).widthIn(max = 650.dp).heightIn(max = 660.dp).verticalScroll(rememberHayalScrollState("dock_appearance_group_$dockGroup")).clip(RoundedCornerShape(18.dp)).background(Color(0xF0141D2C)).border(1.dp, Color(0x6675CFFF), RoundedCornerShape(18.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Dock görünüm ayarları",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
             if(onGrid!=null)GlassButton("Hücreli dock yerleşimi",Icons.Rounded.Apps){onGrid()}
+            DockCategoryPrefs.revision
+            val activeTheme=LocalTheme.current
+            if(onGrid!=null&&HomeShelfSourcePrefs.allowed(context,activeTheme.id))GlassButton("Dock klasörleri",Icons.Rounded.Apps,selected=DockCategoryPrefs.enabled(context,activeTheme.id)){
+                if(DockCategoryPrefs.toggle(context,activeTheme.id))onChanged()
+            }
             listOf("Hazır tasarım","Boyut / köşeler","Renkler","İkon / yazı","İçerik").withIndex().toList().chunked(3).forEach{row->
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                     row.forEach{(i,name)->FocusBox(Modifier.weight(1f).height(36.dp),RoundedCornerShape(7.dp),selected=dockGroup==i,onClick={dockGroup=i}){Text(name,color=Color.White,fontSize=11.sp)}}

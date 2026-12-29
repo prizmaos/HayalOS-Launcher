@@ -169,11 +169,12 @@ internal fun HtmlHomeRadio(ui:UiCtx,theme:AppTheme,onExpand:()->Unit){
 internal fun HtmlThemeNavigation(ui:UiCtx,theme:AppTheme,modifier:Modifier,vertical:Boolean,onEdit:()->Unit,activeRoute:String="home"){
     val context=LocalContext.current
     data class Item(val route:String,val name:String,val icon:androidx.compose.ui.graphics.vector.ImageVector,val panel:String?=null)
-    val actions=listOf(Item("home","Ana Sayfa",Icons.Rounded.Home),
+    val availableActions=listOf(Item("home","Ana Sayfa",Icons.Rounded.Home),
         Item("haytv","HayPlayer",Icons.Rounded.LiveTv),
         Item("haybook","HayBook",Icons.Rounded.MenuBook),Item("haycast","HayCast",Icons.Rounded.Cast),
         Item("apps","Uygulamalar",Icons.Rounded.Apps),Item("settings","Ayarlar",Icons.Rounded.Settings))
         .filter{HayalSections.pageEnabled(context,it.route)}
+    val actions=TopComponentOrderPrefs.ordered(context,theme.id,TopComponentOrderPolicy.Group.NAV,availableActions){if(it.route=="haytv")"tv" else it.route}
     val key:@Composable (Item,Modifier,Boolean)->Unit={item,m,tight->
         FocusBox(m.testTag("html-nav-"+item.name),theme.shape(),selected=item.route==activeRoute,scaleOnFocus=false,focusKey="html_nav_"+item.name,onLongClick=onEdit,onClick={
             if(item.route==activeRoute)Unit
