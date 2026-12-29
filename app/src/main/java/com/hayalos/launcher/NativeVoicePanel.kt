@@ -51,7 +51,7 @@ internal class NativeVoiceState {
     var status by mutableStateOf("Mikrofon kapalı")
     var heard by mutableStateOf("")
     var confidence by mutableStateOf<Float?>(null)
-    var localOnly by mutableStateOf(false)
+    var engineId by mutableStateOf(NativeVoiceEnginePrefs.SYSTEM)
     internal var awaitingPermission=false
 }
 
@@ -59,7 +59,7 @@ internal class NativeVoiceState {
 @Composable internal fun rememberNativeVoice(profile:HayalProfile):Pair<NativeVoiceState,()->Unit>{
     val context=LocalContext.current
     val lifecycle=LocalLifecycleOwner.current.lifecycle
-    val state=remember(profile){NativeVoiceState()}
+    val state=remember(profile){NativeVoiceState().also{it.engineId=NativeVoiceEnginePrefs.selected(context,profile)}}
     var foreground by remember(lifecycle){mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))}
     DisposableEffect(lifecycle,state){
         val observer=LifecycleEventObserver{_,_->
@@ -80,18 +80,21 @@ internal class NativeVoiceState {
             state.active=true;state.status="Mikrofon hazırlanıyor"
         }else state.status=if(granted)"Yeniden dinle düğmesine basın" else "Mikrofon izni verilmedi"
     }
-    LaunchedEffect(state.active,foreground,state.localOnly,profile){
+    LaunchedEffect(state.active,foreground,state.engineId,profile){
         if(!state.active||!foreground)return@LaunchedEffect
         if(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             state.active=false;state.status="Mikrofon izni gerekli";return@LaunchedEffect
         }
-        val local=state.localOnly
+        val selected=NativeVoiceEnginePrefs.choices(context,profile).firstOrNull{it.id==state.engineId}
+        if(selected==null){state.active=false;state.status="Seçili motor artık mevcut değil; başka motor seçin";return@LaunchedEffect}
+        val local=selected.local
         if((local&&(Build.VERSION.SDK_INT<31||!SpeechRecognizer.isOnDeviceRecognitionAvailable(context)))||
-            (!local&&!SpeechRecognizer.isRecognitionAvailable(context))){
+            (!local&&selected.component==null&&!SpeechRecognizer.isRecognitionAvailable(context))){
             state.active=false;state.status=if(local)"Cihaz içi motor bulunamadı" else "Ses tanıma hizmeti bulunamadı";return@LaunchedEffect
         }
         val engine=runCatching{
             if(local&&Build.VERSION.SDK_INT>=31)SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            else if(selected.component!=null)SpeechRecognizer.createSpeechRecognizer(context,selected.component)
             else SpeechRecognizer.createSpeechRecognizer(context)
         }.getOrElse{state.active=false;state.status="Ses motoru başlatılamadı";return@LaunchedEffect}
         var finished=false

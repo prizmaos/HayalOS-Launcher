@@ -6160,12 +6160,15 @@ private fun HayTvPlayerSession.PlayerContent(
             }, dismissButton = { HayTvTextButton(onClick = { categorySearchText = "" }) { Text("Temizle") } },
             confirmButton = { HayTvTextButton(onClick = { categoryDialog = false }) { Text("Kapat") } }
         )
+        var contextualPlayerVoice by remember { mutableStateOf(false) }
         if (searchDialog) HayTvAlertDialog(
             onDismissRequest = { searchDialog = false }, containerColor = HayPanel,
             title = { Text(when (mediaMode) { "live" -> "Kanal ara"; "radio" -> "Radyo ara"; "movie" -> "Film ara"; else -> if (selectedSeries == null) "Dizi ara" else "Bölüm ara" }, color = Color.White) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 HayalGatedTextField(value = searchText, onValueChange = { searchText = it.take(100) }, modifier = Modifier.fillMaxWidth(),
                     label = { Text(when (mediaMode) { "movie", "series" -> if (selectedSeries == null) "Ad, tür, yıl, oyuncu" else "Ad, sezon, bölüm"; "radio" -> "İstasyon, tür, ülke"; else -> "Kanal adı, kategori" }) }, singleLine = true)
+                HayTvTextButton(onClick={contextualPlayerVoice=true},
+                    modifier=Modifier.fillMaxWidth().testTag("hayplayer-contextual-voice")) { Text("Mikrofonla ara") }
                 Text(if (searchText.isNotBlank() && shownChannels.isEmpty()) "Aramana uygun içerik bulunamadı." else "${shownChannels.size} içerik • $category", color = playerPanelMuted(), fontSize = 12.sp)
                 if(mediaMode=="radio"&&(radioCountryFilter!=null||radioGenreFilter!=null)){
                     Text("Ülke / tür filtresi etkin",color=playerPanelMuted(),fontSize=11.sp)
@@ -6179,6 +6182,13 @@ private fun HayTvPlayerSession.PlayerContent(
             dismissButton = { HayTvTextButton(onClick = { searchText = "" }) { Text("Temizle") } },
             confirmButton = { HayTvTextButton(onClick = { searchDialog = false }) { Text("Tamam") } }
         )
+        if(contextualPlayerVoice&&searchDialog) ContextualVoiceDialog(ContextualVoicePolicy.Area.PLAYER,
+            onClose={contextualPlayerVoice=false},onConfirm={command->
+                if(HayalSections.enabled(context,"player")){
+                    searchText=command.query;browseChannelIndex=0;browseFocusSignal+=1
+                }
+            })
+        LaunchedEffect(searchDialog){if(!searchDialog)contextualPlayerVoice=false}
         if (epgDialog && mediaMode == "live") {
             Box(Modifier.fillMaxSize()) {
                 Box(

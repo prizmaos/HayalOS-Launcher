@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -248,6 +249,24 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
         if(!compact&&PremiumHomeLayout.forWindow(theme.id,configuration.screenWidthDp.toFloat(),configuration.screenHeightDp.toFloat()).htmlReference)
             HtmlModuleHeader(theme,"haycast",Modifier.height(49.dp),onBack)
         else PageHeader("HayCast", "HayalOS  •  hayalos.tech  •  info@hayalos.tech", onBack)
+        var contextualCastVoice by remember { mutableStateOf(false) }
+        if(layoutOwnerAllowed()&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN){
+            GlassButton("Sesli bölüm bul",Icons.Rounded.Mic,Modifier.fillMaxWidth().testTag("haycast-contextual-voice")){contextualCastVoice=true}
+            if(contextualCastVoice)ContextualVoiceDialog(ContextualVoicePolicy.Area.CAST,onClose={contextualCastVoice=false},onConfirm={command->
+                if(layoutOwnerAllowed()&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&HayalSections.enabled(context,"cast")){
+                    when(command.target){
+                        "pair"->runCatching{pairingFocus.requestFocus()}.let{}
+                        "devices"->uiScope.launch{deviceAnchor.bringIntoView();runCatching{pairedFocus.requestFocus()}}.let{}
+                        "cast"->uiScope.launch{castAnchor.bringIntoView()}.let{}
+                        "relay"->uiScope.launch{relayAnchor.bringIntoView()}.let{}
+                        "record"->uiScope.launch{recordAnchor.bringIntoView()}.let{}
+                        "transfer"->uiScope.launch{transferAnchor.bringIntoView()}.let{}
+                        else->Unit
+                    }
+                }
+            })
+        }else LaunchedEffect(Unit){contextualCastVoice=false}
+
         if(compact&&approvedLayout!=null)Row(Modifier.fillMaxWidth().focusGroup(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
             // On a small phone all seven dashboard cards require scrolling. Keep direct
             // media/document actions in the first viewport without duplicating the TV grid.

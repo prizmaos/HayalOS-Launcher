@@ -220,13 +220,7 @@ internal fun HayalQuickActionPalette(ui:UiCtx,onClose:()->Unit,onBack:()->Unit){
             GlassButton(if(showVoiceOptions)"Ses seçeneklerini gizle" else "Ses seçenekleri ve komut rehberi",Icons.Rounded.Settings,Modifier.fillMaxWidth().testTag("native_voice_options")){showVoiceOptions=!showVoiceOptions}
             if(showVoiceOptions){
                 Column(Modifier.heightIn(max=185.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(5.dp)) {
-                val localAvailable=android.os.Build.VERSION.SDK_INT>=31&&android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                    GlassButton(if(voice.localOnly)"Cihaz içi motor" else "Sistem motoru",Icons.Rounded.Mic,Modifier.weight(1f)){
-                        if(!voice.active&&localAvailable){voice.localOnly=!voice.localOnly;voice.heard=""}
-                    }
-                    Text(if(localAvailable)"Cihaz içi motor mevcut; Türkçe dil desteği motor yanıtına bağlı." else "Cihaz içi motor mevcut değil. Sistem motoru ağ kullanabilir.",color=homeMuted(theme),fontSize=10.sp,modifier=Modifier.weight(1f))
-                }
+                NativeVoiceEnginePanel(profile,voice)
                 Text("Örnek: Canlı TV aç • Radyo aç • HayBook aç${if(owner)" • Ayarlar aç • HayCast aç" else ""}. Tanınmayan ifadeler yalnız arama metni olur.",color=homeMuted(theme),fontSize=10.sp)
                 Text("Ek komutlar: Kitaplık aç • Oynatıcı aç • Film aç • Dizi aç. Kumanda ve ayarlar ana kullanıcıyla sınırlı; uygulama kurma/silme, izin verme veya kayıt silme sesle yapılamaz.",color=homeMuted(theme),fontSize=10.sp)
                 if(owner){
