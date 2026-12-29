@@ -11,7 +11,7 @@ import java.util.Locale
 /** Strict XMLTV times, single explicitly advertised guide, and safe name normalization. */
 internal object HayTvEpgSourcePolicy{
     /** In-memory identity for actual guide mappings; never includes stream URLs or credentials. */
-    fun catalogKey(entries:List<IptvEntry>):String {
+    fun catalogKey(entries:List<IptvEntry>,manualMappings:Map<String,String> = emptyMap()):String {
         val digest=java.security.MessageDigest.getInstance("SHA-256")
         fun add(value:String){
             val bytes=value.toByteArray(Charsets.UTF_8)
@@ -20,7 +20,11 @@ internal object HayTvEpgSourcePolicy{
             digest.update((n ushr 8).toByte());digest.update(n.toByte())
             digest.update(bytes)
         }
+        if(manualMappings.isNotEmpty()){digest.update(0xFF.toByte());add(entries.size.toString())}
         entries.forEach{entry->add(entry.sourceId);add(entry.id);add(entry.epgId);add(entry.name)}
+        if(manualMappings.isNotEmpty()){
+            add("manual-xmltv-v1");manualMappings.toSortedMap().forEach{(target,provider)->add(target);add(provider)}
+        }
         return digest.digest().joinToString(""){"%02x".format(it.toInt() and 255)}
     }
     fun name(value:String,turkishFoxAlias:Boolean=false):String{

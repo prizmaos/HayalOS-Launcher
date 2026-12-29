@@ -18,4 +18,12 @@ class HayTvEpgCoveragePolicyTest {
             listOf(IptvProgram("abc-tv","A",1,2,"s")),emptySet()))
         assertEquals(HayTvEpgCoveragePolicy.Coverage(1,0),HayTvEpgCoveragePolicy.summarize("s",entries,emptyList(),emptySet()))
     }
+    @Test fun manualOverrideDoesNotReportAutomaticAliasAsCoverage(){
+        val entry=IptvEntry("one","ABC TV","https://example.invalid/video",sourceId="s",epgId="local-guide")
+        val alias=IptvProgram("abc-tv","A",1,2,"s")
+        assertEquals(HayTvEpgCoveragePolicy.Coverage(1,1),HayTvEpgCoveragePolicy.summarize("s",listOf(entry),listOf(alias),emptySet()))
+        assertEquals(HayTvEpgCoveragePolicy.Coverage(1,0),HayTvEpgCoveragePolicy.summarize("s",listOf(entry),listOf(alias),emptySet(),setOf("local-guide")))
+        assertEquals(HayTvEpgCoveragePolicy.Coverage(1,1),HayTvEpgCoveragePolicy.summarize("s",listOf(entry),
+            listOf(alias.copy(channelId="local-guide")),emptySet(),setOf("local-guide")))
+    }
 }

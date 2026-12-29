@@ -582,7 +582,8 @@ internal object IptvNexusCatalog {
     }
 
 
-    internal fun parseMappedGuide(xml: String, entries: List<IptvEntry>, sourceId: String, matchByName: Boolean = false): List<IptvProgram> {
+    internal fun parseMappedGuide(xml: String, entries: List<IptvEntry>, sourceId: String, matchByName: Boolean = false,
+                                  manualMappings:Map<String,String> = emptyMap()): List<IptvProgram> {
         val parser = android.util.Xml.newPullParser()
         parser.setInput(StringReader(xml))
         val names = linkedMapOf<String, MutableList<String>>()
@@ -644,14 +645,30 @@ internal object IptvNexusCatalog {
         fun uniqueGuideTarget(candidates:List<IptvEntry>):String? =
             candidates.map{it.epgId.ifBlank{it.id}.trim()}.filter{it.isNotBlank()}
                 .distinctBy{it.lowercase(Locale.ROOT)}.singleOrNull()
-        val mapped=raw.mapNotNull{programme->
+        // Overrides resolve only explicit source-owned live logical targets. Keep the
+        // original target ID in IptvProgram so guide, reminders and recordings agree.
+        val manualTargets=if(manualMappings.isEmpty())emptyMap()else validEntries.asSequence()
+            .filter{it.sourceId==sourceId&&it.kind=="live"&&!hayRadioKind(it.kind,it.group,it.sourceId,url=it.streamUrl)}
+            .mapNotNull{entry->HayTvEpgManualMappingPolicy.target(entry)?.takeIf{it in manualMappings}?.let{it to entry}}
+            .groupBy({it.first},{it.second}).mapNotNull{(key,variants)->
+                uniqueGuideTarget(variants)?.let{target->manualMappings[key]?.let{provider->key to (provider to target)}}
+            }.toMap()
+        val byManualProvider=manualTargets.values.groupBy({it.first},{it.second})
+        val mapped=ArrayList<IptvProgram>()
+        for(programme in raw){
             val id=programme.channelId
             val exact=byId[id.trim().lowercase(Locale.ROOT)].orEmpty()
             val target=if(exact.isNotEmpty()) uniqueGuideTarget(exact) else {
                 val aliases=(names[id].orEmpty()+id).map{HayTvEpgSourcePolicy.name(it,matchByName)}.filter{it.isNotBlank()}.distinct()
                 uniqueGuideTarget(aliases.flatMap{byName[it].orEmpty()})
             }
-            target?.let{programme.copy(channelId=it)}
+            // Do not fall back automatically for an overridden logical target,
+            // including when the provider returns no programme for its entered ID.
+            val automatic=target?.takeUnless{it.trim().lowercase(Locale.ROOT) in manualTargets}
+            val manual=byManualProvider[id.trim().lowercase(Locale.ROOT)].orEmpty().singleOrNull()
+            if(automatic!=null)mapped.add(programme.copy(channelId=automatic))
+            if(manual!=null&&!manual.equals(automatic,ignoreCase=true))mapped.add(programme.copy(channelId=manual))
+            require(mapped.size<=250000){"EPG eşleşme sınırı aşıldı."}
         }
         return mapped
     }
@@ -661,10 +678,12 @@ internal object IptvNexusCatalog {
         xml: String,
         entries: List<IptvEntry>,
         sourceId: String,
-        matchByName: Boolean = false
-    ): List<IptvProgram> = parseMappedGuide(xml, entries, sourceId, matchByName)
+        matchByName: Boolean = false,
+        manualMappings:Map<String,String> = emptyMap()
+    ): List<IptvProgram> = parseMappedGuide(xml, entries, sourceId, matchByName, manualMappings)
 
-    suspend fun loadEpg(source: IptvSource, currentEntries:List<IptvEntry> = emptyList(), force:Boolean=false): List<IptvProgram> = withContext(Dispatchers.IO) {
+    suspend fun loadEpg(source: IptvSource, currentEntries:List<IptvEntry> = emptyList(), force:Boolean=false,
+                        manualMappings:Map<String,String> = emptyMap()): List<IptvProgram> = withContext(Dispatchers.IO) {
         val now = android.os.SystemClock.elapsedRealtime()
         val epgAddress = source.epgUrl.ifBlank {
             if (source.address.contains("/by-country/tr.json", true)) "https://dearbulut.github.io/iptv/epg/tr.xml"
@@ -672,16 +691,16 @@ internal object IptvNexusCatalog {
         }
         val entries = currentEntries.ifEmpty{runCatching{load(source)}.getOrElse{if(it is kotlinx.coroutines.CancellationException)throw it;emptyList()}}
         // Atomically bind mapped programmes to the exact source and current channel mapping.
-        val catalogKey=HayTvEpgSourcePolicy.catalogKey(entries)
+        val catalogKey=HayTvEpgSourcePolicy.catalogKey(entries,manualMappings)
         val cached=cachedEpg
         if(!force&&cached!=null&&cached.source==source&&cached.address==epgAddress&&cached.catalogKey==catalogKey&&(now-cached.at) in 0L until CACHE_MS)return@withContext cached.programs
         val primary = runCatching {
             val xml = IptvRepository.downloadEpgXml(epgAddress, source)
-            parseMappedGuide(xml, entries, source.id, matchByName = false)
+            parseMappedGuide(xml, entries, source.id, matchByName = false,manualMappings=manualMappings)
         }.getOrElse{if(it is kotlinx.coroutines.CancellationException)throw it;emptyList()}
         val fallback = if(primary.isEmpty()&&source.address.contains("/by-country/tr.json",true))runCatching {
             val xml = IptvRepository.downloadEpgXml(EPG_FALLBACK_URL)
-            parseMappedGuide(xml, entries, source.id, matchByName = true)
+            parseMappedGuide(xml, entries, source.id, matchByName = true,manualMappings=manualMappings)
         }.getOrElse{if(it is kotlinx.coroutines.CancellationException)throw it;emptyList()}else emptyList()
         val merged = (primary + fallback).distinctBy { it.sourceId + "|" + it.channelId + "|" + it.startMillis + "|" + it.endMillis }
         if (merged.isNotEmpty()) {
@@ -2226,7 +2245,7 @@ internal object IptvRepository {
             }
         }
 
-    suspend fun loadEpg(source: IptvSource, currentEntries:List<IptvEntry> = emptyList()): List<IptvProgram> = withContext(Dispatchers.IO) {
+    suspend fun loadEpg(source: IptvSource, currentEntries:List<IptvEntry> = emptyList(),manualMappings:Map<String,String> = emptyMap()): List<IptvProgram> = withContext(Dispatchers.IO) {
         val address = source.epgUrl.ifBlank {
             if (source.type == "xtream" && source.username.isNotBlank() && source.password.isNotBlank()) {
                 source.address.trimEnd('/') + "/xmltv.php?username=" + Uri.encode(source.username) + "&password=" + Uri.encode(source.password)
@@ -2257,7 +2276,7 @@ internal object IptvRepository {
         }
         val xml=downloadEpgXml(address,source)
         if(currentEntries.isEmpty())parseXmlTvPrograms(xml,source.id)
-        else IptvNexusCatalog.parseMappedGuide(xml,currentEntries,source.id)
+        else IptvNexusCatalog.parseMappedGuide(xml,currentEntries,source.id,manualMappings=manualMappings)
     }
 
     internal fun parseXmlTvPrograms(xml: String, sourceId: String): List<IptvProgram> {
@@ -3650,8 +3669,9 @@ internal fun detectIptvStreamMimeType(address: String, source: IptvSource?): Str
     IptvRepository.detectStreamMimeType(address, source)
 
 /** HayTv Player için XMLTV program rehberi yükleyicisi. */
-internal suspend fun loadHayTvEpg(source: IptvSource,entries:List<IptvEntry> = emptyList(),force:Boolean=false): List<IptvProgram> =
-    if (source.type == "nexus") IptvNexusCatalog.loadEpg(source,entries,force) else IptvRepository.loadEpg(source,entries)
+internal suspend fun loadHayTvEpg(source: IptvSource,entries:List<IptvEntry> = emptyList(),force:Boolean=false,
+                                 manualMappings:Map<String,String> = emptyMap()): List<IptvProgram> =
+    if (source.type == "nexus") IptvNexusCatalog.loadEpg(source,entries,force,manualMappings) else IptvRepository.loadEpg(source,entries,manualMappings)
 
 /** HayTv Player için Xtream sezon/bölüm kataloğu. */
 internal suspend fun loadHayTvEpisodes(source: IptvSource, series: IptvEntry): List<IptvEntry> =

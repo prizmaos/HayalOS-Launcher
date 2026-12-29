@@ -210,6 +210,24 @@ class IptvParsingInstrumentationTest {
     }
 
     @Test
+    fun xmltvManualMappingSupersedesAutomaticAndRetainsOriginalTarget() {
+        val channel=IptvEntry("local","Kanal D","https://stream.example/a.m3u8",epgId="local-guide",sourceId="s")
+        val sd=channel.copy(id="sd",name="Kanal D SD",epgId=" LOCAL-GUIDE ")
+        val foreign=channel.copy(id="foreign",sourceId="other",epgId="foreign-guide")
+        val xml="""<tv><channel id="local-guide"><display-name>Kanal D</display-name></channel><programme channel="local-guide" start="20261228180000 +0000" stop="20261228190000 +0000"><title>Otomatik</title></programme><programme channel="provider.42" start="20261228180000 +0000" stop="20261228190000 +0000"><title>Elle eşleştirilen</title></programme></tv>"""
+        assertEquals("Otomatik",IptvNexusCatalog.parseGuideForTest(xml,listOf(channel,sd),"s").single().title)
+        val mappings=mapOf("local-guide" to "provider.42","foreign-guide" to "provider.42")
+        val mapped=IptvNexusCatalog.parseGuideForTest(xml,listOf(channel,sd,foreign),"s",manualMappings=mappings)
+        assertEquals(1,mapped.size)
+        assertEquals("Elle eşleştirilen",mapped.single().title)
+        assertEquals("local-guide",mapped.single().channelId)
+        assertTrue(hayEpgChannelMatches(mapped.single(),channel))
+        assertTrue(hayEpgChannelMatches(mapped.single(),sd))
+        assertTrue(!hayEpgChannelMatches(mapped.single(),foreign))
+        assertTrue(IptvNexusCatalog.parseGuideForTest(xml,listOf(channel),"s",manualMappings=mapOf("local-guide" to "missing")).isEmpty())
+    }
+
+    @Test
     fun xmltvDoesNotAttachUnmatchedOrWrongSourcePrograms() {
         val entry=IptvEntry(id="one",name="Kanal D",streamUrl="https://stream.example/a.m3u8",epgId="channel")
         val xml="""<tv><channel id="remote"><display-name>Show TV</display-name></channel><programme channel="remote" start="20261228180000 +0000" stop="20261228190000 +0000"><title>Program</title></programme></tv>"""

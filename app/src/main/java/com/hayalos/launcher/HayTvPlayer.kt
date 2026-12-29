@@ -297,7 +297,8 @@ private class HayTvPlayerSession(
     var sources by mutableStateOf(initialSources ?: (HAYALOS_BUILTIN_IPTV_SOURCES + HAYALOS_OPEN_FILMS + IptvVault.load(context)))
 
     var activeSourceId by mutableStateOf("")
-    var epgSnapshot by mutableStateOf<Pair<IptvSource, List<IptvProgram>>?>(null)
+    var epgSnapshot by mutableStateOf<Pair<Any, List<IptvProgram>>?>(null)
+    var epgMappingRevision by mutableIntStateOf(0)
     val epgCache = linkedMapOf<IptvSource, Triple<Long, String, List<IptvProgram>>>()
     var epgRefreshSignal by mutableIntStateOf(0)
     var epgLoading by mutableStateOf(false)
@@ -1451,34 +1452,44 @@ private fun HayTvPlayerSession.PlayerContent(
     }
     val isLiveContent = currentChannel?.kind == "live" && currentChannel?.let(::hayIsRadioEntry) != true
     val guideSource = if (isLiveContent) sources.firstOrNull { it.id == currentChannel?.sourceId } else null
-    val programs = epgSnapshot?.takeIf { it.first == guideSource }?.second ?: initialPrograms.orEmpty().filter { it.sourceId == guideSource?.id }
-    LaunchedEffect(guideSource, epgRefreshSignal, allEntries) {
+    val manualGuide=rememberManualEpgState(guideSource,currentChannel,sourceOwner)
+    val guideEntries=manualGuide.entries
+    val guideMappings=manualGuide.applied
+    // A source/playlist/override change immediately hides the older snapshot,
+    // even before the cancelled reload coroutine gets its next frame.
+    val guideScope=remember(guideSource,guideEntries,guideMappings){Any()}
+    val guideSeedAllowed=remember(guideSource,guideEntries,guideMappings,epgMappingRevision,initialSources,initialCatalog){
+        guideSource!=null&&guideMappings.isEmpty()&&epgMappingRevision==0&&initialSources.orEmpty().contains(guideSource)&&
+            initialCatalog.orEmpty().filter{it.sourceId==guideSource.id&&it.kind=="live"}==guideEntries
+    }
+    val programs=epgSnapshot?.takeIf{it.first===guideScope}?.second?:if(guideSeedAllowed)
+        initialPrograms.orEmpty().filter{it.sourceId==guideSource?.id}else emptyList()
+    LaunchedEffect(guideScope, epgRefreshSignal) {
         val source = guideSource
         epgLoading = false
         epgError = ""
         epgSnapshot = null
         if (source == null) return@LaunchedEffect
         var forceGuideRefresh = epgRefreshSignal > 0
-        val guideEntries=allEntries.filter{it.sourceId==source.id&&it.kind=="live"}
-        val guideCatalogKey=withContext(Dispatchers.Default){HayTvEpgSourcePolicy.catalogKey(guideEntries)}
+        val guideCatalogKey=withContext(Dispatchers.Default){HayTvEpgSourcePolicy.catalogKey(guideEntries,guideMappings)}
         if(epgCache[source]?.second!=guideCatalogKey)epgCache.remove(source)
         while (true) {
             val cached = epgCache[source]?.takeIf{it.second==guideCatalogKey}
             val age = cached?.let { android.os.SystemClock.elapsedRealtime() - it.first } ?: Long.MAX_VALUE
-            if (cached != null) epgSnapshot = source to cached.third
+            if (cached != null) epgSnapshot = guideScope to cached.third
             if (forceGuideRefresh || age >= 15 * 60_000L) {
                 epgLoading = true
                 try {
                     val force = forceGuideRefresh
                     forceGuideRefresh = false
-                    val loaded = withContext(Dispatchers.IO) { loadHayTvEpg(source, guideEntries, force) }
+                    val loaded = withContext(Dispatchers.IO) { loadHayTvEpg(source, guideEntries, force,guideMappings) }
                         .filter { it.endMillis > System.currentTimeMillis() - 7 * 24 * 60 * 60_000L && it.endMillis > it.startMillis }
                         .distinctBy { Triple(it.channelId, it.startMillis, it.endMillis) }
                     if (loaded.isNotEmpty()) {
                         epgCache.remove(source)
                         epgCache[source] = Triple(android.os.SystemClock.elapsedRealtime(),guideCatalogKey,loaded)
                         while (epgCache.size > 4) epgCache.remove(epgCache.keys.first())
-                        epgSnapshot = source to loaded
+                        epgSnapshot = guideScope to loaded
                         epgError = ""
                         if (favoriteProfile == HayalProfile.MAIN) {
                             val entriesSnapshot = allEntries
@@ -1517,7 +1528,8 @@ private fun HayTvPlayerSession.PlayerContent(
             epgOffsetRevision++
         }
     }
-    val guide=rememberPlayerGuide(programs,currentChannel,guideSource,canCorrectEpg,epgOffsetRevision)
+    val editableGuideTarget=manualGuide.editableTarget
+    val guide=rememberPlayerGuide(programs,currentChannel,guideSource,canCorrectEpg,epgOffsetRevision,guideMappings.keys)
 
     LaunchedEffect(currentChannel?.sourceId, currentChannel?.id, currentChannel?.name, currentChannel?.kind, guide.currentProgram?.title, isPlaying, volume, muted, playerControlsLocked, audioFocusGain, nightVolumeEnabled, nightVolumeLimit,mediaMode,guide.currentProgram,guide.nextProgram) {
         if (HayRadioMini.entry != null) return@LaunchedEffect
@@ -5333,7 +5345,7 @@ private fun HayTvPlayerSession.PlayerContent(
                 }
                 HayalGatedTextField(value = fullGuideSearch, onValueChange = { fullGuideSearch = it.take(100) }, label = { Text("Kanal / program ara") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 if(favoriteProfile == HayalProfile.MAIN)
-                    HayTvEpgCoveragePanel(guideSource?.id.orEmpty(),allEntries,programs,lockedChannelKeys,epgLoading,epgError.isNotBlank())
+                    HayTvEpgCoveragePanel(guideSource?.id.orEmpty(),allEntries,programs,lockedChannelKeys,epgLoading,epgError.isNotBlank(),guideMappings.keys)
                 HayTvGuideStatusBar(guideStatusFilter, "full") { guideStatusFilter = it }
                 HayTvGuideGenreBar(guideGenre, guide.fullGenres, "full") { guideGenre = it }
                 HayTvTextButton(onClick = { guideDayOffset = 0; guideSearch = ""; fullGuideSearch = ""; guideGenre = ""; guideStatusFilter = HayTvGuideStatus.ALL }) { Text("Bugün · Filtreleri temizle") }
@@ -5505,6 +5517,9 @@ private fun HayTvPlayerSession.PlayerContent(
                     Text("PROGRAM AKIŞI", color = HayTextMuted, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = .8.sp)
                     Spacer(Modifier.height(3.dp))
                     if (canCorrectEpg) HayTvEpgCorrectionBar(currentEpgOffset, setEpgOffset)
+                    if(editableGuideTarget!=null&&guideSource!=null)
+                        HayTvEpgManualMappingEditor(manualGuide.sourceScope,editableGuideTarget,
+                            manualGuide.saved[editableGuideTarget],manualGuide.save)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         HayPlayerKey(Icons.Rounded.ChevronLeft, "", 25.dp, enabled = guideDayOffset > -7, description = "Önceki gün") { guideDayOffset = (guideDayOffset - 1).coerceAtLeast(-7) }
                         Text(SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(guide.guideDayStart)), color = Color.White, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -5517,7 +5532,7 @@ private fun HayTvPlayerSession.PlayerContent(
                             HayPlayerKey(Icons.Rounded.Notifications, "", 25.dp, description = "Hatırlatıcılar") { epgReminderListDialog = true }
                     }
                     if(favoriteProfile == HayalProfile.MAIN)
-                        HayTvEpgCoveragePanel(guideSource?.id.orEmpty(),allEntries,programs,lockedChannelKeys,epgLoading,epgError.isNotBlank())
+                        HayTvEpgCoveragePanel(guideSource?.id.orEmpty(),allEntries,programs,lockedChannelKeys,epgLoading,epgError.isNotBlank(),guideMappings.keys)
                     HayTvGuideStatusBar(guideStatusFilter, "single") { guideStatusFilter = it }
                     HayTvGuideGenreBar(guideGenre, guide.singleGenres, "single") { guideGenre = it }
                     HayalGatedTextField(value = guideSearch, onValueChange = { guideSearch = it.take(100) }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Program ara", fontSize = 10.sp) })
@@ -7067,18 +7082,50 @@ private fun HayTvPlayerSession.epgOffsetFor(entry: IptvEntry): Int = runCatching
     HayTvEpgOffsetPolicy.normalize(prefs.getInt(HayTvEpgOffsetPolicy.key(entry.sourceId, entry.id), 0))
 }.getOrDefault(0)
 
+private data class PlayerManualEpgState(val entries:List<IptvEntry>,val saved:Map<String,String>,val applied:Map<String,String>,
+    val sourceScope:String,val editableTarget:String?,val save:(String)->Boolean)
+@Composable
+private fun HayTvPlayerSession.rememberManualEpgState(guideSource:IptvSource?,currentChannel:IptvEntry?,sourceOwner:Boolean):PlayerManualEpgState {
+    val guideEntries=remember(guideSource,allEntries){allEntries.filter{it.sourceId==guideSource?.id&&it.kind=="live"}}
+    val savedGuideMappings=remember(guideSource,epgMappingRevision) {
+        guideSource?.let{HayTvEpgManualMappingStore.read(context,it)}.orEmpty()
+    }
+    val guideMappings=remember(guideSource,guideEntries,lockedChannelKeys,savedGuideMappings) {
+        guideSource?.let{HayTvEpgManualMappingPolicy.effective(it,guideEntries,lockedChannelKeys,savedGuideMappings)}.orEmpty()
+    }
+    val editableGuideTarget=remember(epgDialog,sourceOwner,guideSource,currentChannel,guideEntries,lockedChannelKeys,playerControlsLocked) {
+        if(!epgDialog||!sourceOwner||playerControlsLocked)null else guideSource?.let{source->currentChannel?.let{
+            HayTvEpgManualMappingPolicy.eligibleTarget(source,it,guideEntries,lockedChannelKeys)
+        }}
+    }
+    val saveGuideMapping:(String)->Boolean = save@{raw->
+        val source=guideSource?:return@save false
+        val target=editableGuideTarget?:return@save false
+        val current=channels.getOrNull(channelIndex)?:return@save false
+        if(!epgDialog||!canManageHayTvSources(context)||playerControlsLocked||sources.firstOrNull{it.id==source.id}!=source||
+            HayTvEpgManualMappingPolicy.eligibleTarget(source,current,allEntries,lockedChannelKeys)!=target)return@save false
+        if(!HayTvEpgManualMappingStore.save(context,source,target,raw,savedGuideMappings[target]))return@save false
+        epgSnapshot=null;epgCache.remove(source);epgMappingRevision++;epgRefreshSignal++
+        true
+    }
+    val scope=remember(guideSource){guideSource?.let{HayTvEpgManualMappingPolicy.scopeKey(it)}.orEmpty()}
+    return PlayerManualEpgState(guideEntries,savedGuideMappings,guideMappings,scope,editableGuideTarget,saveGuideMapping)
+}
+
 private data class PlayerGuideSnapshot(val channelPrograms:List<IptvProgram>,val guideNow:Long,val currentProgram:IptvProgram?,
     val nextProgram:IptvProgram?,val guideDayStart:Long,val selectedDayPrograms:List<IptvProgram>,val fullGuideEntries:List<Pair<IptvEntry,List<IptvProgram>>>, val singleGenres:List<String>, val fullGenres:List<String>)
 @Composable
 private fun HayTvPlayerSession.rememberPlayerGuide(programs:List<IptvProgram>,currentChannel:IptvEntry?,guideSource:IptvSource?,
-    correctionAllowed:Boolean, correctionRevision:Int):PlayerGuideSnapshot {
+    correctionAllowed:Boolean, correctionRevision:Int,manualTargets:Set<String>):PlayerGuideSnapshot {
     val epgIndex = remember(programs) { programs.groupBy { it.channelId.trim().lowercase(Locale.ROOT) } }
     val epgNameIndex = remember(epgIndex) { epgIndex.keys.groupBy { key -> key.filter(Char::isLetterOrDigit) } }
-    val channelPrograms = remember(epgIndex, currentChannel?.sourceId, currentChannel?.id, currentChannel?.epgId, currentChannel?.name, correctionAllowed, correctionRevision) {
+    val channelPrograms = remember(epgIndex, currentChannel?.sourceId, currentChannel?.id, currentChannel?.epgId, currentChannel?.name, correctionAllowed, correctionRevision,manualTargets) {
         val entry = currentChannel
         if (entry == null) emptyList() else {
             val exact = listOf(entry.epgId, entry.id).filter { it.isNotBlank() }.distinct().flatMap { epgIndex[it.trim().lowercase(Locale.ROOT)].orEmpty() }
-            val matched = if (exact.isNotEmpty()) exact else epgNameIndex[entry.name.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)].orEmpty().flatMap { epgIndex[it].orEmpty() }
+            val manualTarget=HayTvEpgManualMappingPolicy.target(entry)?.takeIf{it in manualTargets}
+            val matched = if(manualTarget!=null)epgIndex[manualTarget].orEmpty()
+                else if (exact.isNotEmpty()) exact else epgNameIndex[entry.name.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)].orEmpty().flatMap { epgIndex[it].orEmpty() }
             val offset = if (correctionAllowed) epgOffsetFor(entry) else 0
             matched.distinctBy { Triple(it.channelId, it.startMillis, it.endMillis) }.map { HayTvEpgOffsetPolicy.adjust(it, offset) }.sortedBy { it.startMillis }
         }
@@ -7101,11 +7148,13 @@ private fun HayTvPlayerSession.rememberPlayerGuide(programs:List<IptvProgram>,cu
     val singleGenres = remember(channelPrograms, guideDayStart, guideDayEnd) {
         HayTvGuidePolicy.genres(channelPrograms.filter { it.startMillis < guideDayEnd && it.endMillis > guideDayStart && it.endMillis > it.startMillis }.map { it.category })
     }
-    val allGuideSchedules = remember(channels, guideSource, epgIndex, epgNameIndex, guideDayStart, guideDayEnd, fullGuideDialog, correctionAllowed, correctionRevision, lockedChannelKeys) {
+    val allGuideSchedules = remember(channels, guideSource, epgIndex, epgNameIndex, guideDayStart, guideDayEnd, fullGuideDialog, correctionAllowed, correctionRevision, lockedChannelKeys,manualTargets) {
         if (!fullGuideDialog) emptyList() else channels.asSequence().filter { it.sourceId == guideSource?.id && it.kind == "live" && !hayIsRadioEntry(it) && (it.sourceId + "|" + it.id) !in lockedChannelKeys }
             .map { entry ->
                 val exact = listOf(entry.epgId, entry.id).filter { it.isNotBlank() }.distinct().flatMap { epgIndex[it.trim().lowercase(Locale.ROOT)].orEmpty() }
-                val available = if (exact.isNotEmpty()) exact else epgNameIndex[entry.name.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)].orEmpty().flatMap { epgIndex[it].orEmpty() }
+                val manualTarget=HayTvEpgManualMappingPolicy.target(entry)?.takeIf{it in manualTargets}
+                val available = if(manualTarget!=null)epgIndex[manualTarget].orEmpty()
+                    else if (exact.isNotEmpty()) exact else epgNameIndex[entry.name.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)].orEmpty().flatMap { epgIndex[it].orEmpty() }
                 val offset = if (correctionAllowed) epgOffsetFor(entry) else 0
                 entry to available.distinctBy { Triple(it.channelId, it.startMillis, it.endMillis) }.map { HayTvEpgOffsetPolicy.adjust(it, offset) }.filter { it.startMillis < guideDayEnd && it.endMillis > guideDayStart && it.endMillis > it.startMillis }.sortedBy { it.startMillis }
             }.filter { it.second.isNotEmpty() }.toList()

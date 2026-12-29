@@ -17,7 +17,7 @@ internal object HayTvEpgCoveragePolicy {
     data class Coverage(val channels:Int,val covered:Int) {
         val missing get() = channels - covered
     }
-    fun summarize(sourceId:String,entries:List<IptvEntry>,programs:List<IptvProgram>,lockedKeys:Set<String>):Coverage {
+    fun summarize(sourceId:String,entries:List<IptvEntry>,programs:List<IptvProgram>,lockedKeys:Set<String>,manualTargets:Set<String> = emptySet()):Coverage {
         if(sourceId.isBlank())return Coverage(0,0)
         fun key(value:String)=value.trim().lowercase(Locale.ROOT)
         val guideIds=programs.asSequence().filter{it.sourceId==sourceId&&it.endMillis>it.startMillis}
@@ -26,18 +26,19 @@ internal object HayTvEpgCoveragePolicy {
         val visible=entries.asSequence().filter{it.sourceId==sourceId&&it.kind=="live"&&it.id.isNotBlank()&&
             !hayRadioKind(it.kind,it.group,it.sourceId,url=it.streamUrl)&&(it.sourceId+"|"+it.id) !in lockedKeys}.distinctBy{it.id}.toList()
         val matched=visible.count{entry->
-            key(entry.id) in guideIds||key(entry.epgId) in guideIds||
+            val manualTarget=HayTvEpgManualMappingPolicy.target(entry)?.takeIf{it in manualTargets}
+            if(manualTarget!=null)manualTarget in guideIds else key(entry.id) in guideIds||key(entry.epgId) in guideIds||
                 key(entry.name).filter(Char::isLetterOrDigit) in guideNames
         }
         return Coverage(visible.size,matched)
     }
 }
 
-@Composable internal fun HayTvEpgCoveragePanel(sourceId:String,entries:List<IptvEntry>,programs:List<IptvProgram>,lockedKeys:Set<String>,loading:Boolean,failed:Boolean) {
+@Composable internal fun HayTvEpgCoveragePanel(sourceId:String,entries:List<IptvEntry>,programs:List<IptvProgram>,lockedKeys:Set<String>,loading:Boolean,failed:Boolean,manualTargets:Set<String> = emptySet()) {
     if(sourceId.isBlank())return
-    var coverage by remember(sourceId,entries,programs,lockedKeys){mutableStateOf<HayTvEpgCoveragePolicy.Coverage?>(null)}
-    LaunchedEffect(sourceId,entries,programs,lockedKeys){
-        coverage=withContext(Dispatchers.Default){HayTvEpgCoveragePolicy.summarize(sourceId,entries,programs,lockedKeys)}
+    var coverage by remember(sourceId,entries,programs,lockedKeys,manualTargets){mutableStateOf<HayTvEpgCoveragePolicy.Coverage?>(null)}
+    LaunchedEffect(sourceId,entries,programs,lockedKeys,manualTargets){
+        coverage=withContext(Dispatchers.Default){HayTvEpgCoveragePolicy.summarize(sourceId,entries,programs,lockedKeys,manualTargets)}
     }
     val result=coverage?:return
     Column(verticalArrangement=Arrangement.spacedBy(2.dp)){
