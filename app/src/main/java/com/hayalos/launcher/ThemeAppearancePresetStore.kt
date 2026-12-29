@@ -74,6 +74,22 @@ internal object ThemeAppearancePresetStore {
         return ThemeElementAppearancePrefs.applyPresetValues(context, activeThemeId, current.values)
     }
 
+    fun review(context:Context,activeThemeId:String,expected:ThemeAppearancePreset):ThemeAppearanceChangePolicy.Review?{
+        if(!allowed(context)||activeThemeId!=expected.themeId)return null
+        if(read(context)?.singleOrNull{it.id==expected.id}!=expected)return null
+        return ThemeElementAppearancePrefs.reviewPreset(context,activeThemeId,expected.values)
+    }
+
+    fun applyReviewed(
+        context:Context,activeThemeId:String,expected:ThemeAppearancePreset,
+        review:ThemeAppearanceChangePolicy.Review,components:Set<String>
+    ):Boolean{
+        if(!allowed(context)||activeThemeId!=expected.themeId||review.themeId!=activeThemeId)return false
+        if(read(context)?.singleOrNull{it.id==expected.id}!=expected||review.requestedValues!=expected.values)return false
+        return ThemeElementAppearancePrefs.applyReviewedPreset(context,activeThemeId,review,components)
+    }
+
+
     /** Save a reviewed portable appearance under a new local name, without applying it. */
     fun importPortable(context: Context, activeThemeId: String, rawName: String, values: Map<String, Int>): Boolean {
         if (!allowed(context) || Themes.none { it.id == activeThemeId } ||

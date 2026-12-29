@@ -11,6 +11,9 @@ import java.io.InputStream
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -33,8 +36,16 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
     var name by remember(theme.id) { mutableStateOf("") }
     var selected by remember(theme.id) { mutableStateOf<ThemeAppearancePreset?>(null) }
     var deleting by remember(theme.id) { mutableStateOf(false) }
+    var reviewed by remember(theme.id) { mutableStateOf<ThemeAppearanceChangePolicy.Review?>(null) }
+    var components by remember(theme.id) { mutableStateOf<Set<String>>(emptySet()) }
+    val availableUndo=remember(theme.id,revision){ThemeElementAppearancePrefs.presetUndo(context,theme.id)}
+    var pendingUndo by remember(theme.id){mutableStateOf<ThemeAppearanceChangePolicy.Undo?>(null)}
     fun freshOwner() = AdvancedPrefs.get(context).profile == HayalProfile.MAIN && !ui.store.guestMode
     fun activeId() = Themes[ui.cfg.theme.intValue.coerceIn(0, Themes.lastIndex)].id
+    fun refreshReview(preset:ThemeAppearancePreset){
+        reviewed=if(freshOwner()&&activeId()==theme.id)ThemeAppearancePresetStore.review(context,theme.id,preset)else null
+        components=reviewed?.components?.toSet().orEmpty()
+    }
     fun result(ok: Boolean) {
         Toast.makeText(context, if (ok) "Görünüm kaydı güncellendi" else "İşlem uygulanamadı; kayıtlar korundu", Toast.LENGTH_SHORT).show()
         revision++
@@ -96,9 +107,12 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
                     importLauncher.launch(arrayOf("text/plain", "application/octet-stream"))
                 }
             }
+            if(availableUndo!=null)GlassButton("Son görünümü geri al • ${availableUndo.fields.size} ayar",Icons.Rounded.Restore){
+                if(freshOwner()&&activeId()==theme.id)pendingUndo=ThemeElementAppearancePrefs.presetUndo(context,theme.id)
+            }
             data.filter { it.themeId == theme.id }.forEach { preset ->
                 GlassButton("${preset.name} • ${preset.values.size} ayar", Icons.Rounded.Bookmark) {
-                    if (freshOwner()) { selected = preset; deleting = false }
+                    if (freshOwner() && activeId()==theme.id) { selected = preset; deleting = false; refreshReview(preset) }
                 }
             }
         }
@@ -129,14 +143,16 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
     importedValues?.let { values ->
         HayalDialogFocusGuard("theme_portable_import")
         val (editing, keyboardGate) = rememberTvKeyboardGate()
+        val importReview=remember(theme.id,values){ThemeElementAppearancePrefs.reviewPreset(context,theme.id,values)}
         AlertDialog(
             onDismissRequest = { importedValues = null },
             title = { Text("Görünüm paketini incele") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${theme.title} • ${values.size} güvenli bileşen ayarı")
-                    Text(values.keys.map { it.substringBeforeLast('.') }.distinct().joinToString(", "))
-                    Text("Yeni bir yerel kayıt oluşturulur; etkin görünüm otomatik değişmez.")
+                    if(importReview!=null)ThemePresetChangePanel(importReview,emptySet(),null)
+                    else Text("Mevcut görünümle karşılaştırma yapılamadı.")
+                    Text("Yeni bir yerel kayıt oluşturulur; etkin görünüm otomatik değişmez. Uygulamadan önce yeniden karşılaştırılır.")
                     OutlinedTextField(value = importedName, onValueChange = { if (it.length <= 40) importedName = it },
                         modifier = keyboardGate, readOnly = !editing, singleLine = true, label = { Text("Kayıt adı") })
                 }
@@ -156,10 +172,15 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
             onDismissRequest = { selected = null },
             title = { Text(if (deleting) "Bu görünüm silinsin mi?" else preset.name) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.heightIn(max=380.dp).verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (deleting) "Yalnız saklanan görünüm kaldırılır; etkin tema değişmez."
-                    else "${preset.values.size} kayıtlı bileşen ayarı bu temaya uygulanır. Aynı öğelerin mevcut ayarları değişebilir; diğer ayarlar ve yerleşim korunur.")
+                    else "Yalnız seçtiğin bileşenlerin farklı kayıtları uygulanır; diğer ayarlar ve yerleşim korunur.")
                 if (!deleting) {
+                    val review=reviewed
+                    if(review!=null)ThemePresetChangePanel(review,components){components=it}
+                    else Text("Farklar okunamadı; görünüm uygulanamaz.")
+                    TextButton(onClick={refreshReview(preset)}){Text("Güncel farkları hesapla")}
+                    Text("Son başarılı görünüm uygulaması, değiştirilen alanlar sonradan düzenlenmediyse geri alınabilir.")
                     val safeCount = preset.values.count { (key, value) -> PortableThemeAppearancePolicy.portableKey(key, value) }
                     Text("Paylaşılabilir: $safeCount sabit bileşen ayarı. Uygulama, yayın, hesap, içerik ve kişisel kayıt adı pakete girmez.")
                     TextButton(enabled = safeCount > 0, onClick = {
@@ -173,13 +194,15 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
                 }
                 }
             },
-            confirmButton = { TextButton(onClick = {
+            confirmButton = { TextButton(enabled=deleting||(reviewed!=null&&components.isNotEmpty()),onClick = {
+                val review=reviewed
                 val ok = freshOwner() && activeId() == theme.id && if (deleting)
                     ThemeAppearancePresetStore.delete(context, preset)
-                else ThemeAppearancePresetStore.apply(context, activeId(), preset)
+                else review!=null&&ThemeAppearancePresetStore.applyReviewed(context,activeId(),preset,review,components)
                 result(ok)
-                selected = null
-            }) { Text(if (deleting) "Sil" else "Uygula") } },
+                if(ok)selected=null
+                else if(!deleting)refreshReview(preset)
+            }) { Text(if (deleting) "Sil" else "Seçilenleri uygula") } },
             dismissButton = {
                 Row {
                     if (!deleting) TextButton(onClick = { deleting = true }) { Text("Kaydı sil") }
@@ -187,6 +210,59 @@ internal fun ThemeAppearancePresetPanel(ui: UiCtx) {
                 }
             }
         )
+    }
+    pendingUndo?.let{undo->
+        HayalDialogFocusGuard("theme_preset_undo")
+        AlertDialog(onDismissRequest={pendingUndo=null},title={Text("Son görünümü geri al")},
+            text={Text("${undo.fields.size} değişen ayar, önceki kayıt ve miras durumuna döndürülür. Sonradan değişen herhangi bir hedef alan varsa işlem uygulanmaz.")},
+            confirmButton={TextButton(onClick={
+                result(freshOwner()&&activeId()==theme.id&&ThemeElementAppearancePrefs.undoReviewedPreset(context,theme.id,undo))
+                pendingUndo=null
+            }){Text("Geri al")}},
+            dismissButton={TextButton(onClick={pendingUndo=null}){Text("Vazgeç")}})
+    }
+}
+
+@Composable
+private fun ThemePresetChangePanel(
+    review:ThemeAppearanceChangePolicy.Review,
+    selected:Set<String>,
+    onSelection:((Set<String>)->Unit)?
+){
+    val groups=remember(review){review.changes.groupBy{it.component}}
+    val members=remember(groups){groups.keys.toList()}
+    var page by remember(review){mutableIntStateOf(0)}
+    var expanded by remember(review){mutableStateOf<String?>(null)}
+    val pages=(members.size.coerceAtLeast(1)+4)/5
+    val selectedCount=review.changes.count{it.component in selected}
+    Column(verticalArrangement=Arrangement.spacedBy(5.dp)){
+        Text("${review.changes.size} farklı, ${review.fields.size-review.changes.size} aynı kayıt • ${members.size} bileşen")
+        if(onSelection!=null&&members.isNotEmpty()){
+            Text("Seçildi: ${selected.size} bileşen • $selectedCount ayar")
+            Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                TextButton(onClick={onSelection(members.toSet())}){Text("Tümünü seç")}
+                TextButton(onClick={onSelection(emptySet())}){Text("Seçimi kaldır")}
+            }
+        }
+        if(members.isEmpty())Text("Bu kayıt görünümde değişiklik oluşturmaz.")
+        members.drop(page*5).take(5).forEach{component->
+            val fields=groups[component].orEmpty()
+            if(onSelection!=null)TextButton(onClick={
+                onSelection(if(component in selected)selected-component else selected+component)
+            }){Text((if(component in selected)"✓ " else "○ ") + component)}
+            else Text(component)
+            TextButton(onClick={expanded=if(expanded==component)null else component}){
+                Text("${fields.size} değişen ayar • ${if(expanded==component)"Kapat" else "Farkları göster"}")
+            }
+            if(expanded==component)fields.forEach{field->
+                Text("${ThemeAppearanceChangePolicy.propertyLabel(field.key)}: ${ThemeAppearanceChangePolicy.beforeLabel(field)} → ${ThemeAppearanceChangePolicy.valueLabel(field.key,field.target)}")
+            }
+        }
+        if(pages>1)Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            TextButton(enabled=page>0,onClick={page--;expanded=null}){Text("Önceki")}
+            Text("${page+1}/$pages")
+            TextButton(enabled=page+1<pages,onClick={page++;expanded=null}){Text("Sonraki")}
+        }
     }
 }
 

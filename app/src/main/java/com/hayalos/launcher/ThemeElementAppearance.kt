@@ -247,6 +247,7 @@ object ThemeElementAppearancePrefs {
     fun isCustomized(context: Context, themeId: String, elementId: String): Boolean =
         appearanceProperties.any { isPropertyCustomized(context, themeId, elementId, it) }
 
+    @Synchronized
     fun set(
         context: Context, themeId: String, elementId: String, value: ThemeElementAppearance,
         explicitRadius: Boolean? = null, explicitBorderWidth: Boolean? = null, explicitOverlay: Boolean? = null,
@@ -321,6 +322,7 @@ object ThemeElementAppearancePrefs {
         return context.getSharedPreferences(FILE, Context.MODE_PRIVATE).all.filterKeys { it.startsWith(prefix) }
     }
 
+    @Synchronized
     internal fun restoreSnapshot(context: Context, themeId: String, elementId: String, snapshot: Map<String, Any?>) {
         val selected = key(themeId, elementId)
         val prefix = selected + "."
@@ -341,6 +343,7 @@ object ThemeElementAppearancePrefs {
         cache.remove(selected)
     }
 
+    @Synchronized
     fun resetProperty(context: Context, themeId: String, elementId: String, property: String) {
         if (property !in appearanceProperties) return
         val key = key(themeId, elementId)
@@ -356,6 +359,7 @@ object ThemeElementAppearancePrefs {
         cache.remove(key)
     }
 
+    @Synchronized
     fun reset(context: Context, themeId: String, elementId: String) {
         val key = key(themeId, elementId)
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().apply {
@@ -373,17 +377,64 @@ object ThemeElementAppearancePrefs {
             themeId, ::defaultPropertyValue
         )
 
+    private fun canEditPreset(context:Context,themeId:String)=
+        AdvancedPrefs.get(context).profile==HayalProfile.MAIN && Themes.any{it.id==themeId}
+    private fun presetUndoKey(themeId:String)="preset_undo_v1::$themeId"
+
+    internal fun reviewPreset(context:Context,themeId:String,values:Map<String,Int>):ThemeAppearanceChangePolicy.Review?{
+        if(!canEditPreset(context,themeId))return null
+        return ThemeAppearanceChangePolicy.review(themeId,context.getSharedPreferences(FILE,Context.MODE_PRIVATE).all,values)
+    }
+
     internal fun applyPresetValues(context: Context, themeId: String, values: Map<String, Int>): Boolean {
-        if (AdvancedPrefs.get(context).profile != HayalProfile.MAIN ||
-            Themes.none { it.id == themeId } || !ThemeAppearancePresetPolicy.validValues(values)) return false
-        val editor = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
-        val prefix = "$themeId::"
-        for ((relative, value) in values) {
-            if (!ThemeAppearancePresetPolicy.validValue(relative, value)) return false
-            editor.putInt(prefix + relative, value)
-            editor.putBoolean(prefix + relative + "_explicit", true)
+        val review=reviewPreset(context,themeId,values)?:return false
+        if(review.changes.isEmpty())return true
+        return applyReviewedPreset(context,themeId,review,review.components.toSet())
+    }
+
+    /** A single transaction applies only reviewed components and stores exact undo data. */
+    @Synchronized
+    internal fun applyReviewedPreset(context:Context,themeId:String,review:ThemeAppearanceChangePolicy.Review,components:Set<String>):Boolean{
+        if(!canEditPreset(context,themeId)||review.themeId!=themeId)return false
+        val prefs=context.getSharedPreferences(FILE,Context.MODE_PRIVATE)
+        val undo=ThemeAppearanceChangePolicy.selected(review,prefs.all,components)?:return false
+        val encoded=ThemeAppearanceUndoCodec.encode(undo)?:return false
+        if(!canEditPreset(context,themeId))return false
+        val prefix="$themeId::"
+        val editor=prefs.edit().putString(presetUndoKey(themeId),encoded)
+        for(field in undo.fields){
+            editor.putInt(prefix+field.key,field.target)
+            editor.putBoolean(prefix+field.key+"_explicit",true)
         }
-        if (!editor.commit()) return false
+        if(!editor.commit())return false
+        cache.keys.filter { it.startsWith(prefix) }.toList().forEach { cache.remove(it) }
+        return true
+    }
+
+    internal fun presetUndo(context:Context,themeId:String):ThemeAppearanceChangePolicy.Undo?{
+        if(!canEditPreset(context,themeId))return null
+        val prefs=context.getSharedPreferences(FILE,Context.MODE_PRIVATE)
+        return runCatching{
+            ThemeAppearanceUndoCodec.decode(prefs.getString(presetUndoKey(themeId),null),themeId)
+                ?.takeIf{ThemeAppearanceChangePolicy.canUndo(it,prefs.all)}
+        }.getOrNull()
+    }
+
+    @Synchronized
+    internal fun undoReviewedPreset(context:Context,themeId:String,expected:ThemeAppearanceChangePolicy.Undo):Boolean{
+        if(!canEditPreset(context,themeId)||expected.themeId!=themeId)return false
+        val prefs=context.getSharedPreferences(FILE,Context.MODE_PRIVATE)
+        if(presetUndo(context,themeId)!=expected||!ThemeAppearanceChangePolicy.canUndo(expected,prefs.all))return false
+        val prefix="$themeId::"
+        val editor=prefs.edit().remove(presetUndoKey(themeId))
+        for(field in expected.fields){
+            val name=prefix+field.key
+            val oldValue=field.before.value
+            val oldMarker=field.before.marker
+            if(oldValue==null)editor.remove(name) else editor.putInt(name,oldValue)
+            if(oldMarker==null)editor.remove(name+"_explicit") else editor.putBoolean(name+"_explicit",oldMarker)
+        }
+        if(!canEditPreset(context,themeId)||!editor.commit())return false
         cache.keys.filter { it.startsWith(prefix) }.toList().forEach { cache.remove(it) }
         return true
     }
