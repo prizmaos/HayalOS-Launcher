@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hayalos-community",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-12-29",
+  "workers_dev": false,
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": true, "head_sampling_rate": 0.01 }
+  },
+  "vars": {
+    "COMMUNITY_ENABLED": "false",
+    "SITE_ORIGIN": ""
+  },
+  "d1_databases": [
+    { "binding": "COMMUNITY_DB", "database_name": "hayalos-community", "database_id": "REPLACE_WITH_REAL_DATABASE_ID" }
+  ],
+  "triggers": { "crons": ["17 * * * *"] }
+}
