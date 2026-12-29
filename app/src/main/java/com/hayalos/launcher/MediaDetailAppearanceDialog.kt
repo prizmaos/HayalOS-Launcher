@@ -46,7 +46,8 @@ internal fun MediaDetailAppearanceDialog(
             DetailButton("Yazı boyutu: %${draft.textScale}",Icons.Rounded.TextFields,Modifier.fillMaxWidth(),focusKey="detail_appearance_scale"){
                 val scales=MediaDetailAppearancePolicy.scales;draft=draft.copy(textScale=scales[(scales.indexOf(draft.textScale)+1)%scales.size])
             }
-            Text("Yazı büyütme yalnız ana bilgi penceresinde kullanılır. %120 seçildiğinde kompakt görünüm yerine tam pencere açılır.")
+            DetailButton("Yüksek kontrast: "+(if(draft.highContrast)"Açık" else "Kapalı"),Icons.Rounded.Visibility,Modifier.fillMaxWidth(),focusKey="detail_appearance_contrast"){draft=draft.copy(highContrast=!draft.highContrast)}
+            Text("Yazı büyütme bilgi penceresi ve alt bilgi menülerine uygulanır. %120 seçildiğinde kompakt görünüm yerine tam pencere açılır.")
             DetailButton("Varsayılanları geri getir",Icons.Rounded.Restore,Modifier.fillMaxWidth(),focusKey="detail_appearance_reset"){draft=MediaDetailAppearancePolicy.Settings()}
             if(failed)Text("Ayar kaydedilemedi; önceki seçim korunuyor.")
         }

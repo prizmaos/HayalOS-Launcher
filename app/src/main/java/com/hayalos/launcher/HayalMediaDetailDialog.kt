@@ -66,8 +66,7 @@ internal fun HayalMediaDetailDialog(
         HayTvChildPreviewCard(media,media.kind,onDismiss,onPlay)
         return
     }
-    val theme = LocalTheme.current
-    val accent = theme.hues.a
+    val baseTheme = LocalTheme.current
 
     var mediaStack by remember(media.id) { mutableStateOf(listOf(media)) }
     val activeMedia = mediaStack.last()
@@ -98,8 +97,13 @@ internal fun HayalMediaDetailDialog(
     val trailerFocus = remember(activeMedia.id) { FocusRequester() }
 
     val prefs = remember(ctx) { ctx.getSharedPreferences("hayal_media_detail_lists", Context.MODE_PRIVATE) }
-    val appearanceKey=MediaDetailAppearancePolicy.key(openingProfile.name,theme.id)
-    var detailAppearance by remember(openingProfile,theme.id){mutableStateOf(appearanceKey?.let{runCatching{MediaDetailAppearancePolicy.decode(prefs.getString(it,null))}.getOrNull()}?:MediaDetailAppearancePolicy.Settings())}
+    val appearanceKey=MediaDetailAppearancePolicy.key(openingProfile.name,baseTheme.id)
+    var detailAppearance by remember(openingProfile,baseTheme.id){mutableStateOf(appearanceKey?.let{runCatching{MediaDetailAppearancePolicy.decode(prefs.getString(it,null))}.getOrNull()}?:MediaDetailAppearancePolicy.Settings())}
+    val theme=if(detailAppearance.highContrast){
+        val p=AccessiblePalettePolicy.palette(AccessiblePalettePolicy.Mode.MONO,baseTheme.light)!!
+        baseTheme.copy(hues=Hues(baseTheme.title,Color(p.focus),Color(p.base),Color(p.secondary)),panelFill=Color(p.panel),border1=Color(p.border),border2=Color(p.muted),accessiblePalette=AccessiblePalettePolicy.Mode.MONO)
+    }else baseTheme
+    val accent=theme.hues.a
     fun saveDetailAppearance(next:MediaDetailAppearancePolicy.Settings):Boolean{
         if(!next.valid()||AdvancedPrefs.get(ctx).profile!=openingProfile||ThemeAppearanceScope.currentId()!=theme.id)return false
         if(appearanceKey!=null&&!prefs.edit().putString(appearanceKey,MediaDetailAppearancePolicy.encode(next)).commit())return false
@@ -1208,6 +1212,7 @@ internal fun HayalMediaDetailDialog(
     }
 
     val detailSectionId = "media_detail_${activeMedia.id}"
+    CompositionLocalProvider(LocalTheme provides theme,LocalDensity provides detailDensity){
     val dialogShape = RoundedCornerShape(MediaDetailPresentation.layout(theme.id, 0f, 0f).radius.dp)
     Dialog(
         onDismissRequest = { dismissOrPop() },
@@ -1221,7 +1226,7 @@ internal fun HayalMediaDetailDialog(
                     .fillMaxWidth(windowLayout.widthFraction)
                     .fillMaxHeight(windowLayout.heightFraction)
                     .clip(dialogShape)
-                    .background(homeBackgroundBrush(theme))
+                    .background(if(detailAppearance.highContrast) Brush.verticalGradient(listOf(theme.hues.b,theme.hues.b)) else homeBackgroundBrush(theme))
                     .border(1.dp, (if (theme.light) Color.Black else Color.White).copy(alpha = 0.14f), dialogShape)
             ) {
                 val detailLayout = MediaDetailPresentation.layout(theme.id, maxWidth.value, maxHeight.value, detailAppearance.template, detailAppearance.density)
@@ -1229,9 +1234,9 @@ internal fun HayalMediaDetailDialog(
                 val posterWidth = (maxWidth * detailLayout.posterFraction).coerceIn(112.dp, if(detailLayout.landscapeArtwork) 340.dp else 218.dp)
                 val heroHeight = if(windowLayout.compact) (maxHeight*.45f).coerceIn(144.dp,260.dp) else if (wide) (maxHeight * 0.54f).coerceIn(170.dp, 380.dp) else 250.dp
 
-                if (!live) {
+                if (!live && !detailAppearance.highContrast) {
                     DetailGradientSurface(backdropUrl = backdrop, height = heroHeight)
-                } else {
+                } else if(live && !detailAppearance.highContrast) {
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -2350,5 +2355,6 @@ internal fun HayalMediaDetailDialog(
             },
             onDismiss = { youtubeSettings = false }
         )
+    }
     }
 }

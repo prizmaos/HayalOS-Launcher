@@ -83,14 +83,34 @@ internal fun rememberHomeMotionSettings(theme:String):HomeMotionPolicy.Settings{
     return remember(owner,theme,HomeMotionPrefs.revision){if(owner)HomeMotionPrefs.read(context,theme)?:HomeMotionPolicy.Settings()else HomeMotionPolicy.Settings()}
 }
 @Composable
-internal fun homeMotionAllowed():Boolean{
+internal fun homeMotionAllowed(adaptive:Boolean=true):Boolean{
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     var foreground by remember(lifecycle){mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))}
     DisposableEffect(lifecycle){
         val observer=LifecycleEventObserver{_,_->foreground=lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)}
         lifecycle.addObserver(observer);onDispose{lifecycle.removeObserver(observer)}
     }
-    return foreground&&LocalWindowInfo.current.isWindowFocused&&LocalDecorativeMotionEnabled.current
+    val context=LocalContext.current
+    val active=foreground&&LocalWindowInfo.current.isWindowFocused&&LocalDecorativeMotionEnabled.current
+    var budget by remember{mutableStateOf(HomeMotionPolicy.Budget())}
+    LaunchedEffect(active,adaptive,context){
+        if(!active||!adaptive){budget=HomeMotionPolicy.Budget();return@LaunchedEffect}
+        val manager=context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?:return@LaunchedEffect
+        val displayManager=context.getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager
+        while(true){
+            val info=android.app.ActivityManager.MemoryInfo()
+            val low=runCatching{manager.getMemoryInfo(info);info.lowMemory}.getOrDefault(false)
+            val refresh=displayManager?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.refreshRate?:60f
+            val intervals=mutableListOf<Long>()
+            if(!low){
+                var previous=withFrameNanos{it}
+                repeat(12){val now=withFrameNanos{it};if(now>previous)intervals+=(now-previous)/1_000_000;previous=now}
+            }
+            budget=HomeMotionPolicy.budget(budget,low,intervals,refresh)
+            kotlinx.coroutines.delay(4_000L)
+        }
+    }
+    return active&&(!adaptive||!budget.throttled)
 }
 
 @Composable
@@ -156,4 +176,16 @@ internal fun homeHeaderRevealModifier(enabled:Boolean,duration:Int):Modifier{
     LaunchedEffect(Unit){entered=true}
     val opacity by animateFloatAsState(if(entered)1f else .85f,tween(duration),label="home-header-reveal")
     return Modifier.graphicsLayer{alpha=opacity}
+}
+
+/** Single finite pulse on a real badge change; no animation clock when reduced or disabled. */
+@Composable internal fun homeStatusReactionModifier(status:String):Modifier{
+    val options=LocalHomeMotionSettings.current
+    if(!LocalHomeMotionActive.current||!options.wave)return Modifier
+    val pulse=remember{androidx.compose.animation.core.Animatable(1f)}
+    var previous by remember{mutableStateOf(status)}
+    LaunchedEffect(status){
+        if(previous!=status){previous=status;pulse.snapTo(.88f);pulse.animateTo(1f,tween(options.duration))}
+    }
+    return Modifier.graphicsLayer{scaleX=pulse.value;scaleY=pulse.value}
 }

@@ -6,8 +6,9 @@ class MediaDetailAppearancePolicyTest{
    val default=MediaDetailAppearancePolicy.Settings()
    assertTrue(default.showFavorite&&default.showWatchlist&&default.showNavigation&&default.showSimilar)
    assertEquals(100,default.textScale)
-   val changed=default.copy(showFavorite=false,textScale=120)
+   val changed=default.copy(showFavorite=false,textScale=120,highContrast=true)
    assertEquals(changed,MediaDetailAppearancePolicy.decode(MediaDetailAppearancePolicy.encode(changed)))
+   assertFalse(MediaDetailAppearancePolicy.decode("true|true|true|true|100|THEME|THEME")!!.highContrast)
    assertNull(MediaDetailAppearancePolicy.decode("true|true|true|true|999"))
  }
  @Test fun profileThemeAndWindowCompatibility(){

@@ -16,14 +16,14 @@ import androidx.compose.ui.unit.sp
     HayalDialogFocusGuard("theme_menu_transition")
     AlertDialog(onDismissRequest=onClose,title={Text("Menü geçişleri · $themeName")},text={
         Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)){
-            Text("Yalnız bu temanın uygulamalar, ayarlar, arama ve diğer gezinme bölümlerinde giriş animasyonu. Player, ekran aktarımı ve kitap okuma değişmez. Hafif ve sistem hareket azaltma modunda animasyon uygulanmaz.",fontSize=11.sp)
+            Text("Yalnız bu temanın uygulamalar, ayarlar, arama ve diğer gezinme bölümlerinde giriş ve ana ekrana dönüş animasyonu. Player, ekran aktarımı ve kitap okuma değişmez. Harici uygulama açılışında Android’in desteklediği geçiş uygulanabilir. Hafif ve sistem hareket azaltma modunda animasyon uygulanmaz.",fontSize=11.sp)
             ThemeMenuTransitionPolicy.Mode.entries.chunked(2).forEach{row->
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                     row.forEach{mode->FilterChip(selected=draft.mode==mode,enabled=allowed,onClick={draft=draft.copy(mode=mode)},label={Text(mode.label)},modifier=Modifier.weight(1f))}
                 }
             }
-            if(draft.mode==ThemeMenuTransitionPolicy.Mode.SLIDE){
-                Text("Kaydırma yönü",fontSize=13.sp)
+            if(ThemeMenuTransitionPolicy.directional(draft.mode)){
+                Text("Geçiş yönü",fontSize=13.sp)
                 ThemeMenuTransitionPolicy.Direction.entries.chunked(2).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                     row.forEach{dir->FilterChip(selected=draft.direction==dir,enabled=allowed,onClick={draft=draft.copy(direction=dir)},label={Text(dir.label)},modifier=Modifier.weight(1f))}
                 }}
