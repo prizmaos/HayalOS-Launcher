@@ -19,6 +19,7 @@ internal object SectionWallpaperPrefs{
     }
     @Synchronized fun save(context:Context,theme:String,section:String,expected:SectionWallpaperPolicy.Choice,next:SectionWallpaperPolicy.Choice):Boolean{
         if(!owner(context)||ThemeAppearanceScope.currentId()!=theme||!next.valid()||read(context,theme,section)!=expected)return false
+        if(next.photoId!=expected.photoId&&!PersonalWallpaperAccess.canSelect(context,next.photoId))return false
         val key=SectionWallpaperPolicy.key(theme,section)?:return false
         val p=context.getSharedPreferences(FILE,Context.MODE_PRIVATE)
         if(!p.edit().putString(key,SectionWallpaperPolicy.encode(next)).commit()||read(context,theme,section)!=next)return false

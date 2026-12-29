@@ -82,6 +82,9 @@ internal fun AmbientGallerySettingsPage(ui: UiCtx, onBack: () -> Unit) {
             GalleryChoice("Palet", GalleryPalette.entries.toList(), options.palette, { it.label }) { update(options.copy(palette = it)) }
             GalleryChoice("Çerçeve", GalleryFrame.entries.toList(), options.frame, { it.label }) { update(options.copy(frame = it)) }
             GalleryChoice("Slayt süresi", AmbientGalleryPolicy.slideSeconds, options.slideSeconds, { "$it sn" }) { update(options.copy(slideSeconds = it)) }
+            GalleryChoice("Fotoğraf sırası",GalleryPhotoOrder.entries.toList(),options.photoOrder,{it.label}){update(options.copy(photoOrder=it))}
+            GalleryChoice("Geçiş",GalleryTransition.entries.toList(),options.transition,{it.label}){update(options.copy(transition=it))}
+            Text("Karışık sıra oturum boyunca sabittir. Az hareket ve düşük bellek modunda geçiş animasyonu kapalıdır.",color=homeMuted(theme),fontSize=12.sp)
         }
         Panel(Modifier.fillMaxWidth(), "Kişisel fotoğraflar • ${photos.size}/${AmbientGalleryPolicy.MAX_PHOTOS}") {
             Text("İzin verdiğin fotoğraflar okunur; dosyalar kopyalanmaz veya yüklenmez. Silinen veya izni kaldırılan görseller yerine yerel sanat gösterilir.", color = homeMuted(theme), fontSize = 12.sp)

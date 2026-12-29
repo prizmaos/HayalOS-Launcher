@@ -3,6 +3,9 @@ package com.hayalos.launcher
 internal enum class GalleryMode(val label: String) { ART("Sanat"), PHOTOS("Fotoğraflarım"), MIX("Karma"), BLACK("Siyah ekran") }
 internal enum class GalleryFrame(val label: String) { NONE("Çerçevesiz"), WOOD("Ceviz"), GOLD("Antik altın"), MAT("Müze paspartusu") }
 internal enum class GalleryPalette(val label: String) { THEME("Aktif tema"), DUSK("Gün batımı"), FOREST("Orman"), OCEAN("Okyanus"), MONO("Monokrom") }
+internal enum class GalleryPhotoOrder(val label:String){SEQUENTIAL("Liste sırası"),SHUFFLED("Karışık sıra")}
+internal enum class GalleryTransition(val label:String,val fadeMs:Int){FADE("Solma",300),QUICK("Kısa solma",180),CUT("Kesme",0)}
+
 internal enum class GalleryArt(val label: String) { HORIZON("Ufuk"), ORBIT("Yörünge"), PAPER("Kâğıt katmanları"), ARCH("Mimari"), TIDE("Gelgit"), ALL("Dönüşümlü") }
 
 internal data class GalleryOptions(
@@ -18,7 +21,9 @@ internal data class GalleryOptions(
     val date: Boolean = false,
     val shift: Boolean = true,
     val lowMemory: Boolean = true,
-    val reduceMotion: Boolean = false
+    val reduceMotion: Boolean = false,
+    val photoOrder:GalleryPhotoOrder=GalleryPhotoOrder.SEQUENTIAL,
+    val transition:GalleryTransition=GalleryTransition.FADE
 )
 
 internal object AmbientGalleryPolicy {
@@ -43,6 +48,13 @@ internal object AmbientGalleryPolicy {
             else -> null
         }
     }
+    /** A bounded permutation stays stable throughout this gallery session. */
+    fun photoOrder(count:Int,order:GalleryPhotoOrder,seed:Long):List<Int>{
+        val ordered=(0 until count.coerceIn(0,MAX_PHOTOS)).toList()
+        return if(order==GalleryPhotoOrder.SHUFFLED)ordered.shuffled(kotlin.random.Random(seed))else ordered
+    }
+    fun fadeDuration(options:GalleryOptions,lowMemory:Boolean)=
+        if(options.reduceMotion||lowMemory)0 else options.transition.fadeMs
     fun slideCount(mode: GalleryMode, photos: Int, art: GalleryArt): Int {
         val artCount = if (art == GalleryArt.ALL) GalleryArt.entries.size - 1 else 1
         return when (mode) {

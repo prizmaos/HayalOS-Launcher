@@ -40,11 +40,14 @@ internal fun SectionWallpaperDialog(onDismiss:()->Unit){
     val original=remember(theme.id,section,SectionWallpaperPrefs.revision){SectionWallpaperPrefs.read(context,theme.id,section)}
     var draft by remember(theme.id,section,original){mutableStateOf(original?:SectionWallpaperPolicy.Choice())}
     fun <T> next(items:List<T>,current:T)=items[(items.indexOf(current)+1).coerceAtLeast(0)%items.size]
+    val photos=remember(AmbientGalleryPrefs.photoRevision){PersonalWallpaperAccess.list(context)}
+    val photoChoices=listOf<String?>(null)+photos.map{it.id}
+    fun photoLabel(id:String?)=if(id==null)"Yerel sanat" else photos.firstOrNull{it.id==id}?.label?:"Fotoğraf erişilemiyor; sanat kullanılır"
     HayalDialogFocusGuard("section_wallpapers")
     AlertDialog(onDismissRequest=onDismiss,title={Text("Bölüm arka planları")},
         text={
             Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
-                Text("Her tema ve bölüm için ayrı, çevrimdışı sanat sahnesi. Video ve kitap sayfalarının üzerine çizilmez. Kaydetmeden bölüm değiştirirsen taslak uygulanmaz.")
+                Text("Her tema ve bölüm için ayrı sanat sahnesi veya önceden izin verilmiş galeri fotoğrafı. Video ve kitap sayfalarının üzerine çizilmez. Fotoğraf erişilemiyorsa seçilen sanat sahnesi kullanılır. Kaydetmeden bölüm değiştirirsen taslak uygulanmaz.")
                 SectionWallpaperPolicy.sections.entries.toList().chunked(2).forEach{row->
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                         row.forEach{(id,label)->FilterChip(selected=section==id,onClick={section=id},label={Text(label)},modifier=Modifier.weight(1f).hayTvFocusOutline())}
@@ -54,13 +57,15 @@ internal fun SectionWallpaperDialog(onDismiss:()->Unit){
                 else {
                     val previewUri=draft.copy(enabled=true).uri()
                     key(previewUri){
-                        rememberWallpaperBitmap(previewUri)?.let{
+                        rememberWallpaperBitmap(previewUri,personalPreviewLimit=960)?.let{
                             Box(Modifier.fillMaxWidth().aspectRatio(16f/9).background(homeBackgroundBrush(theme))){
                                 Image(it,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop,alpha=draft.opacity/100f)
                             }
                         }
                     }
                     TextButton(onClick={draft=draft.copy(enabled=!draft.enabled)}){Text(if(draft.enabled)"Özel sahne açık" else "Tema varsayılanı")}
+                    TextButton(onClick={draft=draft.copy(photoId=next(photoChoices,draft.photoId))}){Text("Görsel: "+photoLabel(draft.photoId))}
+                    if(photos.isEmpty())Text("Kişisel görselleri Hayal Galeri bölümünden ekle.")
                     TextButton(onClick={draft=draft.copy(art=next(GalleryArt.entries.filter{it!=GalleryArt.ALL},draft.art))}){Text("Sahne: ${draft.art.label}")}
                     TextButton(onClick={draft=draft.copy(palette=next(GalleryPalette.entries.toList(),draft.palette))}){Text("Renk: ${draft.palette.label}")}
                     TextButton(onClick={draft=draft.copy(opacity=next(SectionWallpaperPolicy.opacities,draft.opacity))}){Text("Yoğunluk: %${draft.opacity}")}

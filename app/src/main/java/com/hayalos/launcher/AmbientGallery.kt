@@ -23,6 +23,9 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import java.text.DateFormat
@@ -30,6 +33,8 @@ import java.util.Date
 import kotlin.math.*
 
 internal object AmbientGalleryPrefs {
+    var photoRevision by mutableIntStateOf(0)
+        private set
     private fun prefs(context: Context) = context.getSharedPreferences("hayalos_ambient_gallery", Context.MODE_PRIVATE)
     private inline fun <reified T : Enum<T>> choice(raw: String?, fallback: T): T =
         enumValues<T>().firstOrNull { it.name == raw } ?: fallback
@@ -43,7 +48,9 @@ internal object AmbientGalleryPrefs {
             exitMinutes = p.getInt("exit", 0), brightness = p.getInt("brightness", 45),
             clock = p.getBoolean("clock", false), date = p.getBoolean("date", false),
             shift = p.getBoolean("shift", true), lowMemory = p.getBoolean("lowMemory", true),
-            reduceMotion = p.getBoolean("reduceMotion", false)
+            reduceMotion = p.getBoolean("reduceMotion", false),
+            photoOrder=choice(p.getString("photoOrder",null),GalleryPhotoOrder.SEQUENTIAL),
+            transition=choice(p.getString("transition",null),GalleryTransition.FADE)
         ))
     }
     fun save(context: Context, options: GalleryOptions) {
@@ -52,7 +59,8 @@ internal object AmbientGalleryPrefs {
             .putString("palette", o.palette.name).putString("art", o.art.name).putInt("slide", o.slideSeconds)
             .putInt("blackout", o.blackoutMinutes).putInt("exit", o.exitMinutes).putInt("brightness", o.brightness)
             .putBoolean("clock", o.clock).putBoolean("date", o.date).putBoolean("shift", o.shift)
-            .putBoolean("lowMemory", o.lowMemory).putBoolean("reduceMotion", o.reduceMotion).apply()
+            .putBoolean("lowMemory", o.lowMemory).putBoolean("reduceMotion", o.reduceMotion)
+            .putString("photoOrder",o.photoOrder.name).putString("transition",o.transition.name).apply()
     }
     fun photos(context: Context): List<String> = runCatching {
         val array = JSONArray(prefs(context).getString("photos", "[]"))
@@ -71,10 +79,14 @@ internal object AmbientGalleryPrefs {
             }
         }
         prefs(context).edit().putString("photos", JSONArray(current).toString()).apply()
+        if(current.size!=before)photoRevision++
         return current.size - before
     }
     fun removePhoto(context: Context, value: String) {
-        prefs(context).edit().putString("photos", JSONArray(photos(context).filterNot { it == value }).toString()).apply()
+        val before=photos(context)
+        val after=before.filterNot{it==value}
+        prefs(context).edit().putString("photos", JSONArray(after).toString()).apply()
+        if(before!=after)photoRevision++
         // SAF grants may be shared with Wallpaper, HayBook, or other features. Do not revoke a shared grant.
     }
     fun theme(context: Context): AppTheme {
@@ -173,6 +185,7 @@ internal class AmbientGalleryView(
 ) : View(context) {
     private val theme = AmbientGalleryPrefs.theme(context)
     private val photos = AmbientGalleryPrefs.photos(context)
+    private var photoOrder=AmbientGalleryPolicy.photoOrder(photos.size,options.photoOrder,0L)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val lowMemory = options.lowMemory || (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -202,6 +215,7 @@ internal class AmbientGalleryView(
     fun start() {
         if (running) return
         running = true; start = SystemClock.elapsedRealtime(); elapsed = 0L; slide = -1
+        photoOrder=AmbientGalleryPolicy.photoOrder(photos.size,options.photoOrder,start)
         removeCallbacks(tick); post(tick)
     }
     fun stop() {
@@ -217,7 +231,7 @@ internal class AmbientGalleryView(
         if (next == slide) return
         slide = next
         fadeStart = SystemClock.uptimeMillis()
-        val path = AmbientGalleryPolicy.photoIndex(options.mode, slide, photos.size)?.let { photos.getOrNull(it) }
+        val path = AmbientGalleryPolicy.photoIndex(options.mode, slide, photos.size)?.let { index->photoOrder.getOrNull(index)?.let{photos.getOrNull(it)} }
         if (path == requested) return
         clearPhoto()
         requested = path
@@ -277,7 +291,8 @@ internal class AmbientGalleryView(
             lines.forEachIndexed { n, line -> canvas.drawText(line, outer.centerX(), bottom-(lines.size-n)*size*1.34f + size*.35f, paint) }
         }
         // Dim pixels even when a TV ignores the Activity window's display brightness setting.
-        val fade = if (!options.reduceMotion && !lowMemory) (1f - (SystemClock.uptimeMillis()-fadeStart)/300f).coerceIn(0f,1f) else 0f
+        val fadeMs=AmbientGalleryPolicy.fadeDuration(options,lowMemory)
+        val fade = if(fadeMs>0) (1f - (SystemClock.uptimeMillis()-fadeStart)/fadeMs.toFloat()).coerceIn(0f,1f) else 0f
         val alpha = maxOf((100-options.brightness)/100f, fade)
         canvas.drawColor(Color.argb((alpha*255).toInt(), 0, 0, 0))
         if (fade > 0f && running) postInvalidateOnAnimation()

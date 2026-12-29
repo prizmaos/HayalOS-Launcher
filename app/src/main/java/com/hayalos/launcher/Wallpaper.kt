@@ -141,9 +141,16 @@ object WallpaperState {
 }
 
 @Composable
-internal fun rememberWallpaperBitmap(uri: String?): ImageBitmap? {
+internal fun rememberWallpaperBitmap(uri:String?):ImageBitmap?=rememberWallpaperBitmap(uri,1920)
+
+@Composable
+internal fun rememberWallpaperBitmap(uri: String?, personalPreviewLimit:Int): ImageBitmap? {
     val ctx = LocalContext.current
     val theme = LocalTheme.current
+    if(uri?.startsWith("hayal-photo://")==true){
+        val choice=PersonalWallpaperPolicy.parse(uri)?:return null
+        return PersonalWallpaperBitmap(choice,theme,personalPreviewLimit)
+    }
     val bitmap by produceState<ImageBitmap?>(null, uri, theme.id) {
         value = null
         value = if (uri.isNullOrBlank()) null else withContext(Dispatchers.IO) {

@@ -23,20 +23,25 @@ internal object WallpaperSchedulePrefs {
                 GalleryArt.valueOf(p.getString("dayArt", GalleryArt.HORIZON.name)!!),
                 GalleryPalette.valueOf(p.getString("dayPalette", GalleryPalette.OCEAN.name)!!),
                 GalleryArt.valueOf(p.getString("nightArt", GalleryArt.ORBIT.name)!!),
-                GalleryPalette.valueOf(p.getString("nightPalette", GalleryPalette.MONO.name)!!)
+                GalleryPalette.valueOf(p.getString("nightPalette", GalleryPalette.MONO.name)!!),
+                p.getInt("months",4095),p.getString("dayPhoto",null),p.getString("nightPhoto",null)
             ).takeIf { it.valid() }
         }.getOrNull()
     }
-    fun save(context: Context, expected: WallpaperArtSchedule, value: WallpaperArtSchedule): Boolean {
+    @Synchronized fun save(context: Context, expected: WallpaperArtSchedule, value: WallpaperArtSchedule): Boolean {
         if (!owner(context) || !value.valid()) return false
         val current = load(context)
         if (current != expected) return false
+        if(value.dayPhotoId!=expected.dayPhotoId&&!PersonalWallpaperAccess.canSelect(context,value.dayPhotoId))return false
+        if(value.nightPhotoId!=expected.nightPhotoId&&!PersonalWallpaperAccess.canSelect(context,value.nightPhotoId))return false
+        if(!owner(context))return false
         if (!context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
                 .putBoolean("enabled", value.enabled)
                 .putInt("dayHour", value.dayHour).putInt("nightHour", value.nightHour)
                 .putInt("weekdays", value.weekdays)
                 .putString("dayArt", value.dayArt.name).putString("dayPalette", value.dayPalette.name)
                 .putString("nightArt", value.nightArt.name).putString("nightPalette", value.nightPalette.name)
+                .putInt("months",value.months).putString("dayPhoto",value.dayPhotoId).putString("nightPhoto",value.nightPhotoId)
                 .commit()) return false
         revision++
         return true
@@ -61,5 +66,5 @@ internal fun rememberScheduledWallpaper(context: Context, base: String?): String
     }
     if (!owner || schedule?.enabled != true) return base
     val cal = Calendar.getInstance().apply { timeInMillis = now }
-    return schedule.scene(cal.get(Calendar.DAY_OF_WEEK), cal.get(Calendar.HOUR_OF_DAY)) ?: base
+    return schedule.scene(cal.get(Calendar.DAY_OF_WEEK), cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MONTH)+1) ?: base
 }
