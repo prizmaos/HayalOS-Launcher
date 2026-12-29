@@ -191,6 +191,7 @@ internal class HayCastFileTransferStore(
     fun append(id: String, offset: Long, chunk: ByteArray): Transfer {
         val entry = entries[id] ?: throw IllegalArgumentException("Aktarım bulunamadı veya süresi doldu.")
         require(chunk.isNotEmpty() && chunk.size <= maxChunkBytes) { "Aktarım parçası boyutu geçersiz." }
+        require(entry.partFile.isFile&&!Files.isSymbolicLink(root.toPath())&&!Files.isSymbolicLink(entry.partFile.toPath())&&entry.partFile.canonicalFile.parentFile==root.canonicalFile){"Aktarım dosyası güvenli değil."}
         val currentLength = entry.partFile.length()
         require(offset == currentLength && offset == entry.transfer.receivedBytes) {
             "Aktarım konumu uyuşmuyor. Devam noktası: $currentLength"

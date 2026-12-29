@@ -6,6 +6,7 @@ import com.hayalos.launcher.NotificationCenterPolicy
 import com.hayalos.launcher.NotificationCategoryPolicy
 import com.hayalos.launcher.NotificationCategoryStore
 import com.hayalos.launcher.NotificationReadSyncPolicy
+import com.hayalos.launcher.NotificationPrivacyPolicy
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
@@ -86,11 +87,18 @@ class HayalNotificationListener : NotificationListenerService() {
         val mediaPlayback = notification.category == Notification.CATEGORY_TRANSPORT ||
             extras.containsKey("android.mediaSession")
         val appName = runCatching { applicationContext.packageManager.getApplicationLabel(applicationContext.packageManager.getApplicationInfo(sbn.packageName, 0)).toString() }.getOrDefault(sbn.packageName)
-        val displayTitle = title.ifBlank { appName }
-        val displayBody = body.ifBlank { notification.tickerText?.toString().orEmpty() }
+        val visibility=when(notification.visibility){
+            Notification.VISIBILITY_PUBLIC->NotificationPrivacyPolicy.Visibility.PUBLIC
+            Notification.VISIBILITY_PRIVATE->NotificationPrivacyPolicy.Visibility.PRIVATE
+            Notification.VISIBILITY_SECRET->NotificationPrivacyPolicy.Visibility.SECRET
+            else->NotificationPrivacyPolicy.Visibility.UNKNOWN
+        }
+        // Never retain raw secret-notification content even in the launcher memory snapshot.
+        val displayTitle = if(visibility==NotificationPrivacyPolicy.Visibility.SECRET)"Bildirim içeriği gizli" else title.ifBlank { appName }
+        val displayBody = if(visibility==NotificationPrivacyPolicy.Visibility.SECRET)"" else body.ifBlank { notification.tickerText?.toString().orEmpty() }
 
         @Suppress("DEPRECATION")
-        val image = runCatching {
+        val image = if(visibility==NotificationPrivacyPolicy.Visibility.SECRET)null else runCatching {
             val picture = extras.get(Notification.EXTRA_PICTURE) as? Bitmap
             val largeIcon = extras.get(Notification.EXTRA_LARGE_ICON) ?: extras.get(Notification.EXTRA_LARGE_ICON_BIG)
             val largeBitmap = when (largeIcon) {
@@ -110,7 +118,7 @@ class HayalNotificationListener : NotificationListenerService() {
             }
         }.getOrNull()
         val category=NotificationCategoryPolicy.classify(notification.category)
-        val notice = Notice(sbn.key, displayTitle, displayBody, sbn.packageName, sbn.postTime, image, mediaPlayback,category=category)
+        val notice = Notice(sbn.key, displayTitle, displayBody, sbn.packageName, sbn.postTime, image, mediaPlayback,category=category,visibility=visibility)
         updateLiveNotice(notice,announce,applicationContext)
     }
 
@@ -124,7 +132,8 @@ class HayalNotificationListener : NotificationListenerService() {
             val image: Bitmap? = null,
             val isMediaPlayback: Boolean = false,
             val cached: Boolean = false,
-            val category: NotificationCategoryPolicy.Group = NotificationCategoryPolicy.Group.OTHER
+            val category: NotificationCategoryPolicy.Group = NotificationCategoryPolicy.Group.OTHER,
+            val visibility:NotificationPrivacyPolicy.Visibility=NotificationPrivacyPolicy.Visibility.UNKNOWN
         )
 
         private const val PREFS = "hayalos_notifications"
@@ -144,7 +153,7 @@ class HayalNotificationListener : NotificationListenerService() {
         private val eventSequence = java.util.concurrent.atomic.AtomicLong(0)
         private val eventHistory = CopyOnWriteArrayList<NoticeEvent>()
         fun latestEventId(): Long = eventSequence.get()
-        fun eventsAfter(id: Long): List<NoticeEvent> = eventHistory.filter { it.id > id }.sortedBy { it.id }
+        fun eventsAfter(id: Long): List<NoticeEvent> = if(owner())eventHistory.filter { it.id > id }.sortedBy { it.id }else emptyList()
         private fun recordReadSync(key: String, read: Boolean, timestamp: Long = System.currentTimeMillis()) {
             val hash = NotificationReadSyncPolicy.hashKey(key)
             if (hash.isEmpty() || timestamp <= 0L) return
@@ -155,20 +164,24 @@ class HayalNotificationListener : NotificationListenerService() {
                 trimmed.forEach { readSyncEntries[it.keyHash] = it }
             }
         }
-        fun isRead(key: String): Boolean = stateStore.isRead(key)
+        private fun owner(context:Context?=appContext):Boolean=context!=null&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN
+        fun isRead(key: String): Boolean = owner()&&stateStore.isRead(key)
         @Synchronized fun markRead(key: String) {
+            if(!owner()||items.none{it.key==key})return
             if (stateStore.markRead(key)) {
                 recordReadSync(key, true)
                 persistState()
             }
         }
         @Synchronized fun markUnread(key: String) {
+            if(!owner())return
             if (items.any { it.key == key } && stateStore.markUnread(key)) {
                 recordReadSync(key, false)
                 persistState()
             }
         }
         @Synchronized fun markReadKeys(keys: Collection<String>) {
+            if(!owner())return
             val currentKeys = items.map { it.key }.toSet()
             val matched = keys.filter { it in currentKeys }
             if (stateStore.markAllRead(matched)) {
@@ -217,8 +230,10 @@ class HayalNotificationListener : NotificationListenerService() {
             AdvancedPrefs.get(context).profile == HayalProfile.MAIN && connected && accessAllowed(context)
 
         fun visibleItems(context: Context): List<Notice> {
+            if(!owner(context))return emptyList()
             val available=ownerHasAccess(context)
-            return items.filter { !it.cached && (available || (it.packageName==context.packageName && it.key.startsWith("hayalos-test:"))) }
+            val rows=items.filter { !it.cached && (available || (it.packageName==context.packageName && it.key.startsWith("hayalos-test:"))) }
+            return if(owner(context))rows else emptyList()
         }
 
         fun notificationCacheHours(context: Context): Int =
@@ -232,17 +247,21 @@ class HayalNotificationListener : NotificationListenerService() {
         }
 
         fun isHeadsUpCurrent(context: Context, notice: Notice): Boolean {
+            if(!owner(context))return false
             val isLocalTest = notice.packageName == context.packageName && notice.key.startsWith("hayalos-test:")
             if (!isLocalTest && !ownerHasAccess(context)) return false
             val mutedCategories=NotificationCategoryStore.muted(context)
-            return !notice.cached && !notice.isMediaPlayback && notice.category !in mutedCategories && !stateStore.isMuted(notice.packageName) &&
+            val presentation=NotificationCategoryStore.presentation(context)
+            return NotificationPrivacyPolicy.headsUpAllowed(true,notice.visibility,presentation.mode(notice.category))&&!notice.cached && !notice.isMediaPlayback && notice.category !in mutedCategories && !stateStore.isMuted(notice.packageName) &&
                 !stateStore.isRead(notice.key) && items.any { it == notice }
         }
         internal fun headsUpCandidates(context: Context): List<Notice> {
+            if(!owner(context))return emptyList()
             val hasListenerAccess = ownerHasAccess(context)
             val mutedCategories=NotificationCategoryStore.muted(context)
+            val presentation=NotificationCategoryStore.presentation(context)
             return items.filter { notice ->
-                !notice.cached && (hasListenerAccess || (notice.packageName == context.packageName && notice.key.startsWith("hayalos-test:"))) &&
+                NotificationPrivacyPolicy.headsUpAllowed(true,notice.visibility,presentation.mode(notice.category))&&!notice.cached && (hasListenerAccess || (notice.packageName == context.packageName && notice.key.startsWith("hayalos-test:"))) &&
                     !notice.isMediaPlayback && notice.category !in mutedCategories && !stateStore.isMuted(notice.packageName) && !stateStore.isRead(notice.key)
             }
         }
@@ -258,7 +277,7 @@ class HayalNotificationListener : NotificationListenerService() {
             if(!ownerHasAccess(context))return null
             ensureStateLoaded(context.applicationContext)
             val active=runCatching{instance?.activeNotifications?.associateBy{it.key}}.getOrNull()?:return null
-            val rows=items.filter{notice-> !notice.cached&&!notice.isMediaPlayback&&!stateStore.isMuted(notice.packageName)&&
+            val rows=items.filter{notice-> notice.visibility!=NotificationPrivacyPolicy.Visibility.SECRET&&!notice.cached&&!notice.isMediaPlayback&&!stateStore.isMuted(notice.packageName)&&
                 active[notice.key]?.let{it.packageName==notice.packageName&&it.postTime==notice.time}==true
             }.distinctBy{it.key}.take(MAX_ITEMS).map{it to stateStore.isRead(it.key)}
             return rows.takeIf{ownerHasAccess(context)}
@@ -266,7 +285,7 @@ class HayalNotificationListener : NotificationListenerService() {
         /** Compare the exact current row and prior read state before a single explicit local change. */
         @Synchronized internal fun applyPhoneRead(context:Context,notice:Notice,before:Boolean,next:Boolean,authorized:()->Boolean):Boolean {
             if(!authorized()||!ownerHasAccess(context)||before==next)return false
-            if(items.none{it===notice}||notice.cached||notice.isMediaPlayback||stateStore.isMuted(notice.packageName))return false
+            if(items.none{it===notice}||notice.visibility==NotificationPrivacyPolicy.Visibility.SECRET||notice.cached||notice.isMediaPlayback||stateStore.isMuted(notice.packageName))return false
             if(stateStore.isRead(notice.key)!=before)return false
             if(currentNotification(notice.key,notice.packageName)?.postTime!=notice.time||!ownerHasAccess(context)||!authorized())return false
             if(next)markRead(notice.key) else markUnread(notice.key)
@@ -277,7 +296,7 @@ class HayalNotificationListener : NotificationListenerService() {
             states: com.hayalos.launcher.NotificationStateStore
         ): Pair<Int, Int> {
             val visibleKeys = notices.asSequence()
-                .filter { !it.cached && !it.isMediaPlayback && !states.isMuted(it.packageName) }
+                .filter { it.visibility!=NotificationPrivacyPolicy.Visibility.SECRET&&!it.cached && !it.isMediaPlayback && !states.isMuted(it.packageName) }
                 .map { it.key }.filter { it.isNotBlank() }.distinct().take(MAX_ITEMS).toList()
             return visibleKeys.size to states.unreadCount(visibleKeys)
         }
@@ -302,7 +321,7 @@ class HayalNotificationListener : NotificationListenerService() {
             // A phone capability can never see a new snapshot with the previous event’s read flag.
             val previous=items.firstOrNull{it.key==notice.key}
             val changed=previous==null||previous.time!=notice.time||(!previous.cached&&
-                (previous.title!=notice.title||previous.body!=notice.body||previous.category!=notice.category))
+                (previous.title!=notice.title||previous.body!=notice.body||previous.category!=notice.category||previous.visibility!=notice.visibility))
             storeNotice(notice)
             if(changed)stateStore.removeKey(notice.key)
             if(announce&&changed&&!notice.isMediaPlayback&&!stateStore.isMuted(notice.packageName))publishEvent(notice)
@@ -314,10 +333,11 @@ class HayalNotificationListener : NotificationListenerService() {
             while (items.size > MAX_ITEMS) items.removeAt(items.lastIndex)
         }
         fun testInApp(context: Context) {
+            if(!owner(context))return
             appContext = context.applicationContext
             ensureStateLoaded(appContext)
             val now = System.currentTimeMillis()
-            val notice = Notice("hayalos-test:$now", "HayalOS bildirim testi", "Uygulama içi bildirim sistemi çalışıyor.", context.packageName, now)
+            val notice = Notice("hayalos-test:$now", "HayalOS bildirim testi", "Uygulama içi bildirim sistemi çalışıyor.", context.packageName, now,visibility=NotificationPrivacyPolicy.Visibility.PUBLIC)
             storeNotice(notice)
             if (!stateStore.isMuted(context.packageName)) publishEvent(notice)
             persist()
@@ -423,6 +443,7 @@ class HayalNotificationListener : NotificationListenerService() {
             return runCatching {
                 val active = service.activeNotifications?.firstOrNull { it.key == key } ?: return false
                 val pendingIntent = active.notification.contentIntent ?: return false
+                if(!ownerHasAccess(service))return false
                 pendingIntent.send()
                 markRead(key)
                 true
@@ -445,13 +466,14 @@ class HayalNotificationListener : NotificationListenerService() {
                             sbn.notification.actions.orEmpty().any { action -> action.remoteInputs.orEmpty().any { it.allowFreeFormInput } }) &&
                         (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0
                 }.associateBy { it.key }
-                items.filter { notice -> active[notice.key]?.let { it.packageName == notice.packageName && it.postTime == notice.time } == true && !notice.isMediaPlayback }
+                items.filter { notice -> active[notice.key]?.let { it.packageName == notice.packageName && it.postTime == notice.time } == true && notice.visibility!=NotificationPrivacyPolicy.Visibility.SECRET&&!notice.isMediaPlayback }
             }.getOrDefault(emptyList())
         }
 
         fun feedActions(context: Context, key: String, pkg: String, timestamp: Long): List<FeedAction> {
             if (!ownerHasAccess(context)) return emptyList()
             val notification = currentNotification(key, pkg)?.takeIf { it.postTime == timestamp }?.notification ?: return emptyList()
+            if(notification.visibility==Notification.VISIBILITY_SECRET)return emptyList()
             return notification.actions.orEmpty().mapIndexedNotNull { index, action ->
                 if (action.actionIntent == null) return@mapIndexedNotNull null
                 val inputs = action.remoteInputs.orEmpty()
@@ -468,7 +490,7 @@ class HayalNotificationListener : NotificationListenerService() {
             val notification = currentNotification(key, pkg)?.takeIf { it.postTime == timestamp }?.notification ?: return false
             val action = notification.actions?.getOrNull(chosen.index) ?: return false
             val pending = action.actionIntent ?: return false
-            if (pending.creatorPackage != pkg) return false
+            if (pending.creatorPackage != pkg || !ownerHasAccess(context)) return false
             if (chosen.reply) {
                 val inputs = action.remoteInputs ?: return false
                 val input = inputs.singleOrNull()?.takeIf { it.allowFreeFormInput } ?: return false
@@ -477,6 +499,7 @@ class HayalNotificationListener : NotificationListenerService() {
                 val intent = android.content.Intent()
                 val results = android.os.Bundle().apply { putCharSequence(input.resultKey, body) }
                 android.app.RemoteInput.addResultsToIntent(inputs, intent, results)
+                if(!ownerHasAccess(context))return false
                 pending.send(context, 0, intent)
             } else pending.send()
             true
@@ -487,7 +510,8 @@ class HayalNotificationListener : NotificationListenerService() {
             val context=appContext ?: return false
             if(visibleItems(context).none{it.key==key})return false
             val existed = items.any { it.key == key }
-            instance?.let { service -> runCatching { service.cancelNotification(key) } }
+            if(!owner(context))return false
+            instance?.let { service -> runCatching { if(ownerHasAccess(service))service.cancelNotification(key) } }
             items.removeAll { it.key == key }
             stateStore.removeKey(key)
             persist()

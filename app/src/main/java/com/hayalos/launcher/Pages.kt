@@ -2490,6 +2490,8 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
     }
 
     var appearanceEditorTarget by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+    var showAccessiblePalette by remember { mutableStateOf(false) }
+    val accessiblePaletteMode=remember(ctx,AccessiblePalettePrefs.revision){AccessiblePalettePrefs.read(ctx)}
     var scenePreview by remember { mutableStateOf<ScenePresetPolicy.Preview?>(null) }
     var sceneUndo by remember { mutableStateOf<ScenePresetPolicy.Preview?>(null) }
     var sceneUndoConfirm by remember { mutableStateOf(false) }
@@ -2858,6 +2860,9 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
                 val prev = c.bigText.value
                 undoStack.push("Yazı boyutu") { c.setBool("bigText", c.bigText, prev) }; undoRevision++
                 c.flip("bigText", c.bigText)
+            },
+            SRow("Erişilebilir renk paleti","Odak çizgisi ve arayüz renkleri için yüksek ayrımlı seçenekler; tema yerleşimi korunur",accessiblePaletteMode.label){
+                if(!ui.store.guestMode&&AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN)showAccessiblePalette=true
             },
             SRow("Animasyonlar", "Arka plan, kart, odak, hava ve dekoratif hareketleri azaltır; bilgiler görünür kalır", onOff(c.anim.value)) {
                 val prev = c.anim.value
@@ -3821,6 +3826,7 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
             }
         }
     }
+    if(showAccessiblePalette&&!ui.store.guestMode&&AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN)AccessiblePaletteDialog(ui.store.guestMode){showAccessiblePalette=false}
     if(personalScenesOpen)LauncherSceneManagerDialog(ui){personalScenesOpen=false}
     scenePreview?.let{preview->
         HayalDialogFocusGuard("settings_scene_preview_${preview.id}")
