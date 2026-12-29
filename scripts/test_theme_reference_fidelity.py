@@ -41,7 +41,13 @@ class ReferenceFidelity(unittest.TestCase):
         self.assertIn('hayplayer_signature_epg_column',player)
         self.assertIn('hayplayer_content_tv_separate_categories',player)
         self.assertIn('hayplayer_content_film_categories',player)
-        self.assertIn('signatureInfoWidth+6.dp',player)
+        # The gap is responsive (legacy 6dp, approved HTML scaled and bounded).
+        # Channel rail, right-hand guide and video reserve must use the same gap.
+        self.assertIn('val panelGap = if(approvedHtmlTheme) (playerMaxWidth * (13f/1280f)).coerceIn(4.dp,14.dp) else 6.dp',player)
+        self.assertIn('end = if(signatureColumns) horizontal+signatureInfoWidth+panelGap',player)
+        self.assertIn('signatureColumns||htmlRight||htmlTheater -> signatureListWidth',player)
+        self.assertIn('.width(if(signatureColumns)signatureInfoWidth else',player)
+        self.assertIn('end=framedInsetX(horizontal+signatureListWidth+signatureInfoWidth+panelGap*2)',player)
         capture=Path("scripts/capture-app-screenshots.py").read_text()
         self.assertIn('guide_link("İzin merkezi")',capture)
         self.assertIn('ui.scroll_to("Yardım", tap=True, attempts=15)',capture)
