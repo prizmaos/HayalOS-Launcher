@@ -1,5 +1,5 @@
 const PREFIX = "haycast-shell:" + self.registration.scope + ":";
-const CACHE = PREFIX + "v106";
+const CACHE = PREFIX + "v107";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg"];
 /* HAYCAST_NATIVE_SHARE_POLICY_BEGIN */
 const nativeShareMaxBytes=64*1024*1024,nativeShareTtl=5*60*1000;

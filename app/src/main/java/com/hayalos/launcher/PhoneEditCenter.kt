@@ -113,6 +113,8 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
     var pairedDevices by remember { mutableStateOf(HayTvPhoneRemote.pairedDevices()) }
     var editingDevice by remember { mutableStateOf<HayCastPairedDevice?>(null) }
     var showLayoutReview by remember { mutableStateOf(false) }
+    var albumQrMode by remember{mutableStateOf<String?>(null)}
+    LaunchedEffect(layoutOwnerAllowed()){if(!layoutOwnerAllowed())albumQrMode=null}
     fun layoutOwner()=layoutOwnerAllowed()&&HayTvPhoneRemote.layoutOwnerAllowed(context)
     fun resumeOwner()=layoutOwnerAllowed()&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&HayalSections.enabled(context,"player")&&HayalSections.enabled(context,"cast")
     var confirmGuestStop by remember { mutableStateOf(false) }
@@ -205,6 +207,8 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
     val themedRelayUrl = HayCastApprovedLayout.pairingUrl(relayUrl, theme.id)
     val themedLocalUrl = HayCastApprovedLayout.pairingUrl(if(pairingRemaining>0)connectionUrl else "", theme.id)
     val primaryQrUrl=themedRelayUrl.ifBlank{themedLocalUrl}
+    val albumQrUrl=when(albumQrMode){"local"->albumPairingUrl(themedLocalUrl);"relay"->albumPairingUrl(themedRelayUrl);else->""}
+    val albumQrBitmap=remember(albumQrUrl){if(albumQrUrl.isBlank())null else runCatching{HayTvPhoneRemote.qrCode(albumQrUrl,420)}.getOrNull()}
     val qrBitmap = remember(primaryQrUrl) {
         if (primaryQrUrl.isBlank()) null else runCatching { HayTvPhoneRemote.qrCode(primaryQrUrl, 480) }.getOrNull()
     }
@@ -270,6 +274,14 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
             GlassButton("PWA",Icons.Rounded.PhoneAndroid,Modifier.weight(1f)) { uiScope.launch{relayAnchor.bringIntoView()} }
             GlassButton("Cihazlar",Icons.Rounded.Devices,Modifier.weight(1f)) { uiScope.launch{deviceAnchor.bringIntoView();runCatching{pairedFocus.requestFocus()}} }
         }
+        }
+        if(layoutOwnerAllowed()&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN){
+            Text("FOTOĞRAF ALBÜMÜ • AYRI GİRİŞ QR",color=homeCardOutline(theme),fontSize=11.sp,fontWeight=FontWeight.Bold)
+            Text("QR yalnız telefonda fotoğraf seçimini açar. Standart eşleştirme, TV'de medya izni ve açık gönderim onayı yine gerekir.",color=homeMuted(theme),fontSize=11.sp)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                OutlinedButton(enabled=themedLocalUrl.isNotBlank(),onClick={albumQrMode="local"},modifier=Modifier.weight(1f)){Text("Yerel albüm QR")}
+                OutlinedButton(enabled=themedRelayUrl.isNotBlank(),onClick={albumQrMode="relay"},modifier=Modifier.weight(1f)){Text("HTTPS albüm QR")}
+            }
         }
         if(layoutOwner()){
             OutlinedButton(onClick={showLayoutReview=true},modifier=Modifier.fillMaxWidth()){Text("Telefon yerleşim önerileri • TV onayı")}
@@ -659,6 +671,19 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
         )
     }
 
+    if(albumQrMode!=null&&layoutOwnerAllowed()&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN){
+        AlertDialog(onDismissRequest={albumQrMode=null},title={Text(if(albumQrMode=="local")"Yerel fotoğraf albümü QR" else "HTTPS fotoğraf albümü QR")},
+            text={
+                Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)){
+                    if(albumQrBitmap!=null)Image(albumQrBitmap.asImageBitmap(),contentDescription="Fotoğraf albümü eşleştirme QR kodu",modifier=Modifier.size(240.dp).background(Color.White,RoundedCornerShape(12.dp)).padding(8.dp))
+                    else Text("Davet hazır değil veya süresi doldu. Bağlantı merkezinden QR kodunu yenileyin.")
+                    Text("1. Telefonla QR okut. 2. TV'de cihazı ve medya aktarım iznini onayla. 3. Telefonda fotoğrafları seçip hedefi kontrol et ve gönder.",fontSize=13.sp)
+                    Text("12 fotoğrafa kadar, tek dosya 32 MiB ve toplam 128 MiB. Albüm ekranı galerinin tamamına erişmez; yalnız telefonda seçilen dosyalar sırayla aktarılır.",fontSize=11.sp)
+                    if(albumQrMode=="local")Text(if(pairingRemaining>0)"Mevcut yerel davet: %02d:%02d".format(pairingRemaining/60,pairingRemaining%60) else "Yerel davet sona erdi.",fontSize=11.sp)
+                    else Text("Mevcut HTTPS daveti geçerli olmalı; gerekirse yeniden oluştur.",fontSize=11.sp)
+                }
+            },confirmButton={TextButton(onClick={albumQrMode=null}){Text("Kapat")}})
+    }
     if(showLayoutReview){
         HayCastLayoutReviewPanel(
             ownerAllowed={layoutOwner()},
@@ -1158,3 +1183,11 @@ private fun MediaResumeGrantRow(checked:Boolean,onToggle:(Boolean)->Unit){
         }
     }
 }
+
+/** Fixed navigation hint only; preserves the already-issued invitation and fragment. */
+private fun albumPairingUrl(raw:String):String=runCatching{
+    if(raw.isBlank())return ""
+    val uri=android.net.Uri.parse(raw)
+    if(uri.scheme !in setOf("http","https")||uri.host.isNullOrBlank())return ""
+    uri.buildUpon().appendQueryParameter("mode","album").build().toString()
+}.getOrDefault("")
