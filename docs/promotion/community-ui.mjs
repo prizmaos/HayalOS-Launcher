@@ -1,3 +1,4 @@
+import {paintComponentPreview} from './evidence-studio.mjs';
 import {COMMUNITY_ORIGIN} from './community-config.mjs';
 import {createCommunityClient} from './community-api.mjs';
 import {NATIVE_THEMES,SUPPORT_CATEGORIES,SUPPORT_SYMPTOMS,DEVICE_CLASSES,STATE_LABELS,receiptRecord,supportPayload,themePayload} from './community-contract.mjs';
@@ -121,13 +122,26 @@ const renderCatalogArticle=record=>{
   const item=el('li',''),title=el('strong',NATIVE_THEMES[record.theme]);
   const details=el('p',record.version+' · '+record.fields+' alan · '+record.license+
     ' · yayımlandı '+new Date(record.publishedAt*1000).toLocaleDateString('tr-TR'));
-  const button=el('button','Doğrulanmış paketi indir');button.type='button';button.className='btn';
-  button.addEventListener('click',()=>void run(async()=>{
-    const text=await client.pack(record);
-    save('hayalos-'+record.theme+'.hayaltheme',text,'text/plain;charset=utf-8');
-    set('community-status','Veri paketi indirildi. Uygulama aynı etkin temada uyumluluğu ayrıca denetler.');
+  const preview=el('button','Bileşen önizle');preview.type='button';preview.className='btn';
+  const looks=el('div','');looks.className='native-look-grid';
+  const button=el('button','Doğrulanmış paketi indir');button.type='button';button.className='btn';button.disabled=true;
+  let snapshot=null;
+  preview.addEventListener('click',()=>void run(async()=>{
+    snapshot=null;button.disabled=true;looks.replaceChildren();
+    const pack=await client.pack(record);
+    if(!paintComponentPreview(looks,pack))throw Error('invalid-response');
+    snapshot=pack;button.disabled=false;
+    set('community-status','SHA-256 ve V1 veri şeması doğrulandı. Önizleme yalnız renkleri ve alanları gösterir; Android uygulama uyumluluğu ayrıca kontrol edilir.');
   }));
-  item.append(title,details,button);return item;
+  button.addEventListener('click',()=>void run(async()=>{
+    if(!snapshot)return;
+    // Recheck published status and digest before exporting, not a stale cached package.
+    const current=await client.pack(record);
+    if(current!==snapshot){snapshot=null;button.disabled=true;looks.replaceChildren();throw Error('invalid-response');}
+    save('hayalos-'+record.theme+'.hayaltheme',current,'text/plain;charset=utf-8');
+    set('community-status','Veri paketi indirme işlemi başlatıldı. Uygulama aynı etkin temada uyumluluğu ayrıca denetler.');
+  }));
+  item.append(title,details,preview,button,looks);return item;
 };
 async function catalog(reset){
   if(reset){catalogCursor=null;catalogCount=0;$('community-catalog-list').replaceChildren();}

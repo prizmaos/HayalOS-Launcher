@@ -1,3 +1,4 @@
+import {paintComponentPreview} from './evidence-studio.mjs';
 import {currentPublicRelease,publicReleaseHistory,feedbackDraft,validateThemeCard,parseNativePack,nativePackCopy,themeNames,galleryViews,galleryEntry,categories,supportRecord,parseSupportRecord} from './release-center.mjs';
 const $=id=>document.getElementById(id);
 const show=(id,text)=>{$(id).textContent=text};
@@ -41,7 +42,7 @@ $('release-refresh').addEventListener('click',async()=>{
     $('release-abi').disabled=false;
     $('release-version-link').href=release.url;$('release-version-link').textContent='HayalOS '+release.version;
     const date=release.published?new Date(release.published).toLocaleDateString('tr-TR'):'Tarih kaydı yok';
-    show('release-status','Genel yayın verisi doğrulandı · '+date+' · sürüm kodu '+release.versionCode+'. APK imzası Android’de ayrıca denetlenir.');
+    show('release-status','Genel yayın verisi doğrulandı · '+date+' · sürüm kodu '+release.versionCode+'. '+(release.attested?'Yayıncı sertifika ve test edilen Universal özeti kaydı eşleşiyor.':'Eski yayın: sertifika/test özeti beyanı mevcut değil.')+' APK imzası Android’de ayrıca denetlenir.');
     show('release-notes',release.notes||'Bu yayının notu yok.');
     updateAsset();
   }catch(error){if(ticket===loadTicket)show('release-status',publicErrors[error.code]??publicErrors.network);}
@@ -147,13 +148,13 @@ cardPreview(cardFrom());
 
 let checkedPack=null;
 $('native-pack-file').addEventListener('change',async()=>{
-  const file=$('native-pack-file').files[0];$('native-pack-values').replaceChildren();checkedPack=null;$('native-pack-save').disabled=true;if(!file)return;
+  const file=$('native-pack-file').files[0];$('native-pack-look').replaceChildren();$('native-pack-values').replaceChildren();checkedPack=null;$('native-pack-save').disabled=true;if(!file)return;
   try{
     if(file.size>16384)throw Error();
     const bytes=new Uint8Array(await file.arrayBuffer());
     if($('native-pack-file').files[0]!==file)return;
     if(bytes.some(b=>b!==10&&(b<32||b>126)))throw Error();
-    const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes),pack=parseNativePack(text),copy=nativePackCopy(text);if(!pack||!copy)throw Error();
+    const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes),pack=parseNativePack(text),copy=nativePackCopy(text);if(!pack||!copy||!paintComponentPreview($('native-pack-look'),text))throw Error();
     show('native-pack-status',pack.theme+' · '+pack.values.length+' doğrulanabilir alan. Uygulama yalnız aynı etkin temaya eklemeyi kabul eder. Dosya gönderilmedi veya uygulanmadı.');
     $('native-pack-values').replaceChildren(...pack.values.map(v=>make('li',v.key+' = '+v.value)));checkedPack=copy;$('native-pack-save').disabled=false;
   }catch{if($('native-pack-file').files[0]===file)show('native-pack-status','Geçersiz veya desteklenmeyen paket. Ayarlar değiştirilmedi.');}

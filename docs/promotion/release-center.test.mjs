@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateRelease, selectAsset, feedbackDraft, validateThemeCard, parseNativePack, nativePackCopy, galleryEntry, galleryViews, themeNames, publicAliasVersion, parsePublicRelease, currentPublicRelease, publicReleaseHistory, supportRecord, parseSupportRecord, PUBLIC_PAGE } from './release-center.mjs';
+import { validateRelease, selectAsset, feedbackDraft, validateThemeCard, parseNativePack, nativePackCopy, galleryEntry, galleryViews, themeNames, publicAliasVersion, parsePublicRelease, currentPublicRelease, publicReleaseHistory, exactPublicRelease, supportRecord, parseSupportRecord, PUBLIC_PAGE } from './release-center.mjs';
 const base='https://github.com/prizmaos/HayalOS-Launcher/releases/download/v4.4.0-ci.100012/';
 const item={version:'4.4.0-ci.100012',versionCode:100021,commit:'bf4c09045b4337876cd665089422bd0d76d33478',certificate:'89ad589c3971e726de2d11501e6e68655df16c265fdde70c7f9b92d662db8a3f',assets:[{abi:'universal',name:'HayalOS-4.4.0-ci.100012.apk',url:base+'HayalOS-4.4.0-ci.100012.apk',bytes:29307547,sha256:'eafcf976de4462a2a729971c994b0e90559169b928b8255be8465ba01c1027df'}]};
 test('exact signed release only',()=>{assert.equal(validateRelease(item),true);assert.equal(selectAsset(item,'universal').sha256,item.assets[0].sha256);assert.equal(selectAsset(item,'arm64-v8a'),null);assert.equal(validateRelease({...item,certificate:'0'.repeat(64)}),false);assert.equal(validateRelease({...item,versionCode:18}),false)});
@@ -78,4 +78,19 @@ test('web remains fail-closed and public-only; gallery controls, local files, su
   assert.ok(html.includes('id="release-download" aria-disabled="true"'));assert.ok(html.includes('id="release-file" accept=".apk,application/vnd.android.package-archive" disabled'));
   for(const id of ['release-refresh','release-history-refresh','compare-prototype-a','compare-prototype-b','theme-card-prototype','support-save','support-file','native-pack-save'])assert.ok(html.includes('id="'+id+'"'),id);
   assert.ok(ui.includes("selectedAsset!==selected"));assert.ok(ui.includes("release-refresh').addEventListener('click'"));assert.ok(ui.includes("support-save').addEventListener('click'"));
+});
+
+test('publisher attestation matches exact universal digest and original signer',()=>{
+  const raw=fixture(),cert=item.certificate;
+  const body='Türkçe not\nHayalOS-Certificate-SHA256: '+cert+'\nHayalOS-Tested-Universal-SHA256: '+'a'.repeat(64);
+  assert.equal(parsePublicRelease({...raw,body},version).attested,true);
+  assert.equal(parsePublicRelease({...raw,body:body.replace(cert,'b'.repeat(64))},version),null);
+  assert.equal(parsePublicRelease({...raw,body:body.replace('a'.repeat(64),'c'.repeat(64))},version),null);
+  assert.equal(parsePublicRelease(raw,version).attested,false);
+});
+test('explicit support release lookup cannot request a private or arbitrary URL',async()=>{
+  let calls=0;
+  const fetcher=async(url,init)=>{calls++;assert.equal(url,api+'/tags/v'+version);assert.equal(init.credentials,'omit');return new Response(JSON.stringify(fixture()));};
+  await assert.rejects(exactPublicRelease('https://example.test/a',fetcher),{code:'invalid'});
+  assert.equal(calls,0);assert.equal((await exactPublicRelease(version,fetcher)).version,version);assert.equal(calls,1);
 });

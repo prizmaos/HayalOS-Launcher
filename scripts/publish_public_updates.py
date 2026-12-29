@@ -16,6 +16,7 @@ REPO = "prizmaos/HayalOS-Updates"
 API = f"repos/{REPO}/releases"
 ABI = ("", "-armeabi-v7a", "-arm64-v8a", "-x86", "-x86_64")
 MAX_APK = 350 * 1024 * 1024
+CERTIFICATE = "89ad589c3971e726de2d11501e6e68655df16c265fdde70c7f9b92d662db8a3f"
 HEX = re.compile(r"[a-f0-9]{64}")
 RUN = re.compile(r"[1-9][0-9]{0,9}")
 TITLE = re.compile(r"HayalOS 4\.4\.0-ci\.([1-9][0-9]{0,9})")
@@ -94,7 +95,13 @@ def publish(gh, run, expected, pause=time.sleep):
         raise ValueError("Dedicated public repository has no initialized branch")
     tag = f"v4.4.0-ci.{run}"
     title = f"HayalOS 4.4.0-ci.{run}"
-    notes = f"HayalOS Android TV / Android • imzalı sürüm 4.4.0-ci.{run}. APK bütünlüğü SHA-256 ve uygulama imzası ile doğrulanır."
+    universal_name = f"HayalOS-4.4.0-ci.{run}.apk"
+    notes = (f"HayalOS Android TV / Android • imzalı sürüm 4.4.0-ci.{run}.\n\n"
+             "• Universal, ARM64, ARMv7, x86 ve x86_64 paketleri; cihazınıza uygun APK seçin.\n"
+             "• Kurulu uygulamayı kaldırmadan önce aynı sertifikayı ve sürüm kodunu kontrol edin.\n"
+             "• Bu genel kayıt imza, ABI ve çalışma zamanı doğrulaması tamamlanan APK grubuna aittir.\n"
+             f"HayalOS-Certificate-SHA256: {CERTIFICATE}\n"
+             f"HayalOS-Tested-Universal-SHA256: {expected[universal_name][2]}")
     alias = gh.release("latest")
     if alias is not None:
         if alias.get("tag_name") != "latest" or alias.get("draft") is not False:
