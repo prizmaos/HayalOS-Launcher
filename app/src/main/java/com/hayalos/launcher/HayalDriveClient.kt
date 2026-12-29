@@ -50,6 +50,21 @@ class HayalDriveClient(
     private val gson = Gson()
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
     private val driveFileIdPattern = Regex("^[A-Za-z0-9_-]{8,128}$")
+    private fun boundedText(body:okhttp3.ResponseBody?,limit:Int):String {
+        require(body!=null){"Drive yanıtı boş."}
+        require(body.contentLength()<0||body.contentLength()<=limit){"Drive yanıtı boyut sınırını aşıyor."}
+        val output=java.io.ByteArrayOutputStream()
+        val buffer=ByteArray(8192)
+        body.byteStream().use{input->
+            while(true){
+                val n=input.read(buffer,0,minOf(buffer.size,limit-output.size()+1))
+                if(n<0)break
+                require(n>0&&output.size()+n<=limit){"Drive yanıtı boyut sınırını aşıyor."}
+                output.write(buffer,0,n)
+            }
+        }
+        return output.toString("UTF-8")
+    }
 
     fun authState(accessToken: String?): DriveAuthState = when {
         !config.isConfigured -> DriveAuthState.NOT_CONFIGURED
@@ -61,11 +76,11 @@ class HayalDriveClient(
     fun parseFilesJson(rawJson: String): List<DriveBackupFile> = runCatching {
         val root = gson.fromJson(rawJson, JsonObject::class.java) ?: return emptyList()
         val files = root.getAsJsonArray("files") ?: return emptyList()
-        files.mapNotNull { el -> runCatching {
+        files.take(20).mapNotNull { el -> runCatching {
             val obj = el.asJsonObject
             val id = obj.get("id")?.asString.orEmpty()
             val name = obj.get("name")?.asString.orEmpty()
-            if (!driveFileIdPattern.matches(id) || name.isBlank()) null
+            if (!driveFileIdPattern.matches(id) || name.isBlank() || name.length>512 || name.any{it.isISOControl()}) null
             else DriveBackupFile(
                 id = id,
                 name = name,
@@ -85,7 +100,7 @@ class HayalDriveClient(
         client.newCall(req).execute().use { resp ->
             if (resp.code == 401) throw IOException(DriveAuthState.EXPIRED.label)
             check(resp.isSuccessful) { "Google Drive listeleme başarısız (HTTP ${resp.code})." }
-            parseFilesJson(resp.body?.string().orEmpty())
+            parseFilesJson(boundedText(resp.body,512*1024))
         }
     }
 
@@ -101,6 +116,7 @@ class HayalDriveClient(
         require(HayalCloudBackup.encrypted(encryptedJson)) {
             "Google Drive yüklemesi yalnızca şifreli yedek biçimini kabul eder."
         }
+        require(fileName.isNotBlank()&&fileName.length<=160&&fileName.none{it.isISOControl()||it=='/'||it=='\\'}){"Geçersiz yedek adı."}
         val metadata = gson.toJson(mapOf("name" to fileName, "parents" to listOf("appDataFolder")))
         val body = MultipartBody.Builder()
             .setType("multipart/related".toMediaType())
@@ -112,12 +128,17 @@ class HayalDriveClient(
             .header("Authorization", "Bearer $accessToken")
             .post(body)
             .build()
-        client.newCall(req).execute().use { resp ->
+        val id=client.newCall(req).execute().use { resp ->
             if (resp.code == 401) throw IOException(DriveAuthState.EXPIRED.label)
             check(resp.isSuccessful) { "Google Drive yüklemesi başarısız (HTTP ${resp.code})." }
-            val obj = gson.fromJson(resp.body?.string().orEmpty(), JsonObject::class.java)
-            obj?.get("id")?.asString?.takeIf { it.isNotBlank() } ?: error("Drive dosya kimliği alınamadı.")
+            val obj=gson.fromJson(boundedText(resp.body,64*1024),JsonObject::class.java)
+            obj?.get("id")?.asString?.takeIf(driveFileIdPattern::matches)?:error("Drive dosya kimliği doğrulanamadı.")
         }
+        // A successful create or metadata response alone is not backup verification. Read the
+        // exact newly allocated file back with the same scoped account and compare ciphertext.
+        val verified=downloadBackup(accessToken,id).getOrThrow()
+        require(verified==encryptedJson){"Drive yedeğinin geri okuma doğrulaması başarısız."}
+        id
     }
 
     fun downloadBackup(accessToken: String?, fileId: String): Result<String> = runCatching {
@@ -130,9 +151,7 @@ class HayalDriveClient(
         client.newCall(req).execute().use { resp ->
             if (resp.code == 401) throw IOException(DriveAuthState.EXPIRED.label)
             check(resp.isSuccessful) { "Google Drive indirme başarısız (HTTP ${resp.code})." }
-            val text = resp.body?.string().orEmpty()
-            require(text.length <= HayalCloudBackup.MAX_FILE) { "İndirilen yedek boyut sınırını aşıyor." }
-            text
+            boundedText(resp.body,HayalCloudBackup.MAX_FILE)
         }
     }
 
@@ -170,7 +189,7 @@ class HayalDriveClient(
         client.newCall(req).execute().use { resp ->
             if (resp.code == 401) throw IOException(DriveAuthState.EXPIRED.label)
             check(resp.isSuccessful) { "Google Drive kota bilgisi alınamadı (HTTP ${resp.code})." }
-            parseQuotaJson(resp.body?.string().orEmpty()) ?: error("Kota yanıtı ayrıştırılamadı.")
+            parseQuotaJson(boundedText(resp.body,64*1024)) ?: error("Kota yanıtı ayrıştırılamadı.")
         }
     }
 }

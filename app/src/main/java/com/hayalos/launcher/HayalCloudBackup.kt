@@ -1,7 +1,6 @@
 package com.hayalos.launcher
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.security.keystore.KeyGenParameterSpec
@@ -114,10 +113,10 @@ internal object HayalCloudBackup {
     fun history(ctx:Context)=prefs(ctx).getString("history","").orEmpty().lines().filter{it.isNotBlank()}
     @Synchronized fun configure(ctx:Context,uri:Uri,password:String) {
         require(password.length>=10){"En az 10 karakterli yedek parolası gerekli."}
-        require(DocumentsContract.isTreeUri(uri))
+        require(AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN){"Ana kullanıcı gerekli."}
         val secret=wrap(password)
-        ctx.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        require(ctx.contentResolver.persistedUriPermissions.any{it.uri==uri&&it.isWritePermission})
+        HayalSafTarget.persist(ctx,uri)
+        require(AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN){"Ana kullanıcı gerekli."}
         val p=prefs(ctx)
         require(p.edit().putString("tree",uri.toString()).putString("secret",secret).putBoolean("enabled",true).putString("status","Planlandı").commit())
         schedule(ctx);now(ctx)
@@ -147,10 +146,12 @@ internal object HayalCloudBackup {
         }
     }
     @Synchronized fun disable(ctx:Context) {
-        val p=prefs(ctx);val uri=p.getString("tree",null)
+        if(AdvancedPrefs.get(ctx).profile!=HayalProfile.MAIN)return
+        val p=prefs(ctx)
         p.edit().putBoolean("enabled",false).remove("tree").remove("secret").putString("status","Kapalı").apply()
         WorkManager.getInstance(ctx).cancelUniqueWork(PERIODIC);WorkManager.getInstance(ctx).cancelUniqueWork(MANUAL)
-        uri?.let{runCatching{ctx.contentResolver.releasePersistableUriPermission(Uri.parse(it),Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)}}
+        // SAF grants can be shared with Player recording targets. Disabling clears this target
+        // and cancels jobs; never revoke another feature's grant. The user may revoke in Android.
     }
     internal enum class BackupWorkerAction { SUCCESS, RETRY, FAILURE }
     internal fun nextBackupWorkerAction(pullSucceeded:Boolean,writeSucceeded:Boolean,runAttemptCount:Int):BackupWorkerAction =
@@ -160,9 +161,9 @@ internal object HayalCloudBackup {
     @Synchronized fun pullAndMergeLatest(ctx:Context):Boolean {
         val p=prefs(ctx);if(!enabled(ctx))return true
         return try {
-            val tree=Uri.parse(p.getString("tree","").orEmpty())
+            val target=HayalSafTarget.open(ctx,p.getString("tree","").orEmpty())
             val password=unwrap(p.getString("secret","").orEmpty())
-            val children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree))
+            val children=DocumentsContract.buildChildDocumentsUriUsingTree(target.root,DocumentsContract.getDocumentId(target.root))
             val projection=arrayOf(
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME,
@@ -173,7 +174,9 @@ internal object HayalCloudBackup {
             val cursor=ctx.contentResolver.query(children,projection,null,null,null)
                 ?: error("Uzak yedek klasörü okunamadı.")
             cursor.use{c->
+                var rows=0
                 while(c.moveToNext()){
+                    require(++rows<=HayalSafVerification.MAX_CHILDREN){"Hedef klasör çok büyük."}
                     val name=c.getString(1).orEmpty()
                     if(name.startsWith("HayalOS-")&&name.endsWith(".json")){
                         val modified=c.getLong(2)
@@ -185,7 +188,7 @@ internal object HayalCloudBackup {
                 }
             }
             val docId=newestDocId ?: return true
-            val docUri=DocumentsContract.buildDocumentUriUsingTree(tree,docId)
+            val docUri=target.uri(docId)
             val raw=readBounded(ctx,docUri)
             if(!encrypted(raw)) error("Uzak yedek biçimi doğrulanamadı.")
             val plain=decrypt(raw,password)
@@ -201,8 +204,11 @@ internal object HayalCloudBackup {
         val p=prefs(ctx);if(!enabled(ctx))return true
         if(!HayalBackgroundTasks.tryStart("cloud_backup", TaskKind.BACKUP))return false
         var created:Uri?=null
+        var chosenTarget:HayalSafTarget.Tree?=null
+        var createdName:String?=null
         return try{
-            val tree=Uri.parse(p.getString("tree","").orEmpty())
+            val target=HayalSafTarget.open(ctx,p.getString("tree","").orEmpty())
+            chosenTarget=target
             val password=unwrap(p.getString("secret","").orEmpty())
             val opts=ctx.getSharedPreferences("hayalos_backup_options",Context.MODE_PRIVATE)
             val plain=HayalBackup.create(ctx,opts.getBoolean("include_widgets",true),opts.getBoolean("include_prayer",true),
@@ -211,17 +217,19 @@ internal object HayalCloudBackup {
             val data=encrypt(plain,password)
             val date=java.text.SimpleDateFormat("yyyyMMdd-HHmmss",java.util.Locale.ROOT).format(java.util.Date())
             val name="HayalOS-"+date+"-"+java.util.UUID.randomUUID().toString().take(8)+".json"
-            val parent=DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree))
-            val doc=DocumentsContract.createDocument(ctx.contentResolver,parent,"application/json",name)?:error("Klasöre yazılamadı.")
-            created=doc
-            ctx.contentResolver.openOutputStream(doc,"w")?.bufferedWriter(Charsets.UTF_8)?.use{it.write(data)}?:error("Dosya yazılamadı.")
+            val doc=target.create(target.root,name,"application/json")
+            created=doc;createdName=name
+            target.output(doc).bufferedWriter(Charsets.UTF_8).use{it.write(data)}
             // Verify the provider can read the complete authenticated file before reporting success.
-            require(decrypt(readBounded(ctx,doc),password)==plain){"Yedek doğrulanamadı."}
+            target.checkGrant()
+            val readback=readBounded(ctx,doc)
+            require(readback==data&&decrypt(readback,password)==plain){"Yedek doğrulanamadı."}
             p.edit().putLong("last",System.currentTimeMillis()).putString("status","Şifreli dosya yazıldı ve doğrulandı")
                 .putString("history",(listOf(name)+history(ctx)).take(20).joinToString("\n")).apply()
             true
         }catch(_:Exception){
-            created?.let{runCatching{DocumentsContract.deleteDocument(ctx.contentResolver,it)}}
+            val target=chosenTarget;val doc=created;val name=createdName
+            if(target!=null&&doc!=null&&name!=null)target.deleteOwned(target.root,doc,name)
             p.edit().putString("status","Yedekleme başarısız; klasör erişimini ve depolamayı kontrol et.").apply()
             false
         }finally{

@@ -26,13 +26,15 @@ internal object HayTvRecordingStorage {
         return (parts+date+id).fold(root(context)){dir,part->File(dir,part)}
     }
     fun find(context:Context,id:String):File?=if(!validId(id))null else root(context).walkTopDown().maxDepth(8).firstOrNull{it.isDirectory&&it.name==id}
-    private fun doc(tree:Uri,id:String)=DocumentsContract.buildDocumentUriUsingTree(tree,id)
-    @Synchronized private fun directory(ctx:Context,tree:Uri,parent:Uri,name:String):Uri{
-        val r=ctx.contentResolver
-        val children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,DocumentsContract.getDocumentId(parent))
-        val columns=arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME,DocumentsContract.Document.COLUMN_MIME_TYPE)
-        r.query(children,columns,null,null,null)?.use{c->while(c.moveToNext())if(c.getString(1)==name&&c.getString(2)==DocumentsContract.Document.MIME_TYPE_DIR)return doc(tree,c.getString(0))}?:error("Hedef klasör okunamadı.")
-        return DocumentsContract.createDocument(r,parent,DocumentsContract.Document.MIME_TYPE_DIR,name)?:error("Hedef klasör oluşturulamadı.")
+    private fun mime(file:File)=when(file.extension.lowercase(Locale.ROOT)){
+        "m3u8"->"application/vnd.apple.mpegurl";"ts"->"video/mp2t";"mp4"->"video/mp4";"mkv"->"video/x-matroska"
+        "mov"->"video/quicktime";"webm"->"video/webm";"json"->"application/json";else->"text/plain"
+    }
+    private fun completedFiles(local:File):List<File>{
+        require(File(local,"title.txt").isFile){"Kayıt tamamlanmadı."}
+        val all=local.listFiles()?:error("Yerel kayıt okunamadı.")
+        require(all.size in 1..HayalSafVerification.MAX_CHILDREN&&all.all{it.isFile&&it.canonicalFile.parentFile==local.canonicalFile})
+        return all.sortedWith(compareBy<File>{it.name=="title.txt"}.thenBy{it.extension=="m3u8"}.thenBy{it.name})
     }
     suspend fun copyToTree(ctx:Context,address:String,id:String)=withContext(Dispatchers.IO){
         if(address.isBlank())return@withContext
@@ -44,26 +46,77 @@ internal object HayTvRecordingStorage {
             HayTvDriveRecording.copy(ctx,address.removePrefix(HayTvDriveRecording.PREFIX),id)
             return@withContext
         }
-        val tree=Uri.parse(address);val r=ctx.contentResolver
-        require(tree.scheme=="content"&&DocumentsContract.isTreeUri(tree)&&r.persistedUriPermissions.any{it.uri==tree&&it.isWritePermission}){"Hedef yazma izni geçersiz."}
+        val target=HayalSafTarget.open(ctx,address)
         val local=find(ctx,id)?:error("Yerel kayıt bulunamadı.")
-        require(File(local,"title.txt").isFile){"Kayıt tamamlanmadı."}
+        val files=completedFiles(local)
+        require(local.canonicalFile.toPath().startsWith(root(ctx).canonicalFile.toPath()))
         val parts=local.relativeTo(root(ctx)).invariantSeparatorsPath.split("/")
-        var dest=directory(ctx,tree,doc(tree,DocumentsContract.getTreeDocumentId(tree)),"HayalOS Kayıtlar")
-        parts.dropLast(1).forEach{dest=directory(ctx,tree,dest,it)}
-        val leaf=DocumentsContract.createDocument(r,dest,DocumentsContract.Document.MIME_TYPE_DIR,id)?:error("Hedef açılamadı.")
-        try{
-            for(file in local.listFiles().orEmpty().filter{it.isFile}.sortedBy{it.name=="title.txt"}){
-                coroutineContext.ensureActive()
-                val mime=when(file.extension){"m3u8"->"application/vnd.apple.mpegurl";"ts"->"video/mp2t";"mp4"->"video/mp4";"mkv"->"video/x-matroska";"mov"->"video/quicktime";"webm"->"video/webm";"json"->"application/json";else->"text/plain"}
-                val output=DocumentsContract.createDocument(r,leaf,mime,file.name)?:error("Dosya oluşturulamadı.")
-                val actual=r.query(output,arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),null,null,null)?.use{if(it.moveToFirst())it.getString(0)else null}
-                require(actual==file.name){"Hedef dosya adını değiştirdi."}
-                r.openOutputStream(output,"w")?.use{out->file.inputStream().use{input->
-                    val buffer=ByteArray(128*1024)
-                    while(true){coroutineContext.ensureActive();val n=input.read(buffer);if(n<0)break;out.write(buffer,0,n)}
-                }}?:error("Dosya yazılamadı.")
+        var dest=target.directory(target.root,"HayalOS Kayıtlar")
+        parts.dropLast(1).forEach{coroutineContext.ensureActive();dest=target.directory(dest,it)}
+        val parent=dest
+        val before=target.children(parent)
+        val existing=HayalSafVerification.named(before,id,HayalSafVerification.DIRECTORY)
+        val jobContext=coroutineContext
+        var lastCheck=Long.MIN_VALUE
+        fun checkpoint(){
+            jobContext.ensureActive()
+            val now=android.os.SystemClock.elapsedRealtime()
+            if(lastCheck==Long.MIN_VALUE||now-lastCheck>=2000L){target.checkGrant();lastCheck=now}
+        }
+        fun verify(file:File,doc:Uri,localDigest:HayalSafVerification.Digest?=null,sizeAtCopy:Long?=null,modifiedAtCopy:Long?=null){
+            checkpoint();target.checkGrant()
+            val info=target.info(doc)
+            require(info.name==file.name&&info.mime!=HayalSafVerification.DIRECTORY&&
+                (info.flags and DocumentsContract.Document.FLAG_VIRTUAL_DOCUMENT)==0)
+            val size=sizeAtCopy?:file.length()
+            val modified=modifiedAtCopy?:file.lastModified()
+            require(file.length()==size&&file.lastModified()==modified)
+            val expected=localDigest?:file.inputStream().use{HayalSafVerification.digest(it,size,checkpoint=::checkpoint)}
+            require(expected.bytes==size)
+            val readback=target.input(doc).use{HayalSafVerification.digest(it,size,checkpoint=::checkpoint)}
+            require(HayalSafVerification.matches(expected,readback)&&file.length()==size&&file.lastModified()==modified){"Kayıt kopyası doğrulanamadı."}
+        }
+        if(existing!=null){
+            val leaf=target.uri(existing.id)
+            val remote=target.children(leaf)
+            require(remote.size==files.size&&remote.map{it.name}.toSet()==files.map{it.name}.toSet()){"Hedefte tamamlanmamış veya farklı kayıt var. Yerel kayıt korundu."}
+            files.forEach{file->
+                val child=HayalSafVerification.named(remote,file.name)?:error("Hedef kayıt eksik.")
+                require(child.mime!=HayalSafVerification.DIRECTORY)
+                verify(file,target.uri(child.id))
             }
-        }catch(error:Throwable){runCatching{DocumentsContract.deleteDocument(r,leaf)};throw error}
+            require(target.children(leaf).toSet()==remote.toSet()){"Hedef dosya listesi değişti."}
+            target.checkGrant()
+            return@withContext
+        }
+        val leaf=target.create(parent,id,HayalSafVerification.DIRECTORY,before)
+        val owned=ArrayList<Pair<Uri,String>>()
+        try{
+            val known=target.children(leaf).toMutableList()
+            require(known.isEmpty()){"Yeni klasör boş değil."}
+            for(file in files){
+                checkpoint()
+                val size=file.length();val modified=file.lastModified()
+                val output=target.create(leaf,file.name,mime(file),known)
+                val info=target.info(output)
+                owned.add(output to file.name)
+                known.add(HayalSafVerification.Child(info.id,info.name,info.mime))
+                val digest=target.output(output).use{out->file.inputStream().use{input->
+                    HayalSafVerification.digest(input,size,out,::checkpoint)
+                }}
+                require(file.length()==size&&file.lastModified()==modified){"Yerel kayıt değişti."}
+                verify(file,output,digest,size,modified)
+            }
+            val actual=target.children(leaf)
+            require(actual.map{it.id to it.name}.toSet()==known.map{it.id to it.name}.toSet()){"Hedef dosya listesi değişti."}
+        }catch(error:Throwable){
+            // Delete only IDs this attempt created and that remain in its exact parent. Do not
+            // remove a pre-existing file, shared parent, nonempty leaf, or the local source.
+            withContext(kotlinx.coroutines.NonCancellable+Dispatchers.IO){
+                owned.asReversed().forEach{(doc,name)->target.deleteOwned(leaf,doc,name)}
+                target.deleteOwned(parent,leaf,id,emptyDirectory=true)
+            }
+            throw error
+        }
     }
 }
