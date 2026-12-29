@@ -18,7 +18,7 @@ class SettingsScreenAuditTest {
     // Independent of the badges rendered by SettingsPage. Never invoke destructive
     // actions, Android permission dialogs, account or backup flows in a row sweep.
     private val counts = mapOf(
-        1 to 13, 2 to 9, 3 to 19, 4 to 16, 5 to 24, 6 to 13, 7 to 15, 8 to 12,
+        1 to 14, 2 to 9, 3 to 19, 4 to 16, 5 to 24, 6 to 14, 7 to 15, 8 to 12,
         9 to 8, 10 to 17, 12 to 6, 13 to 19, 14 to 29, 16 to 8, 18 to 2,
         19 to 182, 20 to 228, 21 to 15
     )
@@ -278,7 +278,11 @@ class SettingsScreenAuditTest {
                     val count = counts.getValue(tab)
                     // Category name and plain numeric badge are separate merged Text values.
                     // Assert the independent expected count exactly, not a substring of a label.
-                    screen.onNodeWithTag("settings-category-$tab").assert(hasText(count.toString(), substring = false))
+                    try {
+                        screen.onNodeWithTag("settings-category-$tab").assert(hasText(count.toString(), substring = false))
+                    } catch (failure: AssertionError) {
+                        throw AssertionError("Sekme $tab için beklenen satır sayısı: $count", failure)
+                    }
                     repeat(count) { row ->
                         list.performScrollToIndex(row)
                         val node = screen.onNode(hasTestTag("settings-row-$row") and hasAnyAncestor(hasTestTag("settings-tab-$tab")))
@@ -288,6 +292,8 @@ class SettingsScreenAuditTest {
                         assertTrue(seen.add(tab to row))
                         val title = text.first().text
                         val routeKey = tab to title
+                        if (tab == 1 && row == 8) assertEquals("Erişilebilir renk paleti", title)
+                        if (tab == 6 && row == 13) assertEquals("Kişisel sahneler ve geçmiş", title)
                         if(tab == 13 && row == 1) {
                             assertEquals("Buluta şifreli dosya kaydet", title)
                             node.assert(hasText("Konum seç"))
