@@ -639,26 +639,30 @@ private fun CompactStatusStrip(ui: UiCtx, compact: Boolean, narrow: Boolean = fa
     val artTheme = LocalTheme.current
     if (artTheme.isSignatureTheme()) {
         val shape=RoundedCornerShape(8.dp)
+        val widgetDesign=rememberHeaderWidgetDesign(artTheme.id)
         Row(Modifier.homeLayoutProbe("top_status"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
             TopComponentOrderPrefs.ordered(context,artTheme.id,TopComponentOrderPolicy.Group.STATUS,TopComponentOrderPolicy.status){it}.forEach{statusKey->
                 androidx.compose.runtime.key(statusKey){
                     when(statusKey){
                     "weather"->{
+            val look=headerWidgetLook(artTheme,"weather")
+            val forecast=widgetDesign.weather==HeaderWidgetDesignPolicy.WeatherMode.FORECAST
+            val weatherWidth=if(ultraCompact)44.dp else if(!forecast)if(narrow)70.dp else 84.dp else if(widgetDesign.days==3)if(narrow)94.dp else 124.dp else if(narrow)115.dp else 160.dp
             if(TopMenuButtonPrefs.visible(context,"weather") && widgetEnabled(ui.cfg,"weather")) {
-                FocusBox(Modifier.width(if(ultraCompact) 44.dp else if(narrow) 115.dp else 160.dp).height(if(ultraCompact) 34.dp else 44.dp),shape,bareSurface=true,showFocusBorder=false,onClick={showWeatherForecast=true},onLongClick={topButtonConfigKey="weather"}) { focused ->
-                    Row(Modifier.fillMaxSize().clip(shape).background(hayalSurfaceBrush(artTheme,focused)).border(.7.dp,hayalOutline(artTheme,focused),shape).padding(3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)) {
+                FocusBox(Modifier.width(weatherWidth*look.widthScale).height((if(ultraCompact)34.dp else 44.dp)*look.heightScale),look.shape,bareSurface=true,showFocusBorder=false,onClick={showWeatherForecast=true},onLongClick={topButtonConfigKey="weather"}) { focused ->
+                    Row(Modifier.fillMaxSize().clip(look.shape).background(look.brush(artTheme,focused)).border(look.stroke,look.outline(artTheme,focused),look.shape).padding(3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)) {
                         Column(Modifier.weight(if(ultraCompact) 1f else 1.3f),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)){
-                                if(!ultraCompact)ArtWeatherGlyph(artTheme,weather?.code?:3,Modifier.size(17.dp))
-                                Text(weather?.let{"${it.temp}°"} ?: "—",color=homeInk(artTheme),fontSize=if(ultraCompact) 12.sp else 15.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
+                                if(!ultraCompact&&widgetDesign.glyph){if(look.glyph.isNotBlank())Text(look.glyph,color=look.ink(artTheme),fontSize=15.sp*look.glyphScale)else ArtWeatherGlyph(artTheme,weather?.code?:3,Modifier.size(17.dp*look.glyphScale))}
+                                Text(weather?.let{"${it.temp}°"} ?: "—",color=look.ink(artTheme),fontSize=(if(ultraCompact)12.sp else 15.sp)*look.textScale,fontFamily=look.font,fontWeight=FontWeight.SemiBold,maxLines=1)
                             }
-                            Text(ui.city.name,color=homeMuted(artTheme),fontSize=7.sp,maxLines=1)
+                            if(widgetDesign.city)Text(ui.city.name,color=look.muted(artTheme),fontSize=7.sp*look.textScale,fontFamily=look.font,maxLines=1)
                         }
-                        if(!ultraCompact) weather?.days.orEmpty().take(5).forEach { day ->
+                        if(!ultraCompact&&forecast) weather?.days.orEmpty().take(widgetDesign.days).forEach { day ->
                             Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-                                Text(day.label.take(3),color=homeMuted(artTheme),fontSize=6.sp,maxLines=1)
-                                ArtWeatherGlyph(artTheme,day.code,Modifier.size(13.dp))
-                                Text("${day.max}°",color=homeInk(artTheme),fontSize=7.sp,maxLines=1)
+                                Text(day.label.take(3),color=look.muted(artTheme),fontSize=6.sp*look.textScale,fontFamily=look.font,maxLines=1)
+                                if(widgetDesign.glyph)ArtWeatherGlyph(artTheme,day.code,Modifier.size(13.dp*look.glyphScale))
+                                Text("${day.max}°",color=look.ink(artTheme),fontSize=7.sp*look.textScale,fontFamily=look.font,maxLines=1)
                             }
                         }
                     }
@@ -666,27 +670,38 @@ private fun CompactStatusStrip(ui: UiCtx, compact: Boolean, narrow: Boolean = fa
             }
                     }
                     "prayer"->{
-            if(TopMenuButtonPrefs.visible(context,"prayer") && widgetEnabled(ui.cfg,"prayer")) FocusBox(Modifier.width(if(ultraCompact) 24.dp else 62.dp).height(if(ultraCompact)30.dp else 40.dp),shape,bareSurface=true,onClick={ui.go("prayer_settings")},onLongClick={topButtonConfigKey="prayer"}) { focused ->
-                Row(Modifier.fillMaxSize().clip(shape).background(hayalSurfaceBrush(artTheme,focused)).padding(3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
-                    ArtPrayerGlyph(artTheme,Modifier.size(18.dp))
-                    if(!ultraCompact)Column(Modifier.weight(1f)){Text(nextPrayer?.name?:"Namaz",color=homeInk(artTheme),fontSize=8.sp,maxLines=1);Text(nextPrayer?.let{Prayer.fmt(it.millis)}?:"—",color=homeMuted(artTheme),fontSize=9.sp)}
+            val look=headerWidgetLook(artTheme,"prayer")
+            if(TopMenuButtonPrefs.visible(context,"prayer") && widgetEnabled(ui.cfg,"prayer")) FocusBox(Modifier.width((if(ultraCompact)24.dp else 62.dp)*look.widthScale).height((if(ultraCompact)30.dp else 40.dp)*look.heightScale),look.shape,bareSurface=true,onClick={ui.go("prayer_settings")},onLongClick={topButtonConfigKey="prayer"}) { focused ->
+                Row(Modifier.fillMaxSize().clip(look.shape).background(look.brush(artTheme,focused)).then(if(look.border!=null)Modifier.border(look.stroke,look.outline(artTheme,focused),look.shape)else Modifier).padding(3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+                    if(look.glyph.isNotBlank())Text(look.glyph,color=look.ink(artTheme),fontSize=16.sp*look.glyphScale)else ArtPrayerGlyph(artTheme,Modifier.size(18.dp*look.glyphScale))
+                    if(!ultraCompact)Column(Modifier.weight(1f)){
+                        if(widgetDesign.prayerName)Text(nextPrayer?.name?:"Namaz",color=look.ink(artTheme),fontSize=8.sp*look.textScale,fontFamily=look.font,maxLines=1)
+                        Text(if(widgetDesign.prayer==HeaderWidgetDesignPolicy.PrayerMode.COUNTDOWN)HeaderWidgetDesignPolicy.prayerRemaining(now,nextPrayer?.millis) else nextPrayer?.let{Prayer.fmt(it.millis)}?:"—",color=look.muted(artTheme),fontSize=9.sp*look.textScale,fontFamily=look.font,maxLines=1)
+                    }
                 }
             }
                     }
                     "adhan"->{
-            if(TopMenuButtonPrefs.visible(context,"adhan") && widgetEnabled(ui.cfg,"prayer")) FocusBox(Modifier.size(24.dp),shape,bareSurface=true,onLongClick={topButtonConfigKey="adhan"},onClick={
+            val look=headerWidgetLook(artTheme,"adhan")
+            if(TopMenuButtonPrefs.visible(context,"adhan") && widgetEnabled(ui.cfg,"prayer")) FocusBox(Modifier.width(24.dp*look.widthScale).height(24.dp*look.heightScale),look.shape,bareSurface=true,onLongClick={topButtonConfigKey="adhan"},onClick={
                 val enabled=!PrayerPrefs.enabled(context); PrayerPrefs.setEnabled(context,enabled); adhanEnabled=enabled
                 if(!enabled && adhanPlaying) { val stop=Intent(context,AdhanPlaybackService::class.java).apply{action=AdhanPlaybackService.ACTION_STOP}; if(android.os.Build.VERSION.SDK_INT>=26) context.startForegroundService(stop) else context.startService(stop) }
-            }) { _ -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Icon(if(adhanEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,"Ezan",tint=homeInk(artTheme),modifier=Modifier.size(14.dp)) } }
+            }) { focused -> Box(Modifier.fillMaxSize().clip(look.shape).then(if(look.background!=null)Modifier.background(look.brush(artTheme,focused))else Modifier).then(if(look.border!=null)Modifier.border(look.stroke,look.outline(artTheme,focused),look.shape)else Modifier),contentAlignment=Alignment.Center) { if(look.glyph.isNotBlank())Text(look.glyph,color=look.ink(artTheme),fontSize=13.sp*look.glyphScale)else Icon(if(adhanEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,"Ezan",tint=look.ink(artTheme),modifier=Modifier.size(14.dp*look.glyphScale)) } }
                     }
                     "qr"->{
             if(TopMenuButtonPrefs.visible(context,"qr")) FocusBox(Modifier.size(25.dp),shape,bareSurface=true,onClick={ui.go("haycast")},onLongClick={topButtonConfigKey="qr"}) { _ -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){ Text("QR",color=homeInk(artTheme),fontSize=9.sp) } }
                     }
                     "clock"->{
-            if(TopMenuButtonPrefs.visible(context,"clock") && widgetEnabled(ui.cfg,"clock")) FocusBox(Modifier.width(if(ultraCompact) 54.dp else 85.dp).height(if(ultraCompact) 34.dp else 44.dp),shape,bareSurface=true,showFocusBorder=false,onClick={hayCastPanelUrl=HayTvPhoneRemote.currentConnectionUrl();showProfilePanel=true},onLongClick={topButtonConfigKey="clock"}) { focused ->
-                Column(Modifier.fillMaxSize().clip(shape).background(hayalSurfaceBrush(artTheme,focused)).border(.7.dp,hayalOutline(artTheme,focused),shape),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-                    Text(SimpleDateFormat(if(ui.cfg.clock24.value) "HH:mm" else "h:mm",Locale("tr")).format(Date(now)),color=homeInk(artTheme),fontSize=if(ultraCompact) 14.sp else 18.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
-                    if(ui.cfg.showDate.value) Text(SimpleDateFormat("EEE, d MMM",Locale("tr")).format(Date(now)),color=homeMuted(artTheme),fontSize=if(ultraCompact) 6.sp else 8.sp,maxLines=1)
+            val look=headerWidgetLook(artTheme,"clock")
+            val clockAlignment=when(clockLook.position){0->Alignment.Start;2->Alignment.End;else->Alignment.CenterHorizontally}
+            val customizedClock=clockLook!=WidgetThemeAppearancePolicy.Clock()
+            if(TopMenuButtonPrefs.visible(context,"clock") && widgetEnabled(ui.cfg,"clock")) FocusBox(Modifier.width((if(ultraCompact)54.dp else 85.dp)*look.widthScale).height((if(ultraCompact)34.dp else 44.dp)*look.heightScale),look.shape,bareSurface=true,showFocusBorder=false,onClick={hayCastPanelUrl=HayTvPhoneRemote.currentConnectionUrl();showProfilePanel=true},onLongClick={topButtonConfigKey="clock"}) { focused ->
+                Column(Modifier.fillMaxSize().clip(look.shape).background(look.brush(artTheme,focused)).border(look.stroke,look.outline(artTheme,focused),look.shape),horizontalAlignment=clockAlignment,verticalArrangement=Arrangement.Center) {
+                    if(customizedClock) ClockBlock(ui,size=if(ultraCompact)12.sp else 16.sp,dateSize=if(ultraCompact)5.sp else 6.sp,editable=false,forceDate=false,compactDate=true)
+                    else{
+                        Text(SimpleDateFormat(if(ui.cfg.clock24.value) "HH:mm" else "h:mm",Locale("tr")).format(Date(now)),color=look.ink(artTheme),fontSize=if(ultraCompact) 14.sp else 18.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
+                        if(ui.cfg.showDate.value) Text(SimpleDateFormat("EEE, d MMM",Locale("tr")).format(Date(now)),color=look.muted(artTheme),fontSize=if(ultraCompact) 6.sp else 8.sp,maxLines=1)
+                    }
                 }
             }
                     }
@@ -3738,7 +3753,11 @@ private fun MosaicContentShelf(
     var focusedPosterIndex by remember(categoryType,selectedCategory) { mutableIntStateOf(-1) }
     var focusedPosterIdentity by remember(categoryType,selectedCategory){mutableStateOf<String?>(null)}
     val categoryMotion=LocalHomeMotionSettings.current
-    val travelMarker=LocalHomeMotionActive.current&&categoryMotion.indicator
+    val categoryStyle=remember(homeTheme.id,shelfId,ShelfCategoryStylePrefs.revision){
+        ShelfCategoryStylePrefs.read(shelfContext,homeTheme.id,shelfId)?:ShelfCategoryStylePolicy.Style()
+    }
+    val categoryRender=ShelfCategoryStylePolicy.render(categoryStyle,categoryMotion.indicator,categoryMotion.duration,LocalHomeMotionActive.current)
+    val travelMarker=categoryRender.measuredMarker
     val categoryRowState=rememberLazyListState()
     val autoShelfMotion=LocalHomeMotionActive.current
     LaunchedEffect(filteredEntries.size, focusedPosterIndex, categoryType, autoShelfMotion) {
@@ -3948,6 +3967,7 @@ private fun MosaicContentShelf(
         }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            val categoryControls:@Composable ()->Unit={
             Row(Modifier.fillMaxWidth().height(shelfCategoryHeight).testTag("home_shelf_categories_$shelfId"), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
                     LazyRow(
@@ -4022,7 +4042,7 @@ private fun MosaicContentShelf(
                                 letterSpacing = if (glassTheme) .15.sp else .05.sp,
                                 maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
                         }
-                        if(!travelMarker&&selected&&!focused) Box(Modifier.fillMaxWidth(.68f).height(2.dp).align(Alignment.BottomCenter).background(chipInk.copy(alpha=.75f)))
+                        if(categoryRender.fallbackChip&&selected&&!focused) Box(Modifier.fillMaxWidth(.68f).height(2.dp).align(Alignment.BottomCenter).background(chipInk.copy(alpha=.75f)))
                         if(!homeTheme.isSignatureTheme()) Box(Modifier.fillMaxWidth().height(1.dp).align(Alignment.TopCenter)
                             .background(Brush.horizontalGradient(listOf(
                                 chipInk.copy(alpha = .04f), chipInk.copy(alpha = if (selected || focused) .42f else .18f),
@@ -4032,7 +4052,7 @@ private fun MosaicContentShelf(
                 }
             }
                     }
-                    if(travelMarker)HomeCategoryTravelMarker(categoryRowState,"cat-$categoryType-$selectedCategory",homeFocus(homeTheme),categoryMotion.duration)
+                    if(travelMarker)HomeCategoryTravelMarker(categoryRowState,"cat-$categoryType-$selectedCategory",homeFocus(homeTheme),categoryRender.duration,categoryRender.animated,categoryRender.delay,categoryRender.thickness,categoryRender.top)
                 }
             }
             if (actionLabel != null) {
@@ -4050,6 +4070,8 @@ private fun MosaicContentShelf(
                     }
                 }
             }
+            }
+            if(categoryStyle.position==ShelfCategoryStylePolicy.Position.ABOVE)categoryControls()
         if (filteredEntries.isEmpty()) {
             FocusBox(Modifier.fillMaxWidth().height(shelfCardHeight),RoundedCornerShape(9.dp),onClick=onAction,onLongClick={showShelfAppearance=true}) { _ ->
                 Text(if (entries.isEmpty() && radioShelf) "Radyo kaynağı henüz yüklenmedi. Radyo Dinle rafından kaynak seçebilir ve onay verebilirsin." else if (entries.isEmpty() && categoryType == "live") "Canlı TV kaynaklarında henüz kanal bulunamadı. Kaynaklarını kontrol edip yeniden yükleyebilirsin." else if (entries.isEmpty() && categoryType in setOf("movie", "series")) "Film/dizi kataloğu yükleniyor veya bağlantı yok. Katalog otomatik yeniden denenecek." else if (entries.isEmpty()) "Bu bölümde henüz içerik yok. Kaynaklarını yenilediğinde içerikler burada görünecek." else "Bu kategoride henüz içerik bulunamadı. Diğer kategorileri veya Tümü'nü deneyebilirsin.",
@@ -4302,6 +4324,7 @@ private fun MosaicContentShelf(
             }
             }
         }
+            if(categoryStyle.position==ShelfCategoryStylePolicy.Position.BELOW)categoryControls()
         }
     }
     }

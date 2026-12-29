@@ -127,7 +127,7 @@ internal fun homeShelfWaveModifier(focusIndex:Int,itemIndex:Int,count:Int):Modif
 }
 
 @Composable
-internal fun HomeCategoryTravelMarker(state:LazyListState,key:String,color:Color,duration:Int){
+internal fun HomeCategoryTravelMarker(state:LazyListState,key:String,color:Color,duration:Int,animated:Boolean=true,delay:Int=0,thickness:Int=2,top:Boolean=false){
     val target=remember(state,key){derivedStateOf{
         val layout=state.layoutInfo
         val item=layout.visibleItemsInfo.firstOrNull{it.key==key}
@@ -136,13 +136,15 @@ internal fun HomeCategoryTravelMarker(state:LazyListState,key:String,color:Color
             (layout.viewportEndOffset-layout.viewportStartOffset).toFloat()
         )
     }}.value?:return
-    val spec:androidx.compose.animation.core.AnimationSpec<Float> = if(state.isScrollInProgress)snap()else tween(duration)
+    val spec:androidx.compose.animation.core.AnimationSpec<Float> = if(state.isScrollInProgress||!animated)snap()else tween(duration,delayMillis=delay)
     val left by animateFloatAsState(target.left,spec,label="home-category-position")
     val width by animateFloatAsState(target.width,spec,label="home-category-width")
     Canvas(Modifier.fillMaxSize().clipToBounds()){
         val l=left.coerceIn(0f,size.width)
         val w=width.coerceIn(0f,(size.width-l).coerceAtLeast(0f))
-        if(w>0f)drawLine(color.copy(alpha=.86f),Offset(l,size.height-2.dp.toPx()),Offset(l+w,size.height-2.dp.toPx()),strokeWidth=2.dp.toPx())
+        val stroke=thickness.coerceIn(1,4).dp.toPx()
+        val y=if(top)stroke/2f else (size.height-stroke).coerceAtLeast(0f)
+        if(w>0f)drawLine(color.copy(alpha=.86f),Offset(l,y),Offset(l+w,y),strokeWidth=stroke)
     }
 }
 

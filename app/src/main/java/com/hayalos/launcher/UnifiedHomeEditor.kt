@@ -105,6 +105,7 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
     var copyGeometry by remember { mutableStateOf(false) }
     var accessibility by remember { mutableStateOf(false) }
     var showLayoutMap by remember { mutableStateOf(false) }
+    var showHeaderClock by remember { mutableStateOf(false) }
     var geometryShelf by remember { mutableStateOf("movies") }
 
     val colorSwatches = remember {
@@ -130,6 +131,8 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
         if (!sections.canEditLayout()) return
         sections.reset()
         HomeShelfGeometryPrefs.resetAll(context,theme.id)
+        ShelfCategoryStylePrefs.resetAll(context,theme.id)
+        HeaderWidgetDesignPrefs.reset(context,theme.id)
         TopComponentOrderPrefs.reset(context,theme.id)
         TopMenuFramePrefs.reset(context)
         FocusAppearanceState.reset(context)
@@ -420,11 +423,17 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
                         }
                         2 -> { // Konum ve yerleşim
                             if(lockOwner)GlassButton("Gerçek yerleşim ölçümü",Icons.Rounded.Settings){showLayoutMap=true}
-                            if(target.id=="top")TopComponentOrderEditor(theme,ui.store.guestMode)
+                            if(target.id=="top"){
+                                TopComponentOrderEditor(theme,ui.store.guestMode)
+                                HeaderWidgetDesignEditor(theme,ui.store.guestMode){showHeaderClock=true}
+                            }
                             else {
                             if(lockOwner){
                                 val selectedShelf=target.shelfKey?.let(HomeShelfGeometryPolicy::canonical)
-                                if(selectedShelf!=null)HomeShelfGeometryEditor(theme,selectedShelf,ui.store.guestMode)
+                                if(selectedShelf!=null){
+                                    HomeShelfGeometryEditor(theme,selectedShelf,ui.store.guestMode)
+                                    ShelfCategoryStyleEditor(theme,selectedShelf,ui.store.guestMode)
+                                }
                                 else if(target.id=="all"){
                                     val labels=HayalSettingsCatalog.shelfLabels.toMap()
                                     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
@@ -433,6 +442,7 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
                                         }
                                     }
                                     HomeShelfGeometryEditor(theme,geometryShelf,ui.store.guestMode)
+                                    ShelfCategoryStyleEditor(theme,geometryShelf,ui.store.guestMode)
                                     GlassButton("Başka temadan bölüm yerleşimi",Icons.Rounded.Settings){copyGeometry=true}
                                 }
                             }
@@ -805,6 +815,7 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
         }
     }
 
+    if(showHeaderClock)ClockAppearanceDialog(ui){showHeaderClock=false}
     if(showLayoutMap)HomeLayoutMapDialog(theme,ui.store.guestMode){showLayoutMap=false}
     if(accessibility)AccessiblePaletteDialog(ui.store.guestMode){accessibility=false}
     if(copyGeometry)HomeComponentGeometryCopyDialog(theme,sections,ui.store.guestMode,
