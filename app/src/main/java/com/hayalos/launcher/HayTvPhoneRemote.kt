@@ -251,6 +251,8 @@ internal object HayTvPhoneRemote {
     private data class HayCastPlayerStatus(val title: String = "", val kind: String = "", val program: String = "", val playing: Boolean = false, val volumePercent: Int = 100, val muted: Boolean = false, val controlsLocked: Boolean = false, val effectiveVolumePercent: Int? = null, val nightVolumeLimitPercent: Int? = null, val guide:HayCastGuidePolicy.Snapshot?=null)
     private data class HayCastLauncherStatus(val page: String = "home", val themeId: String = "", val playerEnabled: Boolean = true, val bookEnabled: Boolean = true)
     @Volatile private var playerStatus = HayCastPlayerStatus()
+    @Volatile private var secondScreen:HayCastSecondScreenPolicy.Snapshot?=null
+    internal fun updateSecondScreen(snapshot:HayCastSecondScreenPolicy.Snapshot?){secondScreen=snapshot}
     @Volatile private var bookStatus:HayCastBookStatusPolicy.Page?=null
     @Volatile private var launcherStatus = HayCastLauncherStatus()
     private data class PublicFocusSnapshot(val code:String,val owner:Any,val updated:Long)
@@ -1327,6 +1329,17 @@ internal object HayTvPhoneRemote {
                                     }
                                 }
                             }
+                            if(canViewPlayer&&ui.page=="haytv"&&ui.playerEnabled&&layoutOwnerMode&&
+                                isAuthorized(session,SCOPE_CONTENT)&&context?.let{AdvancedPrefs.get(it).profile==HayalProfile.MAIN}==true&&
+                                browserDeviceSession(session)?.let{it.approved&&!it.isRelay&&it.guestMinutes==0}==true){
+                                HayCastSecondScreenPolicy.visible(secondScreen,contentCatalog,android.os.SystemClock.elapsedRealtime(),System.currentTimeMillis())?.let{v->
+                                    val channels=JSONArray();v.channels.forEach{c->channels.put(JSONObject().put("sourceId",c.sourceId)
+                                        .put("id",c.id).put("title",c.title).put("active",c.active))}
+                                    val upcoming=JSONArray();v.upcoming.forEach{e->upcoming.put(JSONObject().put("title",e.title)
+                                        .put("startMs",e.startMs).put("endMs",e.endMs))}
+                                    snapshot.put("secondScreen",JSONObject().put("channels",channels).put("upcoming",upcoming))
+                                }
+                            }
                             if(canRemote&&ui.page=="haybook"&&ui.bookEnabled&&context?.let{AdvancedPrefs.get(it).profile==HayalProfile.MAIN}==true){
                                 bookStatus?.let{snapshot.put("book",JSONObject().put("kind","pdf").put("page",it.page).put("total",it.total))}
                                 val bookDevice=browserDeviceSession(session)
@@ -1500,6 +1513,7 @@ internal object HayTvPhoneRemote {
         // The remote server lifecycle is independent of the active Player composition.
         // Player disposal, not QR regeneration, clears its published playback state.
         contentCatalog = emptyList()
+        secondScreen=null
     }
 
     private fun requestScreenSnapshot(timeoutMs: Long): ByteArray? {

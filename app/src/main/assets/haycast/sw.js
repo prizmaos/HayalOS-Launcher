@@ -1,5 +1,5 @@
 const PREFIX = "haycast-shell:" + self.registration.scope + ":";
-const CACHE = PREFIX + "v112";
+const CACHE = PREFIX + "v113";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg"];
 /* HAYCAST_NATIVE_SHARE_POLICY_BEGIN */
 /* HAYCAST_PROTECTED_BOOK_FILE_BEGIN */

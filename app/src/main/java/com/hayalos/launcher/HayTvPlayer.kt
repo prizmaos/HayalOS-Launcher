@@ -1997,6 +1997,44 @@ private fun HayTvPlayerSession.PlayerContent(
                 if(it.kind=="episode")effectiveEpisode(it)?:HayTvAdaptivePolicy.episode(it.portalEpisodeNumber,it.name) else it.episodeNumber)
         }
     }
+    // Phone second-screen: only the active owner live rail, no URL, token or private file data.
+    LaunchedEffect(shownChannels,currentChannel,guide.channelPrograms,guideFresh,historyProfile,privateSaf,localMediaBrowserOpen,
+        playerModalOpen,playerControlsLocked,recordingActive,recordingFinishing,recordScheduledAt,lockedChannelKeys,mediaMode,sourceById){
+        try {
+            while(true){
+                val active=currentChannel
+                val allowed=active!=null&&active.kind=="live"&&!hayIsRadioEntry(active)&&!privateSaf&&
+                    historyProfile=="MAIN"&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&canManageHayTvSources(context)&&
+                    playerLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)&&
+                    mediaMode=="live"&&!localMediaBrowserOpen&&!playerModalOpen&&!playerControlsLocked&&
+                    !recordingActive&&!recordingFinishing&&recordScheduledAt<=0L&&
+                    ("${active.sourceId}|${active.id}") !in lockedChannelKeys&&familyAllowedFresh(active)
+                if(allowed&&active!=null){
+                    fun permitted(entry:IptvEntry):Boolean {
+                        if(entry.kind!="live"||hayIsRadioEntry(entry)||entry.sourceId==HAYTV_LOCAL_SAF_SOURCE||
+                            !familyAllowedFresh(entry)||("${entry.sourceId}|${entry.id}") in lockedChannelKeys||
+                            ("${entry.sourceId}|${entry.id}") in prefs.getStringSet("locked_channels",emptySet()).orEmpty())return false
+                        val source=sourceById[entry.sourceId]?:return false
+                        return HayTvSourceConsent.accepted(context,source.address,source.type)
+                    }
+                    val index=shownChannels.indexOfFirst{it.id==active.id&&it.sourceId==active.sourceId}
+                    val rail=if(index<0||!permitted(active))emptyList()else {
+                        val start=(index-5).coerceAtLeast(0).coerceAtMost((shownChannels.size-11).coerceAtLeast(0))
+                        val window=shownChannels.drop(start).take(11).filter(::permitted).map{
+                            HayCastRemoteItem(it.sourceId,it.id,it.name,it.kind,it.group)
+                        }
+                        HayCastSecondScreenPolicy.window(window,active.sourceId,active.id)
+                    }
+                    val epg=if(rail.isNotEmpty()&&freshGuideNow())HayCastSecondScreenPolicy.upcoming(
+                        guide.channelPrograms.map{HayCastSecondScreenPolicy.Program(it.title,it.startMillis,it.endMillis)},System.currentTimeMillis())
+                        else emptyList()
+                    HayTvPhoneRemote.updateSecondScreen(if(rail.isEmpty())null else HayCastSecondScreenPolicy.Snapshot(
+                        rail,epg,android.os.SystemClock.elapsedRealtime()))
+                }else HayTvPhoneRemote.updateSecondScreen(null)
+                delay(3000L)
+            }
+        } finally { HayTvPhoneRemote.updateSecondScreen(null) }
+    }
     val selectedChannelPosition = remember(shownChannels, currentChannel?.id, currentChannel?.sourceId) {
         shownChannels.indexOfFirst { it.id == currentChannel?.id && it.sourceId == currentChannel?.sourceId }.coerceAtLeast(0)
     }
