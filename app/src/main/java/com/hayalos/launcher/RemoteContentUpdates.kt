@@ -29,7 +29,8 @@ object RemoteContentUpdates {
     private val hashPattern = Regex("[a-fA-F0-9]{64}")
 
     @Synchronized
-    fun checkAndInstall(context: Context): RemoteContentResult {
+    fun checkAndInstall(context: Context, authorization:()->Boolean = { AdvancedPrefs.get(context).profile==HayalProfile.MAIN }): RemoteContentResult {
+        require(authorization()) { "İçerik güncellemesi yetkisi yok." }
         val manifestBytes = download(MANIFEST_URL, MAX_MANIFEST_BYTES)
         val manifest = JSONObject(manifestBytes.toString(Charsets.UTF_8))
         val version = manifest.optInt("version", -1)
@@ -38,6 +39,7 @@ object RemoteContentUpdates {
         require(entries.length() in 1..MAX_FILES) { "Manifest dosya sayısı sınır dışında." }
 
         val directory = File(context.filesDir, "remote_content").apply { mkdirs() }
+        fun occupiedBytes():Long=directory.listFiles()?.filter{it.isFile}?.sumOf{it.length().coerceAtLeast(0L)}?:0L
         var updated = 0
         var unchanged = 0
         val seenIds = mutableSetOf<String>()
@@ -66,17 +68,22 @@ object RemoteContentUpdates {
                     continue
                 }
 
+                require(authorization()) { "İçerik güncellemesi iptal edildi." }
+                require(CatalogMaintenancePolicy.permits(CatalogMaintenance.quota(context),occupiedBytes(),expectedSize)) { "Uzak içerik depolama kotası dolu. Ayarlardan artırın." }
                 val bytes = download(url, MAX_CONTENT_BYTES)
+                require(authorization()) { "İçerik güncellemesi iptal edildi." }
                 require(bytes.size.toLong() == expectedSize) { "$fileName boyut doğrulaması başarısız." }
                 require(sha256(bytes).equals(expectedHash, true)) { "$fileName SHA-256 doğrulaması başarısız." }
                 // Catalogs are data-only JSON; reject malformed payloads before staging.
                 JSONObject(bytes.toString(Charsets.UTF_8))
+                require(CatalogMaintenancePolicy.permits(CatalogMaintenance.quota(context),occupiedBytes(),expectedSize)) { "Uzak içerik depolama kotası dolu." }
                 val staged = File(directory, ".$id.stage")
                 staged.writeBytes(bytes)
                 stagedFiles += staged to target
             }
 
             // Only after the complete manifest and every payload pass validation do we publish.
+            require(authorization()) { "İçerik güncellemesi iptal edildi." }
             stagedFiles.forEach { (staged, target) ->
                 try {
                     Files.move(staged.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)

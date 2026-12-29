@@ -856,15 +856,25 @@ fun AppsPage(ui: UiCtx, all: List<TvApp>, initialTab: String, onBack: () -> Unit
                 }
             }
         }
-        if (tab.startsWith("Klasör:") || tab.startsWith("Grup:")) {
+        val groupOpen=tab.startsWith("Klasör:")||tab.startsWith("Grup:")
+        var lastPreviewTab by remember{mutableStateOf(tab)}
+        var lastPreviewApps by remember{mutableStateOf(categoryApps)}
+        androidx.compose.runtime.SideEffect{if(groupOpen){lastPreviewTab=tab;lastPreviewApps=categoryApps}}
+        androidx.compose.animation.AnimatedVisibility(
+            visible=groupOpen,
+            enter=if(cfg.anim.value&&!cfg.lite.value)androidx.compose.animation.expandVertically()+androidx.compose.animation.fadeIn()else androidx.compose.animation.EnterTransition.None,
+            exit=if(cfg.anim.value&&!cfg.lite.value)androidx.compose.animation.shrinkVertically()+androidx.compose.animation.fadeOut()else androidx.compose.animation.ExitTransition.None
+        ) {
+            val shownTab=if(groupOpen)tab else lastPreviewTab
+            val shownApps=if(groupOpen)categoryApps else lastPreviewApps
             LazyRow(Modifier.fillMaxWidth().focusGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 item("preview"){
                     Box(Modifier.width(if(compactLayout)146.dp else 184.dp).height(58.dp)){
-                        AppGroupPreviewCard(tab.substringAfter(":"),categoryApps.distinctBy{it.pkg},tab.startsWith("Klasör:"),true,false,false)
+                        AppGroupPreviewCard(shownTab.substringAfter(":"),shownApps.distinctBy{it.pkg},shownTab.startsWith("Klasör:"),true,false,false)
                     }
                 }
                 item("back"){GlassButton("Tüm uygulamalar",Icons.Rounded.Apps){tab="Tümü"}}
-                item("edit"){GlassButton(if(tab.startsWith("Klasör:"))"Klasörü düzenle" else "Grubu düzenle", Icons.Rounded.Edit) { openGroupEditor(tab) }}
+                item("edit"){GlassButton(if(shownTab.startsWith("Klasör:"))"Klasörü düzenle" else "Grubu düzenle", Icons.Rounded.Edit) { if(groupOpen)openGroupEditor(shownTab) }}
             }
         }
         if(htmlAppTools||!htmlAppLayout.htmlReference)Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2476,6 +2486,7 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
     var scenePreview by remember { mutableStateOf<ScenePresetPolicy.Preview?>(null) }
     var sceneUndo by remember { mutableStateOf<ScenePresetPolicy.Preview?>(null) }
     var sceneUndoConfirm by remember { mutableStateOf(false) }
+    var personalScenesOpen by remember { mutableStateOf(false) }
     fun openScene(id:String){
         if(AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN)scenePreview=c.previewScenePreset(id)
         else Toast.makeText(ctx,"Sahneleri yalnız ana profil değiştirebilir.",Toast.LENGTH_SHORT).show()
@@ -3035,6 +3046,7 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
             SRow("Odak sahnesi", "Hareketi ve dikkat dağıtan kartları azaltır; sade ana ekran bırakır", "Önizle") { openScene("focus") },
             SRow("Okuma sahnesi", "Kur’an, takvim ve saat kartlarını birlikte gösterir", "Önizle") { openScene("reading") },
             SRow("Sunum sahnesi", "Büyük yazı, yüksek kontrastlı panel ve temiz ana ekran düzeni uygular", "Önizle") { openScene("presentation") },
+            SRow("Kişisel sahneler ve geçmiş","Adlandır, başlangıçta uygula, güvenli değişiklik geçmişini incele","Yönet"){personalScenesOpen=true},
         ) + listOfNotNull(sceneUndo?.let{SRow("Son sahne değişikliğini geri al","Yalnız bu ayar oturumunda değişen değerleri geri getir; sonradan düzenlenen ayarlar korunur.","İncele"){sceneUndoConfirm=true}})
         7 -> (listOf(
             SRow("Profiller ve ebeveyn PIN'i", "Ana kullanıcı, çocuk, misafir ve izinli uygulamalar", "Yönet") { ui.go("advanced") },
@@ -3802,6 +3814,7 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
             }
         }
     }
+    if(personalScenesOpen)LauncherSceneManagerDialog(ui){personalScenesOpen=false}
     scenePreview?.let{preview->
         HayalDialogFocusGuard("settings_scene_preview_${preview.id}")
         fun sceneValue(key:String,value:Any):String=when(value){

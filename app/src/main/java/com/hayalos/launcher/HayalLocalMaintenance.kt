@@ -202,6 +202,24 @@ internal fun HayalMaintenancePanel(){
             message=if(HayalLocalMaintenance.now(context))"Yerel kontrol Android iş kuyruğuna istendi." else "İstek oluşturulamadı."
             revision++
         }
+        val catalogDays=CatalogMaintenance.days(context)
+        val catalogQuota=CatalogMaintenance.quotaMb(context)
+        Text("Doğrulanmış uzak katalog • yalnız ölçülmeyen ağda",color=homeInk(theme),fontSize=13.sp)
+        Text("Seçim otomatik JSON içerik indirmesini açıkça etkinleştirir. APK veya kullanıcı dosyası indirilmez.",color=homeMuted(theme),fontSize=11.sp)
+        Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+            CatalogMaintenancePolicy.intervals.forEach{days->
+                GlassButton(if(days==0)"Kapalı"else days.toString()+" gün",Icons.Rounded.Tune,Modifier.weight(1f),selected=catalogDays==days){
+                    if(CatalogMaintenance.configure(context,days)){revision++;message="Uzak katalog zamanlaması güncellendi."}
+                    else message="Zamanlama değiştirilemedi."
+                }
+            }
+        }
+        Text(CatalogMaintenance.status(context),color=homeMuted(theme),fontSize=11.sp)
+        GlassButton("Uzak katalog kotası • "+(if(catalogQuota==0)"Varsayılan"else catalogQuota.toString()+" MB"),Icons.Rounded.Tune,Modifier.fillMaxWidth()){
+            val choices=CatalogMaintenancePolicy.quotasMb
+            if(CatalogMaintenance.configureQuota(context,choices[(choices.indexOf(catalogQuota)+1)%choices.size])){revision++;message="Yeni indirmeler kota sınırına uyar. Mevcut içerikler silinmez."}
+        }
+        Text("Kota yalnız doğrulanmış uzak katalog ve geçici dosyaları için geçerlidir. Kitap ve kayıt dosyaları bu kotadan bağımsızdır.",color=homeMuted(theme),fontSize=11.sp)
         val snapshot=report
         if(snapshot==null)Text("Henüz yerel bakım raporu yok.",color=homeMuted(theme),fontSize=11.sp)
         else {

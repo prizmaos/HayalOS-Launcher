@@ -273,17 +273,17 @@ class Cfg(private val p: SharedPreferences, private val settings: HayalSettingsR
     private fun themeIdx(id: String) = Themes.indexOfFirst { it.id == id }.coerceAtLeast(0)
 
     /** Akıllı sahne: tema, animasyon ve widget görünürlüğünü birlikte ayarlar. */
-    private fun sceneBoolStates()=widgetStates().toMap()+mapOf("anim" to anim,"boot" to boot,"bigText" to bigText)
-    private fun sceneIntStates()=mapOf("theme" to theme,"glass" to glass,"focusGrow" to focusGrow)
+    private fun sceneBoolStates()=widgetStates().toMap()+mapOf("anim" to anim,"boot" to boot,"bigText" to bigText,"lite" to lite,"clock24" to clock24,"showDate" to showDate,"showStats" to showStats,"favFirst" to favFirst,"appShowLabels" to appShowLabels,"appShowFavoriteMarks" to appShowFavoriteMarks,"appHideSystemApps" to appHideSystemApps,"appShowNewBadge" to appShowNewBadge,"appShowUsageCount" to appShowUsageCount,"wAppCards" to wAppCards)
+    private fun sceneIntStates()=mapOf("theme" to theme,"glass" to glass,"focusGrow" to focusGrow,"interfaceScale" to interfaceScale,"motionSpeed" to motionSpeed,"appIconSize" to appIconSize,"appGridSize" to appGridSize)
     private fun sceneModuleStates()=mapOf("module.lifestyle" to moduleLifestyle,"module.prayer" to modulePrayer,"module.news" to moduleNews,"module.sports" to moduleSports,"module.finance" to moduleFinance,"module.media" to moduleMedia)
-    private fun sceneSnapshot():Map<String,Any>{
+    internal fun sceneSnapshot():Map<String,Any>{
         val result=linkedMapOf<String,Any>()
         sceneBoolStates().forEach{(key,state)->result[key]=state.value}
         sceneIntStates().forEach{(key,state)->result[key]=state.intValue}
         sceneModuleStates().forEach{(key,state)->result[key]=state.value}
         return result
     }
-    private fun applySceneValues(values:Map<String,Any>){
+    internal fun applySceneValues(values:Map<String,Any>){
         val ints=sceneIntStates();val bools=sceneBoolStates();val modules=sceneModuleStates()
         values.forEach{(key,value)->
             if(value is Int)ints[key]?.let{setInt(key,it,value)}

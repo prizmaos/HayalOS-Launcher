@@ -178,7 +178,11 @@ class AdvancedPrefs(context: Context) {
             withContext(Dispatchers.Main.immediate) {
                 dataStoreValues = restoredValues
                 pinPolicyRevision++
-                restoredValues["profile"]?.let { raw -> profile = runCatching { HayalProfile.valueOf(raw as String) }.getOrDefault(HayalProfile.MAIN) }
+                // The authenticated local profile is authoritative; a stale asynchronous DataStore emission must not unlock a guest.
+                if(!p.contains("profile"))restoredValues["profile"]?.let { raw ->
+                    val restored=runCatching{HayalProfile.valueOf(raw as String)}.getOrDefault(HayalProfile.MAIN)
+                    if(p.edit().putString("profile",restored.name).commit()){profile=restored;refreshGuestLease()}
+                }
                 (restoredValues["boot_sound"] as? Boolean)?.let { bootSound = it }
                 (restoredValues["boot_animation"] as? Boolean)?.let { bootAnimation = it }
                 (restoredValues["sound_profile"] as? String)?.let { raw ->
@@ -200,8 +204,28 @@ class AdvancedPrefs(context: Context) {
 
     val hasPin: Boolean get() = !p.getString("pin_hash", null).isNullOrBlank() || !((dataStoreValues["pin_hash"] as? String).isNullOrBlank())
 
+    private val guestLease=appContext.getSharedPreferences("hayalos_guest_lease",Context.MODE_PRIVATE)
+    var guestDuration by mutableStateOf(guestLease.getInt("minutes",0).takeIf{it in GuestSessionPolicy.durations}?:0)
+        private set
+    var guestLeaseExpired by mutableStateOf(false)
+        private set
+    fun guestExpired():Boolean=profile==HayalProfile.GUEST&&GuestSessionPolicy.expired(guestLease.getLong("started",0),guestLease.getLong("expires",0),System.currentTimeMillis())
+    fun guestRemaining():Long=GuestSessionPolicy.remaining(guestLease.getLong("started",0),guestLease.getLong("expires",0),System.currentTimeMillis())
+    fun refreshGuestLease(){guestLeaseExpired=guestExpired()}
+    fun cycleGuestDuration(){
+        if(profile!=HayalProfile.MAIN||!hasPin)return
+        guestDuration=GuestSessionPolicy.durations[(GuestSessionPolicy.durations.indexOf(guestDuration)+1)%GuestSessionPolicy.durations.size]
+        guestLease.edit().putInt("minutes",guestDuration).apply()
+    }
     fun changeProfile(value: HayalProfile) {
+        if(value==HayalProfile.GUEST&&profile!=HayalProfile.GUEST){
+            val now=System.currentTimeMillis()
+            if(!guestLease.edit().putLong("started",now).putLong("expires",GuestSessionPolicy.expiry(now,if(hasPin)guestDuration else 0)).commit())return
+        }
+        if(!p.edit().putString("profile",value.name).commit())return
+        if(value!=HayalProfile.GUEST)guestLease.edit().remove("started").remove("expires").commit()
         profile = value
+        refreshGuestLease()
         saveValue("profile", value.name)
     }
 
@@ -349,6 +373,7 @@ class AdvancedPrefs(context: Context) {
     }
 
     fun canLaunch(pkg: String): Boolean {
+        if (guestExpired()) return false
         if (profile != HayalProfile.CHILD) return true
         if (pkg !in allowedPackages()) return false
         return childBlockedPackageGroups.none { (category, packages) ->
@@ -850,6 +875,7 @@ fun AdvancedCenterPage(ui: UiCtx, all: List<TvApp>, onBack: () -> Unit, initialS
                 }
             })
         }
+        add(SRow("Misafir oturum süresi","Süre sonunda HayalOS kilitlenir. Ana kullanıcı PIN ile oturumu sonlandırabilir; Android üzerinde zorunlu kilit değildir.",if(advanced.hasPin){if(advanced.guestDuration==0)"Sınırsız"else advanced.guestDuration.toString()+" dk"}else "PIN gerekli"){advanced.cycleGuestDuration()})
         add(SRow("Ebeveyn PIN'i", "4–8 haneli PIN; PBKDF2 ile özetlenerek saklanır", if (advanced.hasPin) "Değiştir" else "Oluştur") { pinDialog = true })
         add(SRow("PIN hatalı deneme sınırı", "Kilitlenmeden önce izin verilen hatalı PIN sayısı", "${advanced.pinMaxAttempts()} deneme") {
             val options = listOf(3, 5, 7, 10)

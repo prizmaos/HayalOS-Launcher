@@ -85,17 +85,19 @@ internal fun RestrictedProfileSettings(ui: UiCtx, onBack: () -> Unit) {
     var confirmHistory by remember(profile) { mutableStateOf(false) }
     val cues = remember(profile, revision) { HayalFocusFeedback.read(ctx) }
     val homeFocus = remember(profile, revision) { HayalHomeEntryFocus.read(ctx) }
-    BackHandler(onBack = onBack)
+    val expired=profile==HayalProfile.GUEST&&(advanced.guestLeaseExpired||advanced.guestExpired())
+    BackHandler(onBack = {if(!expired)onBack()})
     fun returnToOwner() {
         if (AdvancedPrefs.get(ctx).profile != profile || profile == HayalProfile.MAIN) return
         advanced.changeProfile(HayalProfile.MAIN)
+        if(advanced.profile!=HayalProfile.MAIN)return
         ui.store.updateGuestMode(false)
         pinOpen = false
         pin = ""
         onBack()
     }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement=Arrangement.spacedBy(9.dp)) {
-        PageHeader("Profil ayarları", profile.title, onBack)
+        PageHeader("Profil ayarları", profile.title, {if(!expired)onBack()})
         Text("Ana kullanıcının ayarları, uygulama kütüphanesi, yedekleri ve sistem yönetimi bu oturumda kapalıdır.",
             color=homeInk(LocalTheme.current),fontSize=15.sp)
         if (profile == HayalProfile.CHILD) {
@@ -110,7 +112,9 @@ internal fun RestrictedProfileSettings(ui: UiCtx, onBack: () -> Unit) {
                 if (AdvancedPrefs.get(ctx).profile == profile && HayalHomeEntryFocus.cycle(ctx)) revision++
             }
             GlassButton("Kendi uygulama geçmişini temizle", Icons.Rounded.Delete, Modifier.fillMaxWidth()) { confirmHistory = true }
-        } else Text("Misafir tercihleri ve kullanım geçmişi kalıcı olarak saklanmaz.",color=homeMuted(LocalTheme.current))
+        } else {Text(if(expired)"Misafir süresi doldu. Devam etmek için ana kullanıcı PIN’i gerekli." else "Misafir tercihleri ve kullanım geçmişi kalıcı olarak saklanmaz.",color=homeMuted(LocalTheme.current))
+            if(!expired&&advanced.guestRemaining()>0)Text("Kalan süre: "+((advanced.guestRemaining()+59_999)/60_000)+" dk",color=homeInk(LocalTheme.current))
+        }
         GlassButton("Ana kullanıcıya dön", Icons.Rounded.Security, Modifier.fillMaxWidth()) {
             if (advanced.hasPin) { pin = ""; error = ""; pinOpen = true } else returnToOwner()
         }
