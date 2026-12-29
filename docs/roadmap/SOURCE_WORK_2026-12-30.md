@@ -1,0 +1,21 @@
+# HayalOS kaynak tamamlama çalışma kaydı — 30 Aralık 2026
+
+Bu bir kaynak kodu çalışma kaydıdır; APK veya cihaz kabul raporu değildir. Referans: `docs/roadmap/REMAINING_WORK_2026-12-28.md` ve `SOURCE_STATUS_2026-12-29.md`.
+
+## Kaynak paketi
+- Önceki ana dal: `6801e8d5201bea253bd1893e96f1066c32bc6e72`.
+- Birinci birleşik ilerleme: `b296b89f0f77ec1375b2175f391e176c454773a5` (ağaç `40bb49c9740798798ef2d8d6b87573c007862301`).
+- 104 dosya / +2446 −176 satır, önceki PX37 kaynak aşamasıyla karşılaştırmalı; ana dala göre 140 dosya / +4027 −344 satır.
+- Tüm küçük gruplardan sonra HayBook kaynak geliştirmesi birleştirildi. 42 kalan başlık ele alındı veya mevcut bileşeninin olduğu belirlendi; kapsamı kısmi olanlar bitmiş sayılmaz.
+- Yerel/uzak bağlantı ve dosya aktarımı, ses motoru, tema katmanları, kaynak/lisans, renk/derinlik, ekran/dock/raf ve HayBook kapsamındaki kaynaklar birleştirildi.
+- Test kodları yazıldı fakat bu aşamada çalıştırılmadı; Android derleme ve CI bilinçli olarak başlatılmadı.
+
+## Kaynak kodunda açık kabul ölçütleri
+- HayCast: kullanıcı tarafından verilmiş yerel klasörlerin kontrollü taranması ve bağlantı rotası düşüşünde onaylı alternatif. Fiziksel telefon ve TV ile veri/odak/rota doğrulaması.
+- Temalar: bağımsız zaman/profil sahnesi, durum bileşeni sırası, widget güncellemesinin gerçek kaynak kapsamı; yeni/hatalı içerik işareti sadece gözlenen kanıta göre.
+- Görünüm: katmanların tüm modüllerde gerçek sıra/kompozisyon denetimi, dinamik perspektif ve gerçek tipografi uygulaması.
+- HayBook: izin/kimlik beyanı doğrulanmayan baskıya indirme izni verilmemesi; onaylı yerel çocuk metni; gerçek seri üyeliği yalnız kaynak verisiyle.
+- EPG: sağlayıcı veri eşleşmesi ve gerçek ağ yanıtı; bulut: kullanıcı yetkilendirmesi ve sağlayıcıya özgü test.
+
+## Son kabul
+Kodlama kapısından sonra Android JVM, TV enstrümantasyon, gerçek TV kumandası ve Mi Box, mobil PWA, EPG ve bulut hesapları, imzalı APK ve güncelleme kanalı kontrolü. İmza değiştirilmez; ücretli işlem başlatılmaz. Kaynak tamamlanmadan yeni derleme veya yayın yok.
