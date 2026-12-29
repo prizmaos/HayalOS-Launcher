@@ -175,8 +175,27 @@ internal object HayBookLibrary{
         HayalCloudBackup.scheduleDebouncedSync(c)
     }
     fun notes(c:Context,id:String):List<HayBookNote> = runCatching{val a=JSONArray(prefs(c).getString("notes_"+id,"[]"));(0 until a.length()).map{val j=a.getJSONObject(it);HayBookNote(j.optInt("p"),j.optInt("o"),j.getString("t"))}}.getOrDefault(emptyList())
-    fun notes(c:Context,id:String,values:List<HayBookNote>){
-        val p=prefs(c);val prev=notes(c,id);val now=System.currentTimeMillis()
+    @Synchronized fun notes(c:Context,id:String,values:List<HayBookNote>){
+        writeNotes(c,id,notes(c,id),values)
+    }
+
+    /** Owner-only edit/delete path: never overwrite a changed list or a replaced book.
+     * Uses the same add/delete tombstone keys as legacy note writes and backups.
+     */
+    @Synchronized fun changePersonalNote(c:Context,record:HayBookRecord,expected:List<HayBookNote>,
+        index:Int,original:HayBookNote,replacement:String?):List<HayBookNote>?{
+        if(!progressTransferAllowed(c))return null
+        return runCatching{
+            if(recordsForAudit(c).singleOrNull{it.id==record.id}!=record||!File(record.file).isFile)return@runCatching null
+            val next=HayBookNoteStudioPolicy.change(expected,index,original,replacement)?:return@runCatching null
+            if(notes(c,record.id)!=expected||!progressTransferAllowed(c))return@runCatching null
+            if(next==expected)return@runCatching expected
+            if(!writeNotes(c,record.id,expected,next,ownerCommit=true))return@runCatching null
+            next.takeIf{notes(c,record.id)==it&&progressTransferAllowed(c)}
+        }.getOrNull()
+    }
+    private fun writeNotes(c:Context,id:String,prev:List<HayBookNote>,values:List<HayBookNote>,ownerCommit:Boolean=false):Boolean{
+        val p=prefs(c);val now=System.currentTimeMillis()
         val prevKeys=prev.map{tombstoneKeyOf(it.page,it.offset,it.text.trim())}.toSet()
         val nextKeys=values.map{tombstoneKeyOf(it.page,it.offset,it.text.trim())}.toSet()
         val adds=parseTsMap(p.getStringSet("notes_ts_"+id,emptySet()).orEmpty())
@@ -187,8 +206,11 @@ internal object HayBookLibrary{
         val edit=p.edit().putString("notes_"+id,a.toString()).putLong("updated_"+id,now)
         if(adds.isEmpty())edit.remove("notes_ts_"+id) else edit.putStringSet("notes_ts_"+id,encodeTsMap(adds,1000))
         if(dels.isEmpty())edit.remove("notes_del_"+id) else edit.putStringSet("notes_del_"+id,encodeTsMap(dels,500))
-        edit.apply()
+        if(ownerCommit){
+            if(!progressTransferAllowed(c)||notes(c,id)!=prev||!edit.commit())return false
+        }else edit.apply()
         HayalCloudBackup.scheduleDebouncedSync(c)
+        return true
     }
     private fun copy(input:InputStream,max:Long,out:java.io.OutputStream){val buf=ByteArray(16384);var count=0L;while(true){val n=input.read(buf);if(n<0)break;count+=n;require(count<=max){"Dosya boyutu sınırı aşıldı."};out.write(buf,0,n)}}
     private fun read(input:InputStream,max:Int=TEXT_LIMIT):ByteArray=input.use{val out=java.io.ByteArrayOutputStream();copy(it,max.toLong(),out);out.toByteArray()}

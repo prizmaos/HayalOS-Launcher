@@ -325,7 +325,7 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
     }
     var wordbookCandidates by remember { mutableStateOf<List<String>>(emptyList()) }
     var wordbookSource by remember { mutableStateOf<Pair<String,Int>?>(null) }
-    var draft by rememberSaveable(chosen){mutableStateOf("")}
+    var draft by rememberSaveable(studyProfile,chosen){mutableStateOf("")}
     var pageDraft by rememberSaveable{mutableStateOf("")}
     var doublePage by rememberSaveable{mutableStateOf(prefs.getBoolean("double",true))}
     var font by rememberSaveable{mutableIntStateOf(prefs.getInt("font",17).coerceIn(12,32))}
@@ -2167,8 +2167,10 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                         else{
                             HayalGatedTextField(draft,{draft=it.take(2000)},modifier=Modifier.fillMaxWidth(),label={Text("Okuma notu")})
                             BookKey("Notu kaydet",Icons.Rounded.Save,Modifier.fillMaxWidth()){
-                                if(currentBookLocationReady()&&!audio&&draft.isNotBlank()&&speakPage in 0 until total){
-                                    notes=notes+HayBookNote(speakPage,offset,draft.trim());HayBookLibrary.notes(ctx,chosen,notes);draft=""
+                                if(currentBookLocationReady()&&!audio&&draft.isNotBlank()&&speakPage in 0 until total&&AdvancedPrefs.get(ctx).profile==studyProfile){
+                                    val fresh=HayBookLibrary.notes(ctx,chosen)
+                                    if(fresh!=notes){notes=fresh;error="Not listesi değişti; taslak korunuyor. Yeniden kaydedin."}
+                                    else {notes=notes+HayBookNote(speakPage,offset,draft.trim());HayBookLibrary.notes(ctx,chosen,notes);draft=""}
                                 }
                             }
                         }
@@ -2183,52 +2185,33 @@ internal fun HayBookPage(initialUri:String="",onBack:()->Unit){
                                 }
                             }
                         }
-                        var noteDraft by remember(chosen){mutableStateOf("")}
-                        var noteQuery by remember(chosen){mutableStateOf("")}
-                        var notePage by remember(chosen,noteQuery){mutableIntStateOf(0)}
-                        var filteredNotes by remember(notes,noteQuery){mutableStateOf(if(noteQuery.isBlank())notes.withIndex().toList()else emptyList())}
-                        var noteSearching by remember(notes,noteQuery){mutableStateOf(noteQuery.isNotBlank())}
-                        LaunchedEffect(notes,noteQuery){
-                            if(noteQuery.isNotBlank()){
-                                noteSearching=true
-                                val noteSnapshot=notes
-                                val querySnapshot=noteQuery
-                                try{
-                                    filteredNotes=withContext(Dispatchers.Default){
-                                        val jobContext=coroutineContext
-                                        HayBookCollectionIndex.filterNotes(noteSnapshot,querySnapshot){jobContext.ensureActive()}
-                                    }
-                                }finally{noteSearching=false}
-                            }
-                        }
-                        if(notes.isNotEmpty()){
-                            HayalGatedTextField(noteDraft,{noteDraft=it.take(100)},singleLine=true,modifier=Modifier.fillMaxWidth(),label={Text("Notlarda ara")})
-                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                                BookKey("Ara",Icons.Rounded.Search,Modifier.weight(1f)){noteQuery=noteDraft.trim();notePage=0}
-                                BookKey("Temizle",Icons.Rounded.Close,Modifier.weight(1f)){noteDraft="";noteQuery="";notePage=0}
-                            }
-                        }
-                        if(noteSearching)LinearProgressIndicator(Modifier.fillMaxWidth(),color=BookGold)
-                        val noteSlice=HayBookBookmarkTimeline.slice(filteredNotes,notePage)
-                        if(!noteSearching)Text("${filteredNotes.size}/${notes.size} not",color=BookMuted)
-                        if(!noteSearching&&filteredNotes.isEmpty()&&noteQuery.isNotBlank())Text("Eşleşen kişisel not yok.",color=BookMuted)
-                        noteSlice.items.forEach{(index,n)->
-                            val valid=!audio&&HayBookBookmarkTimeline.valid(HayBookPosition(n.page,n.offset),false,total)
-                            BookPanel(Modifier.fillMaxWidth()){
-                                Text((if(valid)"Sayfa "+(n.page+1)else "Kayıtlı not")+" • "+n.text,color=BookInk,fontSize=12.sp)
-                                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                                    if(valid)BookKey("Sayfaya git",Icons.Rounded.ArrowForward,Modifier.weight(1f),contentId="note_open_$index"){openSavedLocation(HayBookPosition(n.page,n.offset))}
-                                    BookKey("Sil",Icons.Rounded.Delete,Modifier.weight(1f),contentId="note_remove_$index"){if(currentBookLocationReady()&&notes.getOrNull(index)==n){notes=notes.filterIndexed{i,_->i!=index};HayBookLibrary.notes(ctx,chosen,notes)}}
+                        val notesRecord=book
+                        if(notesRecord!=null)HayBookNoteStudio(
+                            bookId=notesRecord.id,profile=studyProfile.name,notes=notes,audio=audio,total=total,currentPage=speakPage,
+                            ownerEdit=studyProfile==HayalProfile.MAIN&&HayBookLibrary.progressTransferAllowed(ctx),
+                            onJump={index,n->
+                                if(currentBookLocationReady()&&chosen==notesRecord.id&&AdvancedPrefs.get(ctx).profile==studyProfile&&notes.getOrNull(index)==n)
+                                    openSavedLocation(HayBookPosition(n.page,n.offset))
+                            },
+                            onChange={snapshot,index,n,text->
+                                if(!currentBookLocationReady()||chosen!=notesRecord.id||AdvancedPrefs.get(ctx).profile!=studyProfile||notes!=snapshot)false
+                                else{
+                                    // New editing is owner-only. Keep legacy profile deletion semantics,
+                                    // now with an explicit confirmation and exact snapshot recheck.
+                                    val updated=if(studyProfile==HayalProfile.MAIN)
+                                        HayBookLibrary.changePersonalNote(ctx,notesRecord,snapshot,index,n,text)
+                                    else if(text==null&&HayBookLibrary.notes(ctx,notesRecord.id)==snapshot&&AdvancedPrefs.get(ctx).profile==studyProfile){
+                                        HayBookNoteStudioPolicy.change(snapshot,index,n,null)?.let{next->
+                                            HayBookLibrary.notes(ctx,notesRecord.id,next)
+                                            next.takeIf{HayBookLibrary.notes(ctx,notesRecord.id)==it}
+                                        }
+                                    }else null
+                                    if(updated!=null&&chosen==notesRecord.id&&AdvancedPrefs.get(ctx).profile==studyProfile){
+                                        notes=updated;true
+                                    }else false
                                 }
                             }
-                        }
-                        if(noteSlice.pages>1){
-                            Text("Notlar • ${noteSlice.index+1}/${noteSlice.pages}",color=BookMuted)
-                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                                if(noteSlice.index>0)BookKey("Önceki",Icons.Rounded.ChevronLeft,Modifier.weight(1f)){notePage=noteSlice.index-1}
-                                if(noteSlice.index+1<noteSlice.pages)BookKey("Sonraki",Icons.Rounded.ChevronRight,Modifier.weight(1f)){notePage=noteSlice.index+1}
-                            }
-                        }
+                        )
                     }
                     }
                 }
