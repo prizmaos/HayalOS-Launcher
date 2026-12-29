@@ -31,7 +31,7 @@ class FakeGitHub:
 
     def create(self, tag, title, notes, branch):
         self.calls.append(("create", tag))
-        self.releases[tag] = dict(tag_name=tag, draft=False, name=title, assets=[])
+        self.releases[tag] = dict(tag_name=tag, draft=False, name=title, assets=[], body=notes)
         assert "private" not in notes.lower()
         assert branch == "main"
 
@@ -85,6 +85,9 @@ class PublicPublicationTest(unittest.TestCase):
         self.assertEqual(set(checked_assets(self.gh.release(TAG), TAG, FILES)), set(FILES))
         self.assertEqual(self.gh.release("latest")["name"], TITLE)
         self.assertEqual(len(self.gh.release("latest")["assets"]), 0)
+        body = self.gh.release(TAG)["body"]
+        self.assertIn("HayalOS-Certificate-SHA256: 89ad589c3971e726de2d11501e6e68655df16c265fdde70c7f9b92d662db8a3f", body)
+        self.assertIn("HayalOS-Tested-Universal-SHA256: " + FILES[f"HayalOS-4.4.0-ci.{RUN}.apk"][2], body)
 
     def test_same_run_idempotent_without_clobber(self):
         self.run_publish()

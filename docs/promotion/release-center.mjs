@@ -140,7 +140,12 @@ export function parsePublicRelease(item,version) {
   }
   const published=typeof item.published_at==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(item.published_at)&&Number.isFinite(Date.parse(item.published_at))?item.published_at:null;
   const notes=typeof item.body==='string'?item.body.slice(0,2000):'';
-  return {version,versionCode:Number(version.split('.').at(-1))+9,published,notes,url:item.html_url,assets};
+  // These are publisher attestations, not a browser extraction of the APK signer.
+  const certNote=notes.match(/^HayalOS-Certificate-SHA256: ([a-f0-9]{64})$/m)?.[1]??null;
+  const testedNote=notes.match(/^HayalOS-Tested-Universal-SHA256: ([a-f0-9]{64})$/m)?.[1]??null;
+  const attested=certNote===CERT&&testedNote===assets.find(a=>a.abi==='universal')?.sha256;
+  if((notes.includes('HayalOS-Certificate-SHA256:')||notes.includes('HayalOS-Tested-Universal-SHA256:'))&&!attested)return null;
+  return {version,versionCode:Number(version.split('.').at(-1))+9,published,notes,url:item.html_url,assets,attested};
 }
 export class PublicReleaseError extends Error {
   constructor(code){super(code);this.code=code;}
@@ -177,6 +182,11 @@ export async function currentPublicRelease(fetcher=globalThis.fetch){
   const exact=await readPublicJson(PUBLIC_API+'/tags/v'+version,fetcher);
   const release=parsePublicRelease(exact,version);if(!release)throw new PublicReleaseError('invalid');
   return release;
+}
+export async function exactPublicRelease(version,fetcher=globalThis.fetch){
+  if(!publishedVersion(version))throw new PublicReleaseError('invalid');
+  const result=parsePublicRelease(await readPublicJson(PUBLIC_API+'/tags/v'+version,fetcher),version);
+  if(!result)throw new PublicReleaseError('invalid');return result;
 }
 export async function publicReleaseHistory(fetcher=globalThis.fetch){
   const raw=await readPublicJson(PUBLIC_API+'?per_page=10',fetcher);

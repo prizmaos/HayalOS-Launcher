@@ -8,6 +8,7 @@ from pathlib import Path
 from gallery_catalog import required_screens
 
 TARGET = Path("app/src/main/assets/guide/captures")
+WEB_TARGET = Path("docs/promotion/assets/captures")
 
 def validate_capture_set(root: Path, commit: str):
     if not re.fullmatch(r"[a-f0-9]{40}", commit):
@@ -61,6 +62,20 @@ def render_gallery(manifest, target):
         lines += ["", "</details>", ""]
     return "\n".join(lines)
 
+def install_capture_files(target, manifest, sources):
+    target.mkdir(parents=True, exist_ok=True)
+    prior_index = target / "index.json"
+    prior_names = set()
+    if prior_index.is_file():
+        prior_names = {r["file"] for r in json.loads(prior_index.read_text())
+            if re.fullmatch(r"(tv|phone)-[a-z0-9-]+\.webp",r.get("file",""))}
+    for name,path in sources.items():
+        shutil.copyfile(path,target/name)
+    for obsolete in prior_names - sources.keys():
+        (target/obsolete).unlink(missing_ok=True)
+    prior_index.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n")
+
+
 def main():
     manifest, sources = validate_capture_set(Path("gallery"), os.environ["APK_SHA"])
     readme = Path("README.md")
@@ -68,17 +83,8 @@ def main():
         lambda _: "\n"+render_gallery(manifest,TARGET)+"\n", readme.read_text())
     if count != 1: raise ValueError("README galeri alanı eksik")
     # No published file changes until the full manifest + README replacement are validated.
-    TARGET.mkdir(parents=True, exist_ok=True)
-    prior_index = TARGET / "index.json"
-    prior_names = set()
-    if prior_index.is_file():
-        prior_names = {r["file"] for r in json.loads(prior_index.read_text())
-            if re.fullmatch(r"(tv|phone)-[a-z0-9-]+\.webp",r.get("file",""))}
-    for name,path in sources.items():
-        shutil.copyfile(path,TARGET/name)
-    for obsolete in prior_names - sources.keys():
-        (TARGET/obsolete).unlink(missing_ok=True)
-    prior_index.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n")
+    install_capture_files(TARGET, manifest, sources)
+    install_capture_files(WEB_TARGET, manifest, sources)
     readme.write_text(updated)
 
 if __name__ == "__main__": main()
