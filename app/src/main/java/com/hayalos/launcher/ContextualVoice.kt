@@ -43,7 +43,9 @@ internal object ContextualVoicePolicy {
         if(normalized.isBlank())return null
         if(area==Area.CAST)return cast[normalized.removeSuffix(" goster").removeSuffix(" ac")]
         val prefix=if(area==Area.SETTINGS)listOf("ayarlarda ","ayar ara ","ara ") else listOf("kanal ara ","film ara ","dizi ara ","radyo ara ","bolum ara ","ara ")
-        val query=prefix.firstOrNull{normalized.startsWith(it)}?.let{normalized.removePrefix(it)}?:normalized.removeSuffix(" ara")
+        val query=prefix.firstOrNull{normalized.startsWith(it)}?.let{matched->
+            normalized.removePrefix(matched).let{if(matched=="ayarlarda ")it.removeSuffix(" ara")else it}
+        }?:normalized.removeSuffix(" ara")
         if(query.isBlank()||query in setOf("ara","sil","ac","kapat","baslat","ayar","kanal","film","dizi","radyo"))return null
         return Command("search",if(area==Area.SETTINGS)"Ayarlarda ara" else "İçerik listesinde ara",query.take(64))
     }

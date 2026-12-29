@@ -10,7 +10,7 @@ class StorageCompletedTransferRemovalTest {
         try{
             val store=HayCastFileTransferStore(root)
             val content=byteArrayOf(1,2,3)
-            val transfer=store.begin("clip.bin","application/octet-stream",3L)
+            val transfer=store.begin("clip.mp4","video/mp4",3L)
             store.append(transfer.id,0,content)
             val file=store.complete(transfer.id)
             val receipt=requireNotNull(store.details(file.name))

@@ -6,11 +6,11 @@ import org.junit.Test
 class HayTvAudioChannelPolicyTest {
     @Test fun channelLayoutUsesOnlyDeclaredChannelCount(){
         val policy=HayTvAudioChannelPolicy
-        assertEquals(policy.Layout.MONO,policy.layout(1))
-        assertEquals(policy.Layout.STEREO,policy.layout(2))
-        assertEquals(policy.Layout.MULTI,policy.layout(6))
-        assertEquals(policy.Layout.UNKNOWN,policy.layout(-1))
-        assertEquals(policy.Layout.UNKNOWN,policy.layout(0))
+        assertEquals(HayTvAudioChannelPolicy.Layout.MONO,policy.layout(1))
+        assertEquals(HayTvAudioChannelPolicy.Layout.STEREO,policy.layout(2))
+        assertEquals(HayTvAudioChannelPolicy.Layout.MULTI,policy.layout(6))
+        assertEquals(HayTvAudioChannelPolicy.Layout.UNKNOWN,policy.layout(-1))
+        assertEquals(HayTvAudioChannelPolicy.Layout.UNKNOWN,policy.layout(0))
         assertEquals("6 kanal • çok kanallı giriş",policy.label(6))
         assertEquals("Kanal sayısı bilinmiyor",policy.label(-1))
     }
@@ -26,9 +26,9 @@ class HayTvAudioChannelPolicyTest {
     }
     @Test fun filterNeverTreatsUnknownAsStereo(){
         val policy=HayTvAudioChannelPolicy
-        assertFalse(policy.matches(policy.Layout.STEREO,-1))
-        assertTrue(policy.matches(policy.Layout.UNKNOWN,-1))
+        assertFalse(policy.matches(HayTvAudioChannelPolicy.Layout.STEREO,-1))
+        assertTrue(policy.matches(HayTvAudioChannelPolicy.Layout.UNKNOWN,-1))
         assertTrue(policy.matches(null,0))
-        assertFalse(policy.matches(policy.Layout.MULTI,2))
+        assertFalse(policy.matches(HayTvAudioChannelPolicy.Layout.MULTI,2))
     }
 }

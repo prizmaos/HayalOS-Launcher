@@ -20,9 +20,10 @@ class CaptureAndCatalogQuotaPolicyTest{
         assertEquals(8L*1024*1024,p.reserveTarget(8*1024*1024,0))
     }
     @Test fun onlyBoundedLocalProducersDeclareHardQuotas(){
-        assertEquals(setOf("catalogs","capture_wav","package_staging","transfer_payloads"),StorageCategoryQuota.integratedCategories)
+        assertEquals(setOf("catalogs","capture_wav","package_staging","transfer_payloads","recordings","book_payloads"),StorageCategoryQuota.integratedCategories)
         assertFalse("captures" in StorageCategoryQuota.integratedCategories)
-        assertFalse("recordings" in StorageCategoryQuota.integratedCategories)
+        assertTrue("recordings" in StorageCategoryQuota.integratedCategories)
+        assertTrue("book_payloads" in StorageCategoryQuota.integratedCategories)
         assertFalse(StorageCategoryQuotaPolicy.permits(1024L,null,0,1))
         assertTrue(StorageCategoryQuotaPolicy.permits(1024L,500,500,24))
         assertFalse(StorageCategoryQuotaPolicy.permits(1024L,500,500,25))

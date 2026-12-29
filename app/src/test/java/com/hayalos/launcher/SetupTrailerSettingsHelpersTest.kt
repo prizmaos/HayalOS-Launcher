@@ -484,16 +484,23 @@ class SetupTrailerSettingsHelpersTest {
             val staleFolder = java.io.File(tempRoot, "haytv-dvr-plan-1")
             staleFolder.mkdirs()
             java.io.File(staleFolder, "seg0.ts").writeText("partial")
-            HayTvRecordings.prepareRecordingFolder(staleFolder)
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                HayTvRecordings.prepareRecordingFolder(staleFolder)
+            }
             assertTrue(staleFolder.isDirectory)
-            assertFalse(java.io.File(staleFolder, "seg0.ts").exists())
+            assertEquals("partial", java.io.File(staleFolder, "seg0.ts").readText())
+            val emptyFolder = java.io.File(tempRoot, "haytv-dvr-new")
+            HayTvRecordings.prepareRecordingFolder(emptyFolder)
+            assertTrue(emptyFolder.isDirectory)
 
             val completedFolder = java.io.File(tempRoot, "haytv-dvr-plan-2")
             completedFolder.mkdirs()
             java.io.File(completedFolder, "title.txt").writeText("Haberler")
             java.io.File(completedFolder, "index.m3u8").writeText("#EXTM3U")
-            HayTvRecordings.prepareRecordingFolder(completedFolder)
-            assertTrue(java.io.File(completedFolder, "index.m3u8").isFile)
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                HayTvRecordings.prepareRecordingFolder(completedFolder)
+            }
+            assertEquals("#EXTM3U", java.io.File(completedFolder, "index.m3u8").readText())
         } finally {
             tempRoot.deleteRecursively()
         }
