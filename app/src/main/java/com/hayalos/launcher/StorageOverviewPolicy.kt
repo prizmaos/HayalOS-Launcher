@@ -6,6 +6,19 @@ package com.hayalos.launcher
  * and counts only verified non-partial image cache bytes as safely reclaimable.
  */
 internal object StorageOverviewPolicy {
+    private val warningCategories=setOf("books","recordings","transfers","captures")
+    val warningLimits=listOf(0,1,2,5,10,20,50)
+    enum class WarningStatus { OFF, BELOW_LIMIT, LIMIT_REACHED, PARTIAL_UNKNOWN }
+    fun warningCategory(id:String)=id in warningCategories
+    fun validWarning(value:Int)=value in warningLimits
+    fun warningStatus(bytes:Long,partial:Boolean,gib:Int):WarningStatus {
+        if(gib<=0||!validWarning(gib))return WarningStatus.OFF
+        // A partial scan is a lower bound. It may prove that the threshold
+        // is reached, but never prove that the actual size is below it.
+        if(bytes.coerceAtLeast(0)>=gib.toLong()*1024L*1024L*1024L)return WarningStatus.LIMIT_REACHED
+        return if(partial)WarningStatus.PARTIAL_UNKNOWN else WarningStatus.BELOW_LIMIT
+    }
+
     data class Summary(
         val totalMeasuredBytes: Long,
         val anyPartial: Boolean,

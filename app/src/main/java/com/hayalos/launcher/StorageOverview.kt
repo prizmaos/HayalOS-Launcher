@@ -31,6 +31,16 @@ internal object StorageOverview {
     data class Report(val internalTotal:Long?,val internalFree:Long?,val rows:List<Category>)
     private data class Root(val id:String,val title:String,val paths:List<File>)
     fun allowed(context:Context)=AdvancedPrefs.get(context).profile==HayalProfile.MAIN
+    private fun warningPrefs(context:Context)=context.getSharedPreferences("hayal_storage_warnings_v1",Context.MODE_PRIVATE)
+    fun warning(context:Context,id:String):Int {
+        if(!allowed(context)||!StorageOverviewPolicy.warningCategory(id))return 0
+        return runCatching{warningPrefs(context).getInt(id,0)}.getOrDefault(0).takeIf(StorageOverviewPolicy::validWarning)?:0
+    }
+    fun saveWarning(context:Context,id:String,limit:Int):Boolean {
+        if(!allowed(context)||!StorageOverviewPolicy.warningCategory(id)||!StorageOverviewPolicy.validWarning(limit))return false
+        warningPrefs(context).edit().putInt(id,limit).apply()
+        return allowed(context)&&warning(context,id)==limit
+    }
     private fun roots(context:Context):List<Root>{
         val files=context.filesDir;val cache=context.cacheDir
         return listOf(
@@ -102,10 +112,12 @@ internal object StorageOverview {
     var busy by remember{mutableStateOf(false)}
     var confirm by remember{mutableStateOf(false)}
     var largestCategory by remember{mutableStateOf<String?>(null)}
+    var warningCategory by remember{mutableStateOf<String?>(null)}
+    var warningRevision by remember{mutableIntStateOf(0)}
     var message by remember{mutableStateOf("")}
     var revision by remember{mutableIntStateOf(0)}
     LaunchedEffect(allowed,revision){
-        if(!allowed){report=null;confirm=false;largestCategory=null;return@LaunchedEffect}
+        if(!allowed){report=null;confirm=false;largestCategory=null;warningCategory=null;return@LaunchedEffect}
         busy=true
         try{report=StorageOverview.report(context)}
         catch(c:kotlinx.coroutines.CancellationException){throw c}
@@ -145,6 +157,20 @@ internal object StorageOverview {
                         Column(Modifier.fillMaxWidth().background(hayalSurfaceBrush(LocalTheme.current)).padding(9.dp)){
                             Text(row.title,color=homeInk(LocalTheme.current),fontWeight=FontWeight.SemiBold,fontSize=13.sp)
                             Text("${StorageOverview.size(row.bytes)} (%$share) • ${row.files} dosya • En büyük ${StorageOverview.size(row.largest)}"+if(row.partial)" • Kısmi ölçüm"else "",color=homeMuted(LocalTheme.current),fontSize=11.sp)
+                            if(StorageOverviewPolicy.warningCategory(row.id)){
+                                val warning=remember(warningRevision,row.id,allowed){StorageOverview.warning(context,row.id)}
+                                val warningStatus=StorageOverviewPolicy.warningStatus(row.bytes,row.partial,warning)
+                                val warningText=when(warningStatus){
+                                    StorageOverviewPolicy.WarningStatus.OFF->"Uyarı eşiği kapalı"
+                                    StorageOverviewPolicy.WarningStatus.BELOW_LIMIT->"$warning GiB uyarı eşiğinin altında"
+                                    StorageOverviewPolicy.WarningStatus.LIMIT_REACHED->"$warning GiB uyarı eşiğine ulaşıldı"
+                                    StorageOverviewPolicy.WarningStatus.PARTIAL_UNKNOWN->"$warning GiB • kısmi ölçüm, kalan alan bilinmiyor"
+                                }
+                                Text(warningText,color=if(warningStatus==StorageOverviewPolicy.WarningStatus.LIMIT_REACHED)MaterialTheme.colorScheme.error else homeMuted(LocalTheme.current),fontSize=11.sp)
+                                GlassButton("Uyarı eşiği",Icons.Rounded.Settings,Modifier.fillMaxWidth(),enabled=!busy){
+                                    if(StorageOverview.allowed(context))warningCategory=row.id
+                                }
+                            }
                             val destination=when(row.id){"books"->"haybook";"recordings"->"haytv";"transfers","captures"->"haycast";"wallpapers"->"wallpaper";"updates"->"update";else->null}
                             if(row.largestFiles.isNotEmpty()||destination!=null){
                                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -178,6 +204,26 @@ internal object StorageOverview {
                 Text("Dosyaları silmek için ilgili bölümdeki kendi yönetim ve onay ekranını kullan. Bu liste hiçbir şeyi silmez.",fontSize=11.sp)
             }
         },confirmButton={TextButton(onClick={largestCategory=null}){Text("Kapat")}})
+    }
+    val warningRow=report?.rows?.firstOrNull{it.id==warningCategory&&StorageOverviewPolicy.warningCategory(it.id)}
+    if(warningRow!=null&&allowed){
+        HayalDialogFocusGuard("storage_warning_threshold")
+        val current=remember(warningRevision,warningRow.id){StorageOverview.warning(context,warningRow.id)}
+        AlertDialog(onDismissRequest={warningCategory=null},title={Text(warningRow.title+" • Uyarı eşiği")},text={
+            Column(Modifier.fillMaxWidth().heightIn(max=320.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                Text("Yalnız bu ekrandaki gerçek ölçüm için uyarı eşiği. Seçim hemen kaydedilir. Dosyalar otomatik silinmez, kayıt ve indirme engellenmez.")
+                StorageOverviewPolicy.warningLimits.forEach{limit->
+                    val label=if(limit==0)"Kapalı"else "$limit GiB"
+                    GlassButton(label+(if(current==limit)" ✓"else ""),Icons.Rounded.Settings,Modifier.fillMaxWidth(),enabled=!busy){
+                        if(StorageOverview.allowed(context)){
+                            message=if(StorageOverview.saveWarning(context,warningRow.id,limit))"Uyarı eşiği kaydedildi."else "Uyarı eşiği kaydedilemedi."
+                            warningRevision++
+                            warningCategory=null
+                        }
+                    }
+                }
+            }
+        },confirmButton={TextButton(onClick={warningCategory=null}){Text("Kapat")}})
     }
     if(confirm&&allowed){
         HayalDialogFocusGuard("storage_image_clear")

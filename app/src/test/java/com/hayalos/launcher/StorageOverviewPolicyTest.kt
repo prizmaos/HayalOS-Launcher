@@ -48,4 +48,17 @@ class StorageOverviewPolicyTest {
     fun handlesLongOverflowSafely() {
         assertEquals(Long.MAX_VALUE, StorageOverviewPolicy.safeAdd(Long.MAX_VALUE - 5L, 100L))
     }
+    @Test
+    fun warningRecognizesPartialLowerBoundAndRejectsInvalidSettings() {
+        val one=1024L*1024L*1024L
+        assertTrue(StorageOverviewPolicy.warningCategory("recordings"))
+        assertFalse(StorageOverviewPolicy.warningCategory("images"))
+        assertFalse(StorageOverviewPolicy.validWarning(3))
+        assertEquals(StorageOverviewPolicy.WarningStatus.OFF,StorageOverviewPolicy.warningStatus(one,false,0))
+        assertEquals(StorageOverviewPolicy.WarningStatus.OFF,StorageOverviewPolicy.warningStatus(one,false,3))
+        assertEquals(StorageOverviewPolicy.WarningStatus.BELOW_LIMIT,StorageOverviewPolicy.warningStatus(one-1,false,1))
+        assertEquals(StorageOverviewPolicy.WarningStatus.PARTIAL_UNKNOWN,StorageOverviewPolicy.warningStatus(one-1,true,1))
+        assertEquals(StorageOverviewPolicy.WarningStatus.LIMIT_REACHED,StorageOverviewPolicy.warningStatus(one,true,1))
+        assertEquals(StorageOverviewPolicy.WarningStatus.LIMIT_REACHED,StorageOverviewPolicy.warningStatus(Long.MAX_VALUE,false,50))
+    }
 }
