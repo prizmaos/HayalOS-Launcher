@@ -60,6 +60,17 @@ class HomeMotionAndAddonPolicyTest{
         assertFalse(HomeMotionPolicy.canAutoHide(HomeMotionPolicy.Menu.MANUAL,true,"body"))
     }
 
+    @Test fun memoryPressureAndFramePacingHaveHysteresis(){
+        val p=HomeMotionPolicy
+        val slow=List(12){40L};val fast=List(12){16L}
+        var budget=p.budget(HomeMotionPolicy.Budget(),false,slow,60f)
+        assertFalse(budget.throttled)
+        budget=p.budget(budget,false,slow,60f);assertTrue(budget.throttled)
+        repeat(2){budget=p.budget(budget,false,fast,60f);assertTrue(budget.throttled)}
+        assertFalse(p.budget(budget,false,fast,60f).throttled)
+        assertTrue(p.budget(HomeMotionPolicy.Budget(),true,emptyList(),60f).throttled)
+    }
+
     @Test fun bundledAddonsOnlyUseReviewedPublicDataAndCompatibleRegions(){
         val all=ThemeAddonCatalog.Area.entries.toSet()
         val packs=ThemeAddonCatalog.list(all)

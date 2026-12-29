@@ -3731,9 +3731,16 @@ private fun MosaicContentShelf(
         else entries.filter { mediaShelfMatches(it, filterType, selectedCategory) }
     }
     val statusProfile=AdvancedPrefs.get(shelfContext).profile
-    val statusEnabled=shelfAppearance.showMediaStatus&&categoryType in setOf("movie","series")&&statusProfile!=HayalProfile.GUEST
+    val statusEnabled=shelfAppearance.showMediaStatus&&categoryType in setOf("movie","series","live")&&statusProfile!=HayalProfile.GUEST
+    var recordingBadgeRevision by remember { mutableIntStateOf(0) }
+    DisposableEffect(shelfContext,statusEnabled,statusProfile){
+        val p=shelfContext.getSharedPreferences("haytv_scheduled_recording_v1",Context.MODE_PRIVATE)
+        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener{_,_->recordingBadgeRevision++}
+        if(statusEnabled&&statusProfile==HayalProfile.MAIN)p.registerOnSharedPreferenceChangeListener(listener)
+        onDispose{p.unregisterOnSharedPreferenceChangeListener(listener)}
+    }
     var statusBadges by remember(statusProfile,statusEnabled){mutableStateOf<Map<MosaicMediaEntry,MediaShelfStatusPolicy.Label>>(emptyMap())}
-    LaunchedEffect(statusProfile,statusEnabled,filteredEntries,selectedMediaDetails==null) {
+    LaunchedEffect(statusProfile,statusEnabled,filteredEntries,selectedMediaDetails==null,recordingBadgeRevision) {
         if(!statusEnabled){statusBadges=emptyMap();return@LaunchedEffect}
         val loaded=withContext(Dispatchers.IO){
             if(AdvancedPrefs.get(shelfContext).profile!=statusProfile)return@withContext emptyMap()
@@ -3742,13 +3749,15 @@ private fun MosaicContentShelf(
             val locks=shelfContext.getSharedPreferences("haytv_player",Context.MODE_PRIVATE).getStringSet("locked_channels",emptySet()).orEmpty()
             val approved=(IptvVault.load(shelfContext)+(HAYALOS_BUILTIN_IPTV_SOURCES+HAYALOS_OPEN_FILMS)
                 .filter{HayTvSourceConsent.builtInAllowed(shelfContext,it)}).map{it.id}.toSet()
+            val now=System.currentTimeMillis()
+            val recording=if(statusProfile==HayalProfile.MAIN)HayTvScheduledRecording.plans(shelfContext).filter{it.active&&it.phase=="recording"&&now in it.start until it.end&&it.sourceId.isNotBlank()&&it.itemId.isNotBlank()}.map{it.sourceId to it.itemId}.toSet()else emptySet()
             filteredEntries.take(256).mapNotNull{item->
-                if(item.kind !in setOf("movie","series") || item.sourceId.isNotBlank() &&
+                if(item.kind !in setOf("movie","series","live") || item.sourceId.isNotBlank() &&
                     (item.sourceId !in approved || "${item.sourceId}|${item.sourceItemId}" in locks))return@mapNotNull null
                 val listKey=item.kind+"|"+item.id
                 fun flag(name:String)=MediaDetailListPolicy.key(statusProfile.name,name,listKey)?.let{detailPrefs.getBoolean(it,false)}?:false
                 val watched=history[item.sourceId to item.sourceItemId]
-                MediaShelfStatusPolicy.label(flag("fav"),flag("watch"),watched?.positionMs?:0,watched?.durationMs?:0)?.let{item to it}
+                MediaShelfStatusPolicy.label(flag("fav"),item.kind!="live"&&flag("watch"),watched?.positionMs?:0,watched?.durationMs?:0,(item.sourceId to item.sourceItemId) in recording)?.let{item to it}
             }.toMap()
         }
         if(AdvancedPrefs.get(shelfContext).profile==statusProfile)statusBadges=loaded
@@ -4259,6 +4268,7 @@ private fun MosaicContentShelf(
                                     Modifier.align(Alignment.TopEnd).padding(3.dp)
                                         .clip(RoundedCornerShape(5.dp)).background(Color(0xE61B2230))
                                         .padding(horizontal=5.dp,vertical=2.dp)
+                                        .then(homeStatusReactionModifier(status.description))
                                         .semantics{contentDescription=status.description}.testTag("home_media_status_badge"),
                                     color=Color.White,fontSize=8.sp,fontWeight=FontWeight.SemiBold,
                                     maxLines=1,overflow=TextOverflow.Ellipsis)

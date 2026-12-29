@@ -6,6 +6,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 internal object ThemeMenuTransitionPrefs{
@@ -30,13 +32,23 @@ internal object ThemeMenuTransitionPrefs{
     }
     val config=remember(themeId,revision){ThemeMenuTransitionPrefs.read(context,themeId)}
     val reduce=remember(context,route,motion){shouldReduceSetupMotion(context)}
-    val eligible=motion&&!reduce&&ThemeMenuTransitionPolicy.allowedRoute(route)&&config.mode!=ThemeMenuTransitionPolicy.Mode.OFF
+    val lastRoute=remember{arrayOf<String?>(null)}
+    val routeEligible=remember(route){ThemeMenuTransitionPolicy.canAnimate(lastRoute[0],route)}
+    SideEffect{lastRoute[0]=route}
+    val foreground=homeMotionAllowed(adaptive=false)
+    val eligible=motion&&!reduce&&ThemeMenuTransitionPrefs.allowed(context)&&foreground&&routeEligible&&config.mode!=ThemeMenuTransitionPolicy.Mode.OFF
     if(!eligible)return Modifier
     val progress=remember(route,themeId,config){Animatable(0f)}
     LaunchedEffect(progress){progress.animateTo(1f,tween(config.duration))}
     return Modifier.graphicsLayer{
         val t=ThemeMenuTransitionPolicy.transform(config,progress.value)
         alpha=t.alpha;translationX=t.dx.dp.toPx();translationY=t.dy.dp.toPx();scaleX=t.scale;scaleY=t.scale
+        rotationX=t.rotationX;rotationY=t.rotationY
+        cameraDistance=24.dp.toPx()
         clip=true
+    }.drawWithContent {
+        drawContent()
+        val glow=ThemeMenuTransitionPolicy.transform(config,progress.value).glow
+        if(glow>0f)drawRect(Color.White.copy(alpha=glow))
     }
 }

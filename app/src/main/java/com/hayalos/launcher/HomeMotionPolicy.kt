@@ -38,6 +38,16 @@ internal object HomeMotionPolicy{
         val end=(left+itemWidth*.84f).coerceIn(0f,viewport)
         return if(end>start)Span(start,end-start)else null
     }
+    /** Frame-clock pacing is a diagnostic, not rendered FPS. Two slow windows throttle; three healthy windows recover. */
+    data class Budget(val throttled:Boolean=false,val slow:Int=0,val healthy:Int=0)
+    fun budget(previous:Budget,lowMemory:Boolean,frameIntervalsMs:List<Long>,refreshHz:Float):Budget{
+        if(lowMemory)return Budget(true,0,0)
+        if(frameIntervalsMs.size<8||!refreshHz.isFinite()||refreshHz !in 24f..240f)return previous
+        val limit=(1000f/refreshHz)*1.8f
+        val slow=frameIntervalsMs.count{it>limit}*3>=frameIntervalsMs.size
+        return if(slow){val n=(previous.slow+1).coerceAtMost(2);Budget(previous.throttled||n>=2,n,0)}
+        else{val n=(previous.healthy+1).coerceAtMost(3);Budget(previous.throttled&&n<3,0,n)}
+    }
     fun canAutoHide(mode:Menu,active:Boolean,focusRegion:String?)=mode==Menu.AUTO&&active&&focusRegion=="body"
     fun encode(s:Settings)=listOf(s.parallaxDp,s.wave,s.indicator,s.duration,s.neighborDelay,s.menu.name,s.hideAfter).joinToString("|")
     fun decode(raw:String):Settings?=runCatching{
