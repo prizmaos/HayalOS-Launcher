@@ -115,13 +115,14 @@ fun themeElementIconTint(appearance: ThemeElementAppearance, defaultTint: Color,
         else -> defaultTint
     }
 
+@Composable
 fun themeElementFontFamily(appearance: ThemeElementAppearance): FontFamily =
     when (appearance.font.coerceIn(0, 4)) {
         1 -> FontFamily.SansSerif
         2 -> FontFamily.Serif
         3 -> FontFamily.Monospace
         4 -> FontFamily.Cursive
-        else -> FontFamily.Default
+        else -> HayalImportedThemeFont(LocalTheme.current.id) ?: FontFamily.Default
     }
 
 @Composable

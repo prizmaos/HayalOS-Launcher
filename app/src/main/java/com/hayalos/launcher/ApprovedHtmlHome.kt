@@ -182,14 +182,14 @@ internal fun HtmlThemeNavigation(ui:UiCtx,theme:AppTheme,modifier:Modifier,verti
             }else if(item.route=="apps")ui.goApps("Tümü")else ui.go(item.route)
         }){focused->
             if(vertical)Column(Modifier.fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-                Icon(item.icon,item.name,tint=if(focused)homeFocus(theme)else homeInk(theme),modifier=Modifier.size(19.dp))
-                Text(item.name,color=homeInk(theme),fontSize=8.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                HayalImportedNavigationIcon(theme.id,item.route,Modifier.size(19.dp),item.name){Icon(item.icon,item.name,tint=if(focused)homeFocus(theme)else homeInk(theme),modifier=Modifier.size(19.dp))}
+                Text(item.name,color=homeInk(theme),fontFamily=HayalImportedThemeFont(theme.id)?:androidx.compose.ui.text.font.FontFamily.Default,fontSize=8.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
             }else if(tight)Column(Modifier.fillMaxSize().padding(horizontal=2.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-                Icon(item.icon,item.name,tint=if(focused)homeFocus(theme)else homeInk(theme),modifier=Modifier.size(14.dp))
-                Text(item.name,color=homeInk(theme),fontSize=8.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                HayalImportedNavigationIcon(theme.id,item.route,Modifier.size(14.dp),item.name){Icon(item.icon,item.name,tint=if(focused)homeFocus(theme)else homeInk(theme),modifier=Modifier.size(14.dp))}
+                Text(item.name,color=homeInk(theme),fontFamily=HayalImportedThemeFont(theme.id)?:androidx.compose.ui.text.font.FontFamily.Default,fontSize=8.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
             }else Row(Modifier.fillMaxSize().padding(horizontal=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp,Alignment.CenterHorizontally)){
-                Icon(item.icon,null,tint=if(focused)homeFocus(theme)else homeInk(theme),modifier=Modifier.size(14.dp))
-                Text(item.name,color=homeInk(theme),fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                HayalImportedNavigationIcon(theme.id,item.route,Modifier.size(14.dp),null){Icon(item.icon,null,tint=if(focused)homeFocus(theme)else homeInk(theme),modifier=Modifier.size(14.dp))}
+                Text(item.name,color=homeInk(theme),fontFamily=HayalImportedThemeFont(theme.id)?:androidx.compose.ui.text.font.FontFamily.Default,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
             }
         }
     }
