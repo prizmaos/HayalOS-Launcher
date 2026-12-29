@@ -639,7 +639,11 @@ private fun CompactStatusStrip(ui: UiCtx, compact: Boolean, narrow: Boolean = fa
     val artTheme = LocalTheme.current
     if (artTheme.isSignatureTheme()) {
         val shape=RoundedCornerShape(8.dp)
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.homeLayoutProbe("top_status"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+            TopComponentOrderPrefs.ordered(context,artTheme.id,TopComponentOrderPolicy.Group.STATUS,TopComponentOrderPolicy.status){it}.forEach{statusKey->
+                androidx.compose.runtime.key(statusKey){
+                    when(statusKey){
+                    "weather"->{
             if(TopMenuButtonPrefs.visible(context,"weather") && widgetEnabled(ui.cfg,"weather")) {
                 FocusBox(Modifier.width(if(ultraCompact) 44.dp else if(narrow) 115.dp else 160.dp).height(if(ultraCompact) 34.dp else 44.dp),shape,bareSurface=true,showFocusBorder=false,onClick={showWeatherForecast=true},onLongClick={topButtonConfigKey="weather"}) { focused ->
                     Row(Modifier.fillMaxSize().clip(shape).background(hayalSurfaceBrush(artTheme,focused)).border(.7.dp,hayalOutline(artTheme,focused),shape).padding(3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)) {
@@ -660,32 +664,47 @@ private fun CompactStatusStrip(ui: UiCtx, compact: Boolean, narrow: Boolean = fa
                     }
                 }
             }
+                    }
+                    "prayer"->{
             if(TopMenuButtonPrefs.visible(context,"prayer") && widgetEnabled(ui.cfg,"prayer")) FocusBox(Modifier.width(if(ultraCompact) 24.dp else 62.dp).height(if(ultraCompact)30.dp else 40.dp),shape,bareSurface=true,onClick={ui.go("prayer_settings")},onLongClick={topButtonConfigKey="prayer"}) { focused ->
                 Row(Modifier.fillMaxSize().clip(shape).background(hayalSurfaceBrush(artTheme,focused)).padding(3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
                     ArtPrayerGlyph(artTheme,Modifier.size(18.dp))
                     if(!ultraCompact)Column(Modifier.weight(1f)){Text(nextPrayer?.name?:"Namaz",color=homeInk(artTheme),fontSize=8.sp,maxLines=1);Text(nextPrayer?.let{Prayer.fmt(it.millis)}?:"—",color=homeMuted(artTheme),fontSize=9.sp)}
                 }
             }
+                    }
+                    "adhan"->{
             if(TopMenuButtonPrefs.visible(context,"adhan") && widgetEnabled(ui.cfg,"prayer")) FocusBox(Modifier.size(24.dp),shape,bareSurface=true,onLongClick={topButtonConfigKey="adhan"},onClick={
                 val enabled=!PrayerPrefs.enabled(context); PrayerPrefs.setEnabled(context,enabled); adhanEnabled=enabled
                 if(!enabled && adhanPlaying) { val stop=Intent(context,AdhanPlaybackService::class.java).apply{action=AdhanPlaybackService.ACTION_STOP}; if(android.os.Build.VERSION.SDK_INT>=26) context.startForegroundService(stop) else context.startService(stop) }
             }) { _ -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Icon(if(adhanEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,"Ezan",tint=homeInk(artTheme),modifier=Modifier.size(14.dp)) } }
+                    }
+                    "qr"->{
             if(TopMenuButtonPrefs.visible(context,"qr")) FocusBox(Modifier.size(25.dp),shape,bareSurface=true,onClick={ui.go("haycast")},onLongClick={topButtonConfigKey="qr"}) { _ -> Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){ Text("QR",color=homeInk(artTheme),fontSize=9.sp) } }
+                    }
+                    "clock"->{
             if(TopMenuButtonPrefs.visible(context,"clock") && widgetEnabled(ui.cfg,"clock")) FocusBox(Modifier.width(if(ultraCompact) 54.dp else 85.dp).height(if(ultraCompact) 34.dp else 44.dp),shape,bareSurface=true,showFocusBorder=false,onClick={hayCastPanelUrl=HayTvPhoneRemote.currentConnectionUrl();showProfilePanel=true},onLongClick={topButtonConfigKey="clock"}) { focused ->
                 Column(Modifier.fillMaxSize().clip(shape).background(hayalSurfaceBrush(artTheme,focused)).border(.7.dp,hayalOutline(artTheme,focused),shape),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                     Text(SimpleDateFormat(if(ui.cfg.clock24.value) "HH:mm" else "h:mm",Locale("tr")).format(Date(now)),color=homeInk(artTheme),fontSize=if(ultraCompact) 14.sp else 18.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
                     if(ui.cfg.showDate.value) Text(SimpleDateFormat("EEE, d MMM",Locale("tr")).format(Date(now)),color=homeMuted(artTheme),fontSize=if(ultraCompact) 6.sp else 8.sp,maxLines=1)
                 }
             }
+                    }
+                    "notifications","wifi","sound"->{
             listOf(
                 Triple("notifications",Icons.Rounded.Notifications,"Bildirimler"),
                 Triple("wifi",Icons.Rounded.Wifi,"Wi-Fi"),
                 Triple("sound",if(ui.live.muted)Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,"Ses")
-            ).filter{TopMenuButtonPrefs.visible(context,it.first)}.forEach{(key,icon,label)->
+            ).filter{it.first==statusKey&&TopMenuButtonPrefs.visible(context,it.first)}.forEach{(key,icon,label)->
                 FocusBox(Modifier.size(if(ultraCompact)20.dp else 28.dp),shape,bareSurface=true,showFocusBorder=false,onLongClick={topButtonConfigKey=key},onClick={if(key=="notifications")showNotifications=true else showQuickSettings=true}){focused->
                     Box(Modifier.fillMaxSize().clip(shape).background(hayalSurfaceBrush(artTheme,focused)),contentAlignment=Alignment.Center){
                         StyledTopIcon(icon=icon,contentDescription=label,tint=TopIconAppearancePrefs.tint(context,key,homeInk(artTheme)),style=TopIconAppearancePrefs.get(context,key).iconStyle,size=(if(ultraCompact)13.dp else 18.dp)*TopIconAppearancePrefs.scale(context,key),rotation=TopIconAppearancePrefs.get(context,key).rotation.toFloat())
                         if(key=="notifications"&&ui.live.notifCount>0)Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(5.dp).background(Color.Red,CircleShape))
+                    }
+                }
+            }
+                    }
+                    else->Unit
                     }
                 }
             }
@@ -2650,6 +2669,7 @@ private fun MosaicMediaPanels(
         val heroContent: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
             if (showHero) FocusBox(
                 Modifier.weight(heroSize * when(homeTheme.id) { "skin-aurora-glass" -> 1.7f; "skin-obsidian-cinema" -> 2.35f; "skin-solar-luxe" -> .9f; else -> if (homeTheme.isParchmentTheme()) 5.8f else if (homeTheme.isArtReferenceTheme()) 2.8f else 1f }).fillMaxHeight(if (homeTheme.id == "watercolor" || premiumLayout != PremiumHomeLayout.CLASSIC) 1f else (heroSize / mediaRowSize).coerceIn(0f, 1f))
+                    .homeLayoutProbe("hero")
                     .onPreviewKeyEvent { event ->
                         if (premiumLayout == PremiumHomeLayout.CLASSIC && event.type == KeyEventType.KeyDown && featuredItems.size > 1) {
                             when (event.key) {
@@ -2777,7 +2797,7 @@ private fun MosaicMediaPanels(
 
         }
         val continueContent: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
-            if (showContinue) Column(Modifier.weight(1.05f * continueSize).fillMaxHeight(if (homeTheme.id == "watercolor" || premiumLayout != PremiumHomeLayout.CLASSIC) 1f else (continueSize / mediaRowSize).coerceIn(0f, 1f)).clip(RoundedCornerShape(13.dp)).background(hayalSurfaceBrush(homeTheme)).border(1.dp, hayalOutline(homeTheme), RoundedCornerShape(13.dp)).padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (showContinue) Column(Modifier.weight(1.05f * continueSize).homeLayoutProbe("continue").fillMaxHeight(if (homeTheme.id == "watercolor" || premiumLayout != PremiumHomeLayout.CLASSIC) 1f else (continueSize / mediaRowSize).coerceIn(0f, 1f)).clip(RoundedCornerShape(13.dp)).background(hayalSurfaceBrush(homeTheme)).border(1.dp, hayalOutline(homeTheme), RoundedCornerShape(13.dp)).padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Rounded.PlayArrow, "İzlemeye devam et", tint = homeInk(homeTheme), modifier = Modifier.size(17.dp))
                     val headingBackgrounds = listOf(Color.Transparent, Color(0xFF17243A), Color(0xFF263B59), Color(0xFF7657FF), Color(0xFF0C756B), Color(0xFF9A5420), Color(0xFF8C2945), Color(0xFF101010))
@@ -3338,7 +3358,7 @@ private fun MosaicMediaPanels(
 
                     }
                     "widgets" -> { 
-        if (sections.visible("widgets")) {
+        if (sections.visible("widgets")) Column(Modifier.fillMaxWidth().homeLayoutProbe("widgets")) {
             ThemeExtraWidgets(ui, homeTheme, compact)
             PersonalInfoWidgetRail(ui,homeTheme,compact)
         }
@@ -3781,7 +3801,7 @@ private fun MosaicContentShelf(
     val shelfModifier=if(shelfFraction<1f)
         Modifier.fillMaxWidth().wrapContentWidth(shelfAnchor).fillMaxWidth(shelfFraction)
         else Modifier.fillMaxWidth()
-    Column(shelfModifier, verticalArrangement = Arrangement.spacedBy(if (homeTheme.isParchmentTheme()) 3.dp else 0.dp)) {
+    Column(shelfModifier.homeLayoutProbe(HomeShelfGeometryPolicy.canonical(shelfId)?:shelfId), verticalArrangement = Arrangement.spacedBy(if (homeTheme.isParchmentTheme()) 3.dp else 0.dp)) {
     if (horizontalReferenceShelf || homeTheme.isParchmentTheme() || (homeTheme.id == "watercolor" && categoryType == "live")) {
         FocusBox(Modifier.fillMaxWidth().height(if (compact) 19.dp else 28.dp), RoundedCornerShape(5.dp), bareSurface = true,
             onClick = { showShelfAppearance = true }, onLongClick = { showShelfAppearance = true }) { focused ->
@@ -4500,6 +4520,9 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
     val c = ui.cfg
     val homeContext = LocalContext.current
     val sections = remember(theme.id, homeContext) { UnifiedHomeSections(homeContext, theme.id) }
+    val mapOwner=AdvancedPrefs.get(homeContext).profile==HayalProfile.MAIN&&!ui.store.guestMode
+    val mapEnabled=mapOwner&&remember(theme.id,mapOwner,HomeLayoutMapPrefs.revision){HomeLayoutMapPrefs.enabled(homeContext,theme.id)}
+    val mapRegistry=if(mapEnabled)remember(theme.id){HomeLayoutMapRegistry()}else null
     val homeMotion=rememberHomeMotionSettings(theme.id)
     val smartBackdrop=rememberSmartBackdrop(theme.id)
     val backdropLowRam=remember(homeContext){(homeContext.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice==true}
@@ -4550,8 +4573,8 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
         backgroundAppearance.background != 0x332A3548 -> Brush.linearGradient(listOf(Color(backgroundAppearance.background), Color(backgroundAppearance.background)))
         else -> defaultHomeBackground
     }
-    CompositionLocalProvider(LocalHomeMotionSettings provides homeMotion,LocalHomeMotionActive provides motionActive,LocalHomeFocusTracker provides focusTracker){
-    BoxWithConstraints(Modifier.fillMaxSize().background(homeBackground).then(if(focusTracker!=null)Modifier.onGloballyPositioned{focusTracker.viewport(it.boundsInRoot())}else Modifier)) {
+    CompositionLocalProvider(LocalHomeMotionSettings provides homeMotion,LocalHomeMotionActive provides motionActive,LocalHomeFocusTracker provides focusTracker,LocalHomeLayoutMap provides mapRegistry){
+    BoxWithConstraints(Modifier.fillMaxSize().background(homeBackground).then(if(focusTracker!=null||mapRegistry!=null)Modifier.onGloballyPositioned{focusTracker?.viewport(it.boundsInRoot());mapRegistry?.viewport(it.boundsInRoot())}else Modifier)) {
         val premiumLayout = PremiumHomeLayout.forWindow(theme.id, maxWidth.value, maxHeight.value)
         // The persistent reopen control works for horizontal headers only;
         // never collapse an art sidebar or a premium side navigator.
@@ -5046,7 +5069,7 @@ private fun NovaCommandNavigation(
         HayalSections.pageEnabled(context,if(playerRoute)"haytv" else key) &&
             TopNavButtonPrefs.visible(context,if(playerRoute)"tv" else key)
     }
-    Box(modifier.testTag("premium-home-nova-nav")
+    Box(modifier.homeLayoutProbe("side_nav").testTag("premium-home-nova-nav")
         .then(if (frame.shadow) Modifier.shadow(6.dp, shape) else Modifier)
         .clip(shape).background(brush)
         .border(if (frame.outline || frame.glow) (frame.outlineWidth + 1).dp else .7.dp,
@@ -5060,7 +5083,7 @@ private fun NovaCommandNavigation(
             Row(Modifier.fillMaxWidth().height(35.dp), verticalAlignment=Alignment.CenterVertically) {
                 BrandMark(18.dp)
             }
-            entries.forEachIndexed { index, (key, label, icon) ->
+            TopComponentOrderPrefs.ordered(context,theme.id,TopComponentOrderPolicy.Group.NAV,entries){it.first}.forEachIndexed { index, (key, label, icon) ->
                 val appearanceKey=HayalSettingsCatalog.appearanceKeyForTopIcon(if(key=="live"||key=="radio")"tv" else key)
                 val appearance = TopIconAppearancePrefs.get(context, appearanceKey)
                 val itemShape = TopIconAppearancePrefs.shape(context, appearanceKey)
@@ -5177,12 +5200,12 @@ private fun ScenicHomeNavigation(ui: UiCtx, theme: AppTheme, sections: UnifiedHo
     val frame = TopMenuFramePrefs.get(context)
     val shape = RoundedCornerShape(if (theme.id == "skin-aurora-tv") 17.dp else 10.dp)
     val surface = if (frame.background) hayalSurfaceBrush(theme) else Brush.horizontalGradient(listOf(Color.Transparent,Color.Transparent))
-    BoxWithConstraints(Modifier.fillMaxWidth().testTag("premium-home-scenic-navigation").clip(shape).background(surface)
+    BoxWithConstraints(Modifier.fillMaxWidth().homeLayoutProbe("scenic_nav").testTag("premium-home-scenic-navigation").clip(shape).background(surface)
         .border(if (frame.outline) (frame.outlineWidth + 1).dp else .7.dp, hayalOutline(theme), shape).padding(4.dp)) {
         val navWidth = ((maxWidth - 4.dp * 6) / 7).coerceIn(76.dp, 150.dp)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).focusGroup(),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            destinations.forEachIndexed { index, item ->
+            TopComponentOrderPrefs.ordered(context,theme.id,TopComponentOrderPolicy.Group.NAV,destinations){it.key}.forEachIndexed { index, item ->
                 val prefKey = if(item.key == "recent") "nav_a_klar" else HayalSettingsCatalog.appearanceKeyForTopIcon(item.key)
                 val appearance = TopIconAppearancePrefs.get(context, prefKey)
                 val tileShape = if(appearance.shape == 2) RoundedCornerShape(10.dp) else TopIconAppearancePrefs.shape(context, prefKey)
@@ -5245,7 +5268,7 @@ private fun SignatureHomeHeader(ui: UiCtx, theme: AppTheme, compact: Boolean, ti
             BrandMark(if(compact)20.dp else 26.dp)
         }
         if(includeStatus && theme.id == "skin-obsidian-cinema") CompactStatusStrip(ui,compact=compact,narrow=compact,ultraCompact=tiny)
-        Box(Modifier.weight(1f).fillMaxHeight()
+        Box(Modifier.weight(1f).fillMaxHeight().homeLayoutProbe("top_nav")
             .then(if (frame.shadow && frame != defaults) Modifier.shadow(6.dp,shape) else Modifier)
             .clip(shape).background(fill)
             .border(if(frame.outline) (frame.outlineWidth+1).dp else .7.dp,
@@ -5261,14 +5284,15 @@ private fun SignatureHomeHeader(ui: UiCtx, theme: AppTheme, compact: Boolean, ti
                 layout.showcase -> listOf(Triple("home","Ana Sayfa",Icons.Rounded.Home),Triple("tv","HayPlayer",Icons.Rounded.PlayArrow),Triple("haybook","HayBook",Icons.Rounded.MenuBook),Triple("haycast","HayCast",Icons.Rounded.Tv),Triple("apps","Uygulamalar",Icons.Rounded.Apps),Triple("settings","Ayarlar",Icons.Rounded.Settings))
                 else -> listOf(Triple("home","ANA",Icons.Rounded.Home),Triple("tv","HAYPLAYER",Icons.Rounded.PlayArrow),Triple("haybook","HAYBOOK",Icons.Rounded.MenuBook),Triple("haycast","HAYCAST",Icons.Rounded.Tv),Triple("apps","UYGULAMALAR",Icons.Rounded.Apps),Triple("recent","AÇIKLAR",Icons.Rounded.Apps),Triple("search","ARA",Icons.Rounded.Search))
             }
-            items.forEach { (key,label,icon) ->
+            TopComponentOrderPrefs.ordered(context,theme.id,TopComponentOrderPolicy.Group.NAV,items){it.first}.forEach { (key,label,icon) ->
+                androidx.compose.runtime.key(key){
                 if(HayalSections.pageEnabled(context,if(key=="live"||key=="tv")"haytv" else key)&&(key in setOf("recent","settings") || TopNavButtonPrefs.visible(context,if(key=="live")"tv" else key))) {
                     val appearanceKey = if(key=="recent")"nav_a_klar" else HayalSettingsCatalog.appearanceKeyForTopIcon(if(key=="live")"tv" else key)
                     val appearance = TopIconAppearancePrefs.get(context,appearanceKey)
                     val premiumDefault = premiumControlShape(theme,7.dp)
                     val itemShape = if (appearance.shape == 2) premiumDefault else TopIconAppearancePrefs.shape(context,appearanceKey)
                     FocusBox(Modifier.weight(if(key=="apps" && !tiny) 1.2f else 1f).fillMaxHeight(),itemShape,bareSurface=true,showFocusBorder=false,
-                        selected=key==active,onLongClick={if(key in setOf("home","settings") && onHomeEdit!=null) onHomeEdit() else onEdit(appearanceKey)},
+                        selected=key==active,focusSection="top_nav",focusKey=key,contentId=key,onLongClick={if(key in setOf("home","settings") && onHomeEdit!=null) onHomeEdit() else onEdit(appearanceKey)},
                         onClick={when(key){
                             "apps" -> ui.goApps("Tümü")
                             "live" -> { IptvHomeContentRepository.requestOpen(context,"__browse_mode__","live");ui.go("haytv") }
@@ -5309,6 +5333,7 @@ private fun SignatureHomeHeader(ui: UiCtx, theme: AppTheme, compact: Boolean, ti
                             verticalArrangement=Arrangement.spacedBy(2.dp,Alignment.CenterVertically)){itemContent()}
                         else Row(navModifier,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp,Alignment.CenterHorizontally)){itemContent()}
                     }
+                }
                 }
             }
             }

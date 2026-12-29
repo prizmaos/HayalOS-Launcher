@@ -59,7 +59,7 @@ internal val editorAllTabs = listOf(
 
 internal val editorComponentTargets = listOf(
     EditorComponentTarget("all", "Tüm ekran", null, (0..13).toSet()),
-    EditorComponentTarget("top", "Üst menü", null, setOf(0, 1, 3, 4, 5, 6, 7, 8, 10, 13)),
+    EditorComponentTarget("top", "Üst menü", null, setOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 13)),
     EditorComponentTarget("dock", "Alt menü / Dock", null, setOf(0, 1, 3, 4, 5, 6, 7, 10, 11, 13)),
     EditorComponentTarget("movies", "Film rafı", "movies", setOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 13)),
     EditorComponentTarget("series", "Dizi rafı", "series", setOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 13)),
@@ -104,6 +104,7 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
     var confirmHomeReset by rememberSaveable { mutableStateOf(false) }
     var copyGeometry by remember { mutableStateOf(false) }
     var accessibility by remember { mutableStateOf(false) }
+    var showLayoutMap by remember { mutableStateOf(false) }
     var geometryShelf by remember { mutableStateOf("movies") }
 
     val colorSwatches = remember {
@@ -129,6 +130,7 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
         if (!sections.canEditLayout()) return
         sections.reset()
         HomeShelfGeometryPrefs.resetAll(context,theme.id)
+        TopComponentOrderPrefs.reset(context,theme.id)
         TopMenuFramePrefs.reset(context)
         FocusAppearanceState.reset(context)
         dockPrefs.edit().clear().apply()
@@ -417,6 +419,9 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
                             }
                         }
                         2 -> { // Konum ve yerleşim
+                            if(lockOwner)GlassButton("Gerçek yerleşim ölçümü",Icons.Rounded.Settings){showLayoutMap=true}
+                            if(target.id=="top")TopComponentOrderEditor(theme,ui.store.guestMode)
+                            else {
                             if(lockOwner){
                                 val selectedShelf=target.shelfKey?.let(HomeShelfGeometryPolicy::canonical)
                                 if(selectedShelf!=null)HomeShelfGeometryEditor(theme,selectedShelf,ui.store.guestMode)
@@ -459,6 +464,7 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
                                         }
                                     }
                                 }
+                            }
                             }
                         }
                         3 -> { // Renkler (with visual swatches)
@@ -798,6 +804,7 @@ internal fun UnifiedHomeEditor(ui: UiCtx, theme: AppTheme, sections: UnifiedHome
         }
     }
 
+    if(showLayoutMap)HomeLayoutMapDialog(theme,ui.store.guestMode){showLayoutMap=false}
     if(accessibility)AccessiblePaletteDialog(ui.store.guestMode){accessibility=false}
     if(copyGeometry)HomeComponentGeometryCopyDialog(theme,sections,ui.store.guestMode,
         onResult={ok->if(ok){revision++;Toast.makeText(context,"Seçilen bölüm yerleşimi kaydedildi.",Toast.LENGTH_SHORT).show()}},

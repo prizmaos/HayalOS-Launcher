@@ -1320,7 +1320,7 @@ fun DockBar(ui: UiCtx, modifier: Modifier = Modifier, size: Dp = 38.dp, angledTi
             .padding(
                 horizontal = if (angledTiles) 2.dp else if (dockPadding >= 0) dockPadding.dp else if (macStyle) 14.dp else 10.dp,
                 vertical = if (angledTiles) 1.dp else if (dockPadding >= 0) (dockPadding / 2).dp else if (macStyle) 7.dp else 4.dp
-            ).graphicsLayer { scaleX = dockWidthScale; scaleY = dockHeightScale }
+            ).graphicsLayer { scaleX = dockWidthScale; scaleY = dockHeightScale }.homeLayoutProbe("dock")
     ) {
         val dockViewportHeight=maxHeight
         val uniqueDockItems = dockItems.distinctBy { it.pkg }
@@ -1504,7 +1504,7 @@ fun DockRail(ui: UiCtx, modifier: Modifier = Modifier, size: Dp = 38.dp, wideTil
     Column(
         modifier.clip(shape).background(railBackground)
             .then(if (showBorder && backgroundAlpha > 0f && visualStyle != 3 && dockPrefs.getInt("borderWidth", 2) > 0) Modifier.border((dockPrefs.getInt("borderWidth", 2).coerceIn(0, 4) * .5f).dp, if (customBorderIndex in dockPalette.indices) Brush.verticalGradient(listOf(dockPalette[customBorderIndex], dockPalette[customBorderIndex].copy(alpha = .55f))) else Brush.verticalGradient(listOf(t.border1, t.border2)), shape) else Modifier)
-            .padding(vertical = railPadding.dp, horizontal = (railPadding / 2).dp),
+            .padding(vertical = railPadding.dp, horizontal = (railPadding / 2).dp).homeLayoutProbe("dock"),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         if (showBrandMark) {
