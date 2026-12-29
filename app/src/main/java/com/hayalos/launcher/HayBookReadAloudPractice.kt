@@ -24,7 +24,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 
-/** One explicit on-device utterance; no external recognizer, audio file or history. */
+/** One explicit on-device utterance; private numeric summary saving is an independent owner action. */
 @Composable internal fun HayBookReadAloudPractice(page:String,allowed:Boolean,isCurrent:()->Boolean){
     val ctx=LocalContext.current
     val lifecycle=LocalLifecycleOwner.current.lifecycle
@@ -42,7 +42,7 @@ import kotlinx.coroutines.delay
     var result by remember(phrase){mutableStateOf<HayBookReadAloudPolicy.Result?>(null)}
     val permit=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
         val requested=pendingPermission;pendingPermission=false
-        if(requested&&granted&&supported&&foreground&&latestAllowed&&latestCurrent()){
+        if(requested&&granted&&supported&&foreground&&latestAllowed&&latestCurrent()&&AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN&&HayalSections.enabled(ctx,"book")){
             transcript="";result=null;counter++;session=counter
         }else status=if(granted)"Alıştırma artık etkin değil." else "Mikrofon izni verilmedi."
     }
@@ -52,22 +52,29 @@ import kotlinx.coroutines.delay
         }
         lifecycle.addObserver(observer);onDispose{lifecycle.removeObserver(observer)}
     }
-    val canListen=supported&&foreground&&allowed&&phrase!=null
+    fun ownerCurrent()=foreground&&latestAllowed&&latestCurrent()&&AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN&&HayalSections.enabled(ctx,"book")
+    val canListen=supported&&phrase!=null&&ownerCurrent()
     LaunchedEffect(canListen){
         if(!canListen){session=null;pendingPermission=false;transcript="";result=null;status="Mikrofon kapalı"}
     }
     LaunchedEffect(session,canListen){
         val id=session?:return@LaunchedEffect
         if(!canListen)return@LaunchedEffect
-        delay(15000)
+        repeat(60){
+            delay(250)
+            if(session!=id)return@LaunchedEffect
+            if(!ownerCurrent()||ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+                session=null;transcript="";result=null;status="Mikrofon kapalı";return@LaunchedEffect
+            }
+        }
         if(session==id){session=null;status="Süre doldu; yeniden başlatabilirsin."}
     }
     DisposableEffect(session,canListen,phrase){
         val ticket=session
         var alive=true
         var engine:SpeechRecognizer?=null
-        fun valid()=alive&&ticket!=null&&session==ticket&&latestAllowed&&latestCurrent()&&foreground
-        if(canListen&&ticket!=null&&phrase!=null&&latestCurrent()&&
+        fun valid()=alive&&ticket!=null&&session==ticket&&ownerCurrent()&&ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
+        if(canListen&&ticket!=null&&phrase!=null&&ownerCurrent()&&
             ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED&&Build.VERSION.SDK_INT>=31){
             try{
                 val recognizer=SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx);engine=recognizer
@@ -101,20 +108,22 @@ import kotlinx.coroutines.delay
         }else if(ticket!=null){session=null}
         onDispose{alive=false;runCatching{engine?.cancel()};runCatching{engine?.destroy()}}
     }
+    if(!ownerCurrent())return
     Text("Sesli okuma denemesi",color=palette.accent,fontWeight=FontWeight.Bold,fontSize=15.sp)
-    Text("Yalnız cihaz içi tanıma. Ses kaydedilmez, sonuç saklanmaz; kelime eşleşmesi telaffuz puanı değildir.",color=palette.muted,fontSize=11.sp)
+    Text("Yalnız cihaz içi tanıma. HayBook ses dosyası veya konuşma metni saklamaz. Özet isteğe bağlıdır; kelime eşleşmesi telaffuz puanı değildir.",color=palette.muted,fontSize=11.sp)
     if(phrase==null)Text("Bu sayfada alıştırmaya uygun kısa metin bulunamadı.",color=palette.muted)
     else Text(phrase,color=palette.ink,fontSize=18.sp)
     if(!supported)Text("Bu özellik Android 12+ ve cihaz içi Türkçe konuşma tanıma gerektirir. Çevrimiçi motora geçilmez.",color=palette.muted)
     else if(phrase!=null)BookKey(if(session!=null)"Dinlemeyi durdur" else "Mikrofonu aç ve oku",Icons.Rounded.Mic,Modifier.fillMaxWidth()){
         if(session!=null){session=null;status="Mikrofon kapalı"}
-        else if(canListen&&latestCurrent()&&!pendingPermission){
+        else if(canListen&&ownerCurrent()&&!pendingPermission){
             if(ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){
                 transcript="";result=null;counter++;session=counter
             }else{pendingPermission=true;permit.launch(Manifest.permission.RECORD_AUDIO)}
         }
     }
     Text(status,color=palette.accent,fontSize=12.sp)
-    if(transcript.isNotBlank())Text("Tanınan: "+transcript,color=palette.muted,fontSize=12.sp)
-    result?.let{Text("Kelime eşleşmesi: %${it.agreement} • ${it.heardWords}/${it.targetWords} kelime",color=palette.ink,fontWeight=FontWeight.Bold)}
+    if(ownerCurrent()&&transcript.isNotBlank())Text("Tanınan: "+transcript,color=palette.muted,fontSize=12.sp)
+    if(ownerCurrent())result?.let{Text("Kelime eşleşmesi: %${it.agreement} • ${it.heardWords}/${it.targetWords} kelime",color=palette.ink,fontWeight=FontWeight.Bold)}
+    HayBookReadAloudHistoryPanel(result.takeIf{session==null},counter,foreground&&allowed&&session==null,::ownerCurrent)
 }
