@@ -19,7 +19,7 @@ class SettingsScreenAuditTest {
     // actions, Android permission dialogs, account or backup flows in a row sweep.
     private val counts = mapOf(
         1 to 14, 2 to 9, 3 to 19, 4 to 16, 5 to 24, 6 to 14, 7 to 15, 8 to 12,
-        9 to 8, 10 to 17, 12 to 6, 13 to 19, 14 to 29, 16 to 8, 18 to 2,
+        9 to 8, 10 to 17, 12 to 6, 13 to 21, 14 to 29, 16 to 8, 18 to 2,
         19 to 182, 20 to 228, 21 to 15
     )
 
@@ -299,6 +299,14 @@ class SettingsScreenAuditTest {
                             node.assert(hasText("Konum seç"))
                         }
                         when {
+                            tab == 13 && row in 2..3 -> {
+                                val expected = if(row==2) "Kendi sunucuna şifreli yedek" else "Kendi sunucundan yedek aç"
+                                assertEquals(expected,title)
+                                node.performClick()
+                                screen.onNodeWithText(if(row==2)"HTTPS WebDAV klasörü" else "HTTPS yedek dosyası").assertIsDisplayed()
+                                screen.onNodeWithText(if(row==2)"Şifrele ve gönder" else "İndir ve önizle").assertIsNotEnabled()
+                                screen.onNodeWithText("Vazgeç").performClick()
+                            }
                             routeKey in routes -> {
                                 val before = screen.runOnIdle { actions.size }
                                 node.performClick()

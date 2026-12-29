@@ -2630,6 +2630,7 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
     var cloudPassword by remember { mutableStateOf("") }
     var cloudBusy by remember { mutableStateOf(false) }
     var cloudHistory by remember { mutableStateOf(false) }
+    var webDavBackupRestore by remember { mutableStateOf<Boolean?>(null) }
     var cloudStatus by remember { mutableStateOf(HayalCloudBackup.status(ctx)) }
     var driveAccessToken by remember { mutableStateOf<String?>(null) }
     var driveFiles by remember { mutableStateOf<List<DriveBackupFile>>(emptyList()) }
@@ -3248,6 +3249,12 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
         13 -> listOf(
             SRow("Otomatik şifreli yedekleme","Bulut eşitlemesi destekleyen belge sağlayıcısı veya yerel klasör seç; parola yalnız cihazda şifreli saklanır",if(HayalCloudBackup.enabled(ctx))"Klasörü değiştir" else "Kur"){cloudFolderPicker.launch(null)},
             SRow("Buluta şifreli dosya kaydet","Drive, OneDrive, Dropbox veya başka bir yazılabilir Android belge sağlayıcısını seç. Uygulamasının oturumu gerekir; doğrudan OAuth gerekmez.","Konum seç"){if(AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN&&!cloudBusy)cloudManualPicker.launch("HayalOS-Sifreli-"+java.text.SimpleDateFormat("yyyyMMdd-HHmmss",java.util.Locale.ROOT).format(java.util.Date())+".json")},
+            SRow("Kendi sunucuna şifreli yedek", "HTTPS WebDAV klasörü ve isteğe bağlı sunucu hesabı; şifreli dosya geri okunarak doğrulanır", "Gönder") {
+                if(ui.store.mayManageLibrary()&&AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN)webDavBackupRestore=false
+            },
+            SRow("Kendi sunucundan yedek aç", "Tam HTTPS şifreli JSON dosyası adresini gir; geri yükleme önizlemesi ve açık onay gerekir", "İndir") {
+                if(ui.store.mayManageLibrary()&&AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN){backupVerifyOnly=false;webDavBackupRestore=true}
+            },
             SRow("Yedekleme sıklığı","Otomatik yedek internet bağlantısı varken planlanır",if(HayalCloudBackup.interval(ctx)==1L)"Günlük" else "Haftalık"){HayalCloudBackup.setInterval(ctx);backupSettingsRevision++},
             SRow("Şimdi yedekle",cloudStatus,"Başlat"){if(HayalCloudBackup.enabled(ctx)){HayalCloudBackup.now(ctx);cloudStatus="Yedekleme sırada"}else cloudFolderPicker.launch(null)},
             SRow("Yedek geçmişi","Bu cihazın doğruladığı son 20 dosya","Göster"){cloudHistory=true},
@@ -4030,6 +4037,14 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
                 Text("$blocked bağlı ayar şu anda ön koşul bekliyor.",fontWeight=FontWeight.Bold)
                 TextButton(onClick={showSettingsDependencies=false;ui.go("modules")}){Text("Modül merkezini aç")}
             }},confirmButton={TextButton(onClick={showSettingsDependencies=false}){Text("Kapat")}})
+    }
+    webDavBackupRestore?.let { restoring ->
+        HayalWebDavBackupDialog(restoring=restoring,
+            ownerAllowed={ui.store.mayManageLibrary()},
+            onRestored={decoded->if(ui.store.mayManageLibrary()&&AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN){
+                backupVerifyOnly=false;pendingBackupRestore=decoded
+            }},
+            onDismiss={webDavBackupRestore=null})
     }
     if(cloudHistory){
         HayalDialogFocusGuard("settings_cloud_history")

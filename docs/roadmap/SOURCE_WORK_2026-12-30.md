@@ -19,3 +19,6 @@ Bu bir kaynak kodu çalışma kaydıdır; APK veya cihaz kabul raporu değildir.
 
 ## Son kabul
 Kodlama kapısından sonra Android JVM, TV enstrümantasyon, gerçek TV kumandası ve Mi Box, mobil PWA, EPG ve bulut hesapları, imzalı APK ve güncelleme kanalı kontrolü. İmza değiştirilmez; ücretli işlem başlatılmaz. Kaynak tamamlanmadan yeni derleme veya yayın yok.
+
+## Doğrudan sunucu yedekleme
+- Ayarlar > Yedekleme içinde gerçek HTTPS WebDAV klasörüne elle şifreli dosya yazma ve tam dosya adresinden geri yükleme önizlemesi eklendi. Standart TLS, yönlendirme yok, ayrı geçici sunucu ve yedek parolaları, yeni benzersiz dosya ve yazma sonrası kesin geri okuma, 8 MiB sınırı; şifreli dosya dışında veri gönderilmez. Geri yükleme mevcut seçmeli inceleme ve açık onay aşamasına bağlandı. Ana kullanıcıyla sınırlı. Otomatik WebDAV eşitlemesi bu elle işlem kapsamında değildir; gerçek sunucu ile doğrulama bekliyor. JVM ve ayar ekranı testleri yazıldı; çalıştırılmadı.
