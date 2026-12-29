@@ -324,6 +324,106 @@ object WidgetLayoutState {
         }
     }
 
+    /** Portable widget geometry is read/applied on the active owner UI thread only.
+     * Never includes customTitles, personal information widgets, app/media IDs, colors or accounts.
+     */
+    private fun portableAllowed(context:Context,themeId:String):Boolean =
+        android.os.Looper.myLooper()==android.os.Looper.getMainLooper()&&
+            AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&ThemeAppearanceScope.currentId()==themeId&&
+            loadedTheme==layoutScope(themeId)&&UnifiedHomeSections(context,themeId,migrateOnInit=false).canEditLayout()
+
+    private fun portableKeys(themeId:String):Set<String>{
+        val scope=layoutScope(themeId)
+        return (listOf("order."+scope,"visible."+scope)+defaults.flatMap{key->listOf("width."+scope+"."+key,"height."+scope+"."+key,"alignment."+scope+"."+key)}).toSet()
+    }
+
+    internal fun portableGeometrySnapshot(context:Context,themeId:String):OwnerPortableLayoutPolicy.WidgetSnapshot?{
+        if(!portableAllowed(context,themeId))return null
+        val keys=portableKeys(themeId)
+        val prefs=context.getSharedPreferences("hayalos_widget_layout",Context.MODE_PRIVATE)
+        val raw=prefs.all.filterKeys{it in keys}
+        if(raw.any{(key,value)->when(value){
+                is Int->key.startsWith("order.")||key.startsWith("visible.")
+                is String->!(key.startsWith("order.")||key.startsWith("visible."))||value.length>512
+                else->true
+            }})return null
+        val stampInput=buildString{
+            keys.sorted().forEach{key->
+                val value=raw[key]
+                val text=when(value){is Int->"i:"+value;is String->"s:"+value;else->"absent"}
+                append(key).append('=').append(text.length).append(':').append(text).append(';')
+            }
+        }
+        val stamp=java.security.MessageDigest.getInstance("SHA-256").digest(stampInput.toByteArray(Charsets.UTF_8))
+            .joinToString(""){ "%02x".format(java.util.Locale.ROOT,it.toInt() and 255) }
+        val snapshot=OwnerPortableLayoutPolicy.WidgetSnapshot(themeId,order.toList(),defaults.filter{isVisible(it)}.toSet(),
+            defaults.associateWith(::width),defaults.associateWith(::height),defaults.associateWith{alignments[it]?:1},stamp)
+        return snapshot.takeIf{OwnerPortableLayoutPolicy.validWidgets(it,Themes.map{theme->theme.id}.toSet(),defaults.toSet())&&
+            portableAllowed(context,themeId)&&prefs.all.filterKeys{key->key in keys}==raw}
+    }
+
+    internal fun compareAndSetPortableGeometry(context:Context,themeId:String,review:OwnerPortableLayoutPolicy.WidgetReview,stillAuthorized:()->Boolean):Boolean{
+        if(!stillAuthorized()||!portableAllowed(context,themeId))return false
+        val current=portableGeometrySnapshot(context,themeId)?:return false
+        val next=review.after
+        val known=Themes.map{it.id}.toSet()
+        if(review.before!=current||next.themeId!=themeId||next.revisionStamp!=current.revisionStamp||next==current||
+            !OwnerPortableLayoutPolicy.validWidgets(next,known,defaults.toSet()))return false
+        val scope=layoutScope(themeId)
+        val prefs=context.getSharedPreferences("hayalos_widget_layout",Context.MODE_PRIVATE)
+        val writes=linkedMapOf<String,Any>()
+        if(current.order!=next.order)writes["order."+scope]=next.order.joinToString(",")
+        if(current.visible!=next.visible)writes["visible."+scope]=next.visible.sorted().joinToString(",")
+        defaults.forEach{key->
+            if(current.widths[key]!=next.widths[key])writes["width."+scope+"."+key]=next.widths.getValue(key)
+            if(current.heights[key]!=next.heights[key])writes["height."+scope+"."+key]=next.heights.getValue(key)
+            if(current.alignments[key]!=next.alignments[key])writes["alignment."+scope+"."+key]=next.alignments.getValue(key)
+        }
+        if(writes.isEmpty()||!stillAuthorized()||portableGeometrySnapshot(context,themeId)!=current)return false
+        val raw=prefs.all
+        val oldCustomWidth=customWidths.toMap();val oldCustomHeight=customHeights.toMap()
+        fun installState(snapshot:OwnerPortableLayoutPolicy.WidgetSnapshot){
+            order.clear();order.addAll(snapshot.order)
+            defaults.forEach{key->
+                visibility[key]=key in snapshot.visible
+                widths[key]=snapshot.widths.getValue(key);heights[key]=snapshot.heights.getValue(key)
+                alignments[key]=snapshot.alignments.getValue(key)
+            }
+        }
+        fun rollback(){
+            val edit=prefs.edit()
+            writes.keys.forEach{key->when(val value=raw[key]){
+                null->edit.remove(key)
+                is String->edit.putString(key,value)
+                is Int->edit.putInt(key,value)
+                else->Unit
+            }}
+            runCatching{edit.commit()}
+            installState(current)
+            customWidths.clear();customWidths.putAll(oldCustomWidth)
+            customHeights.clear();customHeights.putAll(oldCustomHeight)
+        }
+        val edit=prefs.edit()
+        writes.forEach{(key,value)->when(value){is String->edit.putString(key,value);is Int->edit.putInt(key,value);else->Unit}}
+        val saved=runCatching{edit.commit()}.getOrDefault(false)
+        if(!saved||writes.any{(key,value)->prefs.all[key]!=value}){rollback();return false}
+        installState(next)
+        defaults.forEach{key->
+            if(current.widths[key]!=next.widths[key])customWidths[key]=true
+            if(current.heights[key]!=next.heights[key])customHeights[key]=true
+        }
+        val observed=portableGeometrySnapshot(context,themeId)
+        if(observed?.copy(revisionStamp=next.revisionStamp)!=next){rollback();return false}
+        // Existing DataStore order mirror is ancillary; selected local geometry keys are authoritative.
+        if(current.order!=next.order){
+            val snapshot=defaults.associateWith{sizes[it]?:1}
+            val savedOrder=next.order.joinToString(",")
+            io.launch{try{HayalSettingsRepository(context).setWidgetLayout(scope,savedOrder,snapshot)}
+                catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}catch(_:Exception){}}
+        }
+        return true
+    }
+
     private fun save(context: Context, themeId: String) {
         val editor = context.getSharedPreferences("hayalos_widget_layout", Context.MODE_PRIVATE).edit()
             .putString("order.${layoutScope(themeId)}", order.filter { it in defaults }.distinct().joinToString(","))
