@@ -11,8 +11,10 @@ import kotlinx.coroutines.sync.withLock
  * and close() in finally after the output is closed; configured bytes are never reclaimed automatically.
  */
 internal object StorageCategoryQuotaPolicy {
-    val supported=setOf("books","recordings","transfers","captures","catalogs","capture_wav","package_staging","transfer_payloads")
+    val supported=setOf("books","recordings","transfers","captures","catalogs","capture_wav","package_staging","transfer_payloads","book_payloads")
     val limits=listOf(0,1,2,5,10,20,50)
+    private val bookName=Regex("[a-fA-F0-9-]{36}\\.(pdf|epub|txt|fb2|cbz|html|htm|xhtml|md|markdown|docx|mp3|m4a|m4b|aac|ogg|opus|wav|flac)")
+    fun bookPayload(name:String)=bookName.matches(name)
     fun permits(cap:Long,measured:Long?,reserved:Long,next:Long):Boolean =
         next>=0&&(cap==0L||cap>0&&measured!=null&&measured>=0&&reserved>=0&&measured<=cap&&reserved<=cap-measured&&next<=cap-measured-reserved)
 }
@@ -22,7 +24,7 @@ internal object StorageCategoryQuota {
     private val held=mutableMapOf<Long,Held>()
     private var nextToken=1L
     /** Add a category here only after every relevant local producer has the reservation hook. */
-    val integratedCategories:Set<String> = setOf("catalogs","capture_wav","package_staging","transfer_payloads")
+    val integratedCategories:Set<String> = setOf("catalogs","capture_wav","package_staging","transfer_payloads","recordings","book_payloads")
     private fun prefs(c:Context)=c.getSharedPreferences("hayal_storage_quota_v1",Context.MODE_PRIVATE)
     fun limit(c:Context,id:String):Int=
         if(id !in StorageCategoryQuotaPolicy.supported||id=="catalogs")0 else prefs(c).getInt(id,0).takeIf{it in StorageCategoryQuotaPolicy.limits}?:0
@@ -44,7 +46,7 @@ internal object StorageCategoryQuota {
         if(categoryId !in StorageCategoryQuotaPolicy.supported||bytes<0)return@withLock null
         val c=context.applicationContext
         val capacity=cap(c,categoryId)
-        val measured=if(capacity>0)StorageOverview.categoryMeasurement(c,categoryId)?.takeIf{!it.partial}?.bytes else null
+        val measured=if(capacity>0)StorageOverview.categoryMeasurement(c,categoryId,requireOwner=false)?.takeIf{!it.partial}?.bytes else null
         val outstanding=held.values.filter{it.category==categoryId}.fold(0L){sum,h->StorageOverviewPolicy.safeAdd(sum,h.remaining)}
         if(!StorageCategoryQuotaPolicy.permits(capacity,measured,outstanding,bytes))return@withLock null
         if(nextToken==Long.MAX_VALUE)return@withLock null
@@ -56,7 +58,7 @@ internal object StorageCategoryQuota {
         val prior=held[token]?:return@withLock false
         if(prior.category!=id||bytes<0||prior.remaining>Long.MAX_VALUE-bytes)return@withLock false
         val capacity=cap(c,id)
-        val measured=if(capacity>0)StorageOverview.categoryMeasurement(c,id)?.takeIf{!it.partial}?.bytes else null
+        val measured=if(capacity>0)StorageOverview.categoryMeasurement(c,id,requireOwner=false)?.takeIf{!it.partial}?.bytes else null
         val total=held.values.filter{it.category==id}.fold(0L){sum,h->StorageOverviewPolicy.safeAdd(sum,h.remaining)}
         if(!StorageCategoryQuotaPolicy.permits(capacity,measured,total,bytes))return@withLock false
         held[token]=prior.copy(remaining=prior.remaining+bytes);true

@@ -56,6 +56,7 @@ internal class HayTvLocalTimeshift(
     private var recordedQuality="HLS • tek kalite"
     private var completion="Tamamlandı"
     private var savedDuration=0.0
+    private var quota:StorageCategoryQuota.Reservation?=null
 
     private fun origin(url: URL): String = url.protocol.lowercase(Locale.ROOT) + "://" + url.host.lowercase(Locale.ROOT) + ":" +
         (if (url.port < 0) url.defaultPort else url.port)
@@ -156,7 +157,7 @@ internal class HayTvLocalTimeshift(
         return output
     }
 
-    private fun store(segment: Segment) {
+    private suspend fun store(segment: Segment) {
         val (_, data) = fetch(segment.url, 16 * 1024 * 1024)
         // TS sync-byte check; reject fMP4, encrypted and unknown formats.
         require(data.size >= 377 && data[0] == 0x47.toByte() && data[188] == 0x47.toByte() && data[376] == 0x47.toByte()) {
@@ -172,6 +173,7 @@ internal class HayTvLocalTimeshift(
                     check(!file.exists()&&temp.renameTo(file)){"Kayıt parçası tamamlanamadı."}
                 }
             }finally{temp.delete()}
+            check(quota?.written(data.size.toLong())==true){"Kayıt kota rezervasyonu kayboldu."}
         }else file.writeBytes(data)
         val jump = lastSourceSequence?.let { segment.sequence != it + 1L } ?: false
         saved.add(Saved(nextSequence++, segment.duration, file, segment.discontinuity || jump))
@@ -216,8 +218,11 @@ internal class HayTvLocalTimeshift(
             require(!File(folder,"title.txt").isFile){"Bu kayıt zaten tamamlandı."}
             HayTvRecordingBudget.requireStart(recordingContext,recordingBudget)
         }
-        HayTvRecordings.prepareRecordingFolder(folder, "Yerel Timeshift klasörü oluşturulamadı.")
+        if(recordingTitle!=null)quota=StorageCategoryQuota.tryReserveGrowth(recordingContext,"recordings",recordingBudget.capBytes+HayTvRecordingBudgetPolicy.FINALIZATION_BYTES)
+            ?:throw HayTvRecordingSpaceException("Yerel toplam kayıt kotasında yeterli rezerv alanı yok.")
+        var prepared=false
         try {
+            HayTvRecordings.prepareRecordingFolder(folder, "Yerel Timeshift klasörü oluşturulamadı.");prepared=true
             val media = mediaPlaylist()
             var ready = false
             var lastNew = SystemClock.elapsedRealtime()
@@ -258,6 +263,7 @@ internal class HayTvLocalTimeshift(
             completion=if(error is HayTvRecordingSpaceException)"Kısmi • boyut veya alan sınırı" else "Kısmi • yayın veya cihaz hatası"
             throw error
         } finally {
+            try {
             if(recordingTitle!=null&&saved.isNotEmpty()){
                 try{
                     if(vod&&recordingControl?.stopRequested==true&&completion=="Tamamlandı")completion="Kısmi • VOD durduruldu"
@@ -268,7 +274,8 @@ internal class HayTvLocalTimeshift(
                     // The missing title marker keeps the incomplete directory out of completed exports.
                     if(completion!="Kısmi • işlem kesildi")throw HayTvRecordingSpaceException("Kayıt sonlandırılamadı; yerel bölümler korundu.")
                 }
-            }else folder.deleteRecursively()
+            }else if(prepared){if(recordingTitle==null)folder.deleteRecursively() else if(folder.listFiles()?.isEmpty()==true)folder.delete()}
+            }finally{quota?.close();quota=null}
         }
     }
 }
@@ -305,11 +312,16 @@ internal object HayTvRecordings {
         val directTimeout=HayTvRecordingNetworkPolicy.resolve(HayTvRecordingNetworkPrefs.read(context),source?.timeoutSeconds,true)
         require(!File(folder,"title.txt").isFile){"Bu kayıt zaten tamamlandı."}
         HayTvRecordingBudget.requireStart(context,recordingBudget)
-        prepareRecordingFolder(folder)
-        val target=File(folder,"video."+ext)
-        val connection=URL(url).openConnection() as HttpURLConnection
+        val reservation=StorageCategoryQuota.tryReserveGrowth(context,"recordings",recordingBudget.capBytes+HayTvRecordingBudgetPolicy.FINALIZATION_BYTES)
+            ?:throw HayTvRecordingSpaceException("Yerel toplam kayıt kotasında yeterli rezerv alanı yok.")
+        var prepared=false
         var completed=false
+        var connectionToClose:HttpURLConnection?=null
         try{
+            prepareRecordingFolder(folder);prepared=true
+            val target=File(folder,"video."+ext)
+            val connection=URL(url).openConnection() as HttpURLConnection
+            connectionToClose=connection
             connection.connectTimeout=directTimeout.connectMs;connection.readTimeout=directTimeout.readMs;connection.instanceFollowRedirects=false
             connection.setRequestProperty("User-Agent",source?.userAgent?.ifBlank{"HayalOS"}?:"HayalOS")
             source?.let{IptvRepository.requestHeaders(it)}?.forEach{(k,v)->connection.setRequestProperty(k,v)}
@@ -329,11 +341,12 @@ internal object HayTvRecordings {
                     val n=input.read(buffer);if(n<0)break
                     count+=n;require(count<=cap){"Kayıt boyut sınırı."}
                     HayTvRecordingBudget.withWriteSpace(folder,recordingBudget,n.toLong()){out.write(buffer,0,n);out.flush()}
+                    check(reservation.written(n.toLong())){"Kayıt kota rezervasyonu kayboldu."}
                 }
                 require(count>0&&(declared<0||count==declared)){"Eksik video dosyası."}
             }}
             writeFinalMetadata(folder,recordingBudget,meta.copy(quality="Doğrudan "+ext.uppercase(Locale.ROOT),completion="Tamamlandı"),title);completed=true
-        }finally{connection.disconnect();if(!completed)folder.deleteRecursively()}
+        }finally{try{connectionToClose?.disconnect();if(prepared&&!completed)folder.deleteRecursively()}finally{reservation.close()}}
     }
     fun list(context: Context): List<HayTvRecording> = root(context).walkTopDown().maxDepth(8).filter { it.isDirectory && HayTvRecordingStorage.validId(it.name) }.mapNotNull { folder ->
         val manifest = File(folder, "index.m3u8").takeIf{it.isFile}?:folder.listFiles().orEmpty().firstOrNull{it.isFile&&it.name.matches(Regex("video[.](mp4|mkv|mov|webm)"))}?:return@mapNotNull null

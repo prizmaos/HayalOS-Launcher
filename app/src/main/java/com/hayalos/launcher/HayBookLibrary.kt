@@ -284,6 +284,8 @@ internal object HayBookLibrary{
         if(format !in bookTypes+audioTypes) input.close()
         require(format in bookTypes+audioTypes){"Desteklenenler: PDF, EPUB, TXT, FB2, CBZ, HTML, Markdown, DOCX ve ses dosyaları. DRM/MOBI/AZW/DOC/CBR için önce açık biçime dönüştür."}
         val id=UUID.randomUUID().toString();val f=File(root(c),id+"."+format);val cover=File(root(c),id+".jpg")
+        val reservation=try{kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO){StorageCategoryQuota.tryReserveGrowth(c,"book_payloads",LIMIT)}}catch(e:Throwable){input.close();throw e}
+        if(reservation==null){input.close();error("Kitap içeriğinin yerel kotasında yeni dosya için yeterli alan yok.")}
         try{input.use{f.outputStream().use{out->copy(it,LIMIT,out)}};var title=name.substringBeforeLast('.',name);var author=authorHint
             if(minimumTextChars!=null&&format=="epub")ZipFile(f).use{z->require(zipRead(z,"mimetype",128).contentEquals("application/epub+zip".toByteArray(Charsets.US_ASCII))){"Geçerli EPUB dosyası alınamadı."}}
             val meta=when(format){"epub"->epub(f,cover);"fb2"->fb2(f);else->null};if(meta!=null){title=meta.first.ifBlank{title};author=meta.second.ifBlank{author}}
@@ -293,6 +295,7 @@ internal object HayBookLibrary{
                 if(!cover.exists()&&format in setOf("pdf","cbz"))runCatching{image(b,content,0)?.let{bmp->cover.outputStream().use{bmp.compress(Bitmap.CompressFormat.JPEG,78,it)};bmp.recycle()}}}
             return b.copy(cover=cover.takeIf{it.isFile}?.absolutePath.orEmpty()).also{if(persist)add(c,it)}
         }catch(e:Throwable){f.delete();cover.delete();throw e}
+        finally{kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO){reservation.close()}}
     }
     fun tags(c:Context,id:String):HayBookTags = tagsForRecord(c,id,books(c).firstOrNull{it.id==id})
     fun tags(c:Context,record:HayBookRecord):HayBookTags = tagsForRecord(c,record.id,record)
