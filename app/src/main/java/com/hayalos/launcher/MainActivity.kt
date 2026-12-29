@@ -455,7 +455,7 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
         }
     }
 
-    val theme = Themes[cfg.theme.intValue.coerceIn(0, Themes.size - 1)]
+    val theme = AccessiblePalettePrefs.apply(ctx, Themes[cfg.theme.intValue.coerceIn(0, Themes.size - 1)])
     androidx.compose.runtime.SideEffect { ThemeAppearanceScope.activate(theme.id) }
     LaunchedEffect(theme.id) {
         // Bozuk/uyumsuz bir widget tercihi uygulamanın açılışını durdurmasın.
