@@ -4546,6 +4546,7 @@ private fun MosaicTvHomeCanvas(ui: UiCtx, theme: AppTheme, showRadio: Boolean, o
         if(backgroundAppearance.backgroundPack==0&&backgroundAppearance.background==0x332A3548)
             HomeParallaxLayer(focusTracker,homeMotion.parallaxDp,homeMotion.duration,.30f){UnifiedHomeBackdrop(theme)}
         HomeParallaxLayer(focusTracker,homeMotion.parallaxDp,homeMotion.duration,.65f){SectionWallpaperLayer("home")}
+        LocalVideoWallpaperLayer(theme.id,motionActive,ui.store.guestMode)
         HomeParallaxLayer(focusTracker,homeMotion.parallaxDp,homeMotion.duration,1f){
             SceneAtmosphereLayer("home")
             if(focusTracker!=null&&homeMotion.parallaxDp>0)HomeParallaxAccent(theme.hues.a)

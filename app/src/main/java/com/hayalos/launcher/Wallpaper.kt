@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
@@ -292,6 +293,25 @@ fun WallpaperCenterPage(ui: UiCtx, onBack: () -> Unit) {
             } else selectedCredit = "Kalıcı dosya izni alınamadı. Başka bir fotoğraf seçin."
         }
     }
+    val videoTheme=ThemeAppearanceScope.currentId()
+    val videoOwner=AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN&&!ui.store.guestMode&&videoTheme!=null
+    val videoScope=rememberCoroutineScope()
+    var videoStatus by remember { mutableStateOf("") }
+    var videoBusy by remember { mutableStateOf(false) }
+    val selectedVideo=remember(videoTheme,videoOwner,LocalVideoWallpaperStore.revision){
+        if(videoOwner&&videoTheme!=null)LocalVideoWallpaperStore.file(ctx,videoTheme)else null
+    }
+    val videoPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){picked->
+        if(picked!=null&&videoOwner&&videoTheme!=null&&!videoBusy){
+            videoScope.launch {
+                videoBusy=true
+                try { videoStatus=if(LocalVideoWallpaperStore.choose(ctx,videoTheme,picked))
+                    "Video seçildi; hareket kapalıyken mevcut sabit arka plan korunur."
+                    else "Video okunamadı. En çok 60 saniye, 64 MB, 1080p seçin." }
+                finally {videoBusy=false}
+            }
+        }
+    }
     val preview = rememberWallpaperBitmap(uri)
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PageHeader("Duvar kâğıdı merkezi", "Ücretsiz Wikimedia Commons görsellerini kategoriye göre keşfet; otomatik indir ve tema arka planı yap.", onBack)
@@ -384,12 +404,21 @@ fun WallpaperCenterPage(ui: UiCtx, onBack: () -> Unit) {
                     GlassButton("Zamanlama", Icons.Rounded.Image) { showWallpaperSchedule = true }
                     GlassButton("Bölüm arka planları", Icons.Rounded.Image) { showSectionWallpapers = true }
                     GlassButton("Canlı atmosfer", Icons.Rounded.Image) { showAtmosphere = true }
+                    if(videoOwner&&videoTheme!=null){
+                        GlassButton(if(videoBusy)"Video hazırlanıyor…" else "Yerel video seç", Icons.Rounded.PhotoLibrary){
+                            if(!videoBusy)videoPicker.launch(arrayOf("video/*"))
+                        }
+                        if(selectedVideo!=null) GlassButton("Video kaldır", Icons.Rounded.Delete){
+                            if(!videoBusy&&LocalVideoWallpaperStore.clear(ctx,videoTheme))videoStatus="Sabit arka plan geri yüklendi."
+                        }
+                    }
                     if (preview != null && uri != null) GlassButton("Kompozisyon", Icons.Rounded.Image) { frameTarget = uri?.takeIf { it == WallpaperState.uri } }
                 }
                 GlassButton("Galeriden seç", Icons.Rounded.PhotoLibrary) { picker.launch(arrayOf("image/*")) }
                 GlassButton("Temaya dön", Icons.Rounded.Delete) { WallpaperState.set(ctx, null); uri = null; selectedCredit = "" }
             }
         }
+        if(videoStatus.isNotBlank())Text(videoStatus,color=homeMuted(LocalTheme.current),fontSize=10.sp)
         Text("Commons kataloğunda yalnız tanınan açık lisans veya kamu malı etiketleri listelenir. Kaynak sayfasındaki kullanım koşullarını kontrol et.", color = Ink.muted, fontSize = 8.sp)
     }
     if (showWallpaperSchedule) WallpaperScheduleDialog { showWallpaperSchedule = false }
