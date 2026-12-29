@@ -3338,9 +3338,9 @@ internal fun YouTubeStreamSurface(
                 val view = android.view.LayoutInflater.from(viewContext)
                     .inflate(R.layout.hayal_youtube_player, null) as YouTubePlayerView
                 view.apply {
-                    isFocusable = !embeddedTrailer
-                    isFocusableInTouchMode = !embeddedTrailer
-                    if(embeddedTrailer)descendantFocusability=android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                    isFocusable = !embeddedTrailer&&!mutedPreview
+                    isFocusableInTouchMode = !embeddedTrailer&&!mutedPreview
+                    if(embeddedTrailer||mutedPreview)descendantFocusability=android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     keepScreenOn = !mutedPreview
                     lifecycleOwner.lifecycle.addObserver(this)
                     val options = IFramePlayerOptions.Builder(viewContext)
@@ -3438,11 +3438,21 @@ internal fun YouTubeStreamSurface(
                             stateCallback(isPlaying)
                         }
                     }, options)
-                    if(!embeddedTrailer)setOnClickListener { onTap() }
+                    if(!embeddedTrailer&&!mutedPreview)setOnClickListener { onTap() }
                 }
+                if(mutedPreview)object:android.widget.FrameLayout(viewContext){
+                    override fun dispatchTouchEvent(event:android.view.MotionEvent)=false
+                    override fun dispatchKeyEvent(event:android.view.KeyEvent)=false
+                }.apply{
+                    isFocusable=false;isFocusableInTouchMode=false
+                    descendantFocusability=android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                    isClickable=false
+                    addView(view,android.widget.FrameLayout.LayoutParams(-1,-1))
+                }else view
             },
             onReset = null,
-            onRelease = { view ->
+            onRelease = { surface ->
+                val view=if(surface is YouTubePlayerView)surface else (surface as android.view.ViewGroup).getChildAt(0) as YouTubePlayerView
                 if (!released) {
                     released = true
                     runCatching { player?.mute() }
@@ -3468,7 +3478,7 @@ internal fun YouTubeStreamSurface(
                 player = null
                 releasedCallback()
             },
-            update = { view -> if(!embeddedTrailer)view.setOnClickListener { onTap() } }
+            update = { surface -> if(!embeddedTrailer&&!mutedPreview)(surface as? YouTubePlayerView)?.setOnClickListener { onTap() } }
         )
         LaunchedEffect(player, muted, mutedPreview) {
             val active = player ?: return@LaunchedEffect
