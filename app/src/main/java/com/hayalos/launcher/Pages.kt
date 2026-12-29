@@ -75,6 +75,7 @@ import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SmartDisplay
@@ -3531,6 +3532,15 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
                 FocusBox(Modifier.height(42.dp).width(54.dp), RoundedCornerShape(12.dp), onClick = { goBack() }) { focused ->
                     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Text("Geri", color = if (focused) homeFocus(activeTheme) else homeInk(activeTheme), fontSize = 12.sp)}
                 }
+                var contextualSettingsVoice by remember { mutableStateOf(false) }
+                if(AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN){
+                    FocusBox(Modifier.size(38.dp).testTag("settings-contextual-voice"),RoundedCornerShape(9.dp),onClick={contextualSettingsVoice=true}){
+                        Icon(Icons.Rounded.Mic,"Sesli ayar araması",tint=homeInk(activeTheme),modifier=Modifier.size(20.dp))
+                    }
+                    if(contextualSettingsVoice)ContextualVoiceDialog(ContextualVoicePolicy.Area.SETTINGS,onClose={contextualSettingsVoice=false},onConfirm={command->
+                        if(AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN)settingQuery=command.query
+                    })
+                }else LaunchedEffect(Unit){contextualSettingsVoice=false}
                 val (settingsSearchEditing, settingsKeyboardGate) = rememberTvKeyboardGate()
                 var settingsSearchFocused by remember { mutableStateOf(false) }
                 androidx.compose.foundation.text.BasicTextField(value=settingQuery,onValueChange={settingQuery=it.take(120)},readOnly=!settingsSearchEditing,
