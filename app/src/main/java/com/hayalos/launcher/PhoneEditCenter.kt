@@ -113,6 +113,7 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
     var pairedDevices by remember { mutableStateOf(HayTvPhoneRemote.pairedDevices()) }
     var editingDevice by remember { mutableStateOf<HayCastPairedDevice?>(null) }
     var showLayoutReview by remember { mutableStateOf(false) }
+    var showWatchQueue by remember{mutableStateOf(false)}
     var albumQrMode by remember{mutableStateOf<String?>(null)}
     LaunchedEffect(layoutOwnerAllowed()){if(!layoutOwnerAllowed())albumQrMode=null}
     fun layoutOwner()=layoutOwnerAllowed()&&HayTvPhoneRemote.layoutOwnerAllowed(context)
@@ -282,6 +283,9 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                 OutlinedButton(enabled=themedLocalUrl.isNotBlank(),onClick={albumQrMode="local"},modifier=Modifier.weight(1f)){Text("Yerel albüm QR")}
                 OutlinedButton(enabled=themedRelayUrl.isNotBlank(),onClick={albumQrMode="relay"},modifier=Modifier.weight(1f)){Text("HTTPS albüm QR")}
             }
+        }
+        if(resumeOwner()&&HayTvPhoneRemote.watchOwnerAllowed(context)){
+            OutlinedButton(onClick={showWatchQueue=true},modifier=Modifier.fillMaxWidth()){Text("Ortak izleme önerileri • TV onayı")}
         }
         if(layoutOwner()){
             OutlinedButton(onClick={showLayoutReview=true},modifier=Modifier.fillMaxWidth()){Text("Telefon yerleşim önerileri • TV onayı")}
@@ -683,6 +687,15 @@ internal fun PhoneEditCenterPage(onBack: () -> Unit, onOpenMedia: (String) -> Un
                     else Text("Mevcut HTTPS daveti geçerli olmalı; gerekirse yeniden oluştur.",fontSize=11.sp)
                 }
             },confirmButton={TextButton(onClick={albumQrMode=null}){Text("Kapat")}})
+    }
+    if(showWatchQueue){
+        HayCastWatchQueuePanel(
+            ownerAllowed={resumeOwner()&&HayTvPhoneRemote.watchOwnerAllowed(context)},
+            pending={HayTvPhoneRemote.pendingWatchQueue(context)},
+            move={id,by->HayTvPhoneRemote.moveWatchProposal(context,id,by)},
+            reject={id->HayTvPhoneRemote.rejectWatchProposal(context,id)},
+            select={id->HayTvPhoneRemote.selectWatchProposal(context,id)},
+            onDismiss={showWatchQueue=false})
     }
     if(showLayoutReview){
         HayCastLayoutReviewPanel(

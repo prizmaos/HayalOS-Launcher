@@ -134,10 +134,12 @@ internal object HayTvPhoneRemote {
         val notificationReadLease=NotificationPhoneLease<HayalNotificationListener.Companion.Notice>()
         @Volatile var layoutGrant:HayCastLayoutGrant?=null
         @Volatile var mediaResumeGrant:MediaResumeGrant?=null
+        @Volatile var watchQueueGrant:HayCastWatchGrant?=null
         fun closeLive() {
             notificationReadLease.clear()
             revokeLayoutGrant(this)
             mediaResumeGrant=null
+            revokeWatchQueueGrant(this)
             if (isRelay) return
             signals.clear()
             publishRelaySignal(JSONObject().put("phoneHash", liveId).put("kind", "ice")
@@ -161,6 +163,30 @@ internal object HayTvPhoneRemote {
     private data class MediaResumeLease(val id:String,val digest:String,val revision:String,val issuedAt:Long)
     private class MediaResumeGrant { @Volatile var lease:MediaResumeLease?=null }
     private const val MEDIA_RESUME_LEASE_MS=120_000L
+    private val watchQueue by lazy{HayCastWatchQueue({android.os.SystemClock.elapsedRealtime()},{java.util.UUID.randomUUID().toString()})}
+    internal data class WatchOwnerRow(val item:HayCastWatchQueue.OwnerRow,val deviceName:String)
+    @Synchronized private fun revokeWatchQueueGrant(device:BrowserDeviceSession){
+        device.watchQueueGrant?.let{watchQueue.revoke(it)};device.watchQueueGrant=null
+    }
+    @Synchronized fun watchOwnerAllowed(context:Context):Boolean =
+        layoutOwnerMode&&server!=null&&AdvancedPrefs.get(context).profile==HayalProfile.MAIN&&HayalSections.enabled(context,"cast")&&HayalSections.enabled(context,"player")
+    private fun currentWatchGrant(device:BrowserDeviceSession,grant:HayCastWatchGrant,context:Context):Boolean =
+        watchOwnerAllowed(context)&&deviceSessions[device.id]===device&&device.watchQueueGrant===grant&&device.approved&&
+            device.guestMinutes==0&&SCOPE_MEDIA in device.scopes&&
+            (if(device.isRelay)device.relayExpiresAt?.let{it>System.currentTimeMillis()}==true
+            else isLocalCookieValid(true,device.createdAt,sessionExpiresAt,System.currentTimeMillis()))
+    private fun authorizedWatchGrant(grant:HayCastWatchGrant,context:Context)=deviceSessions.values.any{currentWatchGrant(it,grant,context)}
+    @Synchronized fun pendingWatchQueue(context:Context):List<WatchOwnerRow> =
+        watchQueue.ownerPending({watchOwnerAllowed(context)},{authorizedWatchGrant(it,context)}).mapNotNull{row->
+            deviceSessions.values.firstOrNull{currentWatchGrant(it,row.grant,context)}?.let{device->WatchOwnerRow(row,device.deviceName.filterNot{it.isISOControl()}.take(80))}
+        }
+    @Synchronized fun moveWatchProposal(context:Context,id:String,by:Int)=watchQueue.move(id,by,{watchOwnerAllowed(context)},{authorizedWatchGrant(it,context)})
+    @Synchronized fun rejectWatchProposal(context:Context,id:String)=watchQueue.reject(id,{watchOwnerAllowed(context)},{authorizedWatchGrant(it,context)})
+    /** Only physical TV review uses this existing cast-confirmation event path.
+     * Queued URLs are never resolved or fetched on proposal arrival. */
+    @Synchronized fun selectWatchProposal(context:Context,id:String)=watchQueue.select(id,{watchOwnerAllowed(context)},{authorizedWatchGrant(it,context)}){url->
+        mutableCastRequests.subscriptionCount.value>0&&mutableCastRequests.tryEmit(url)
+    }
 
     /** Launcher composition publishes its separate legacy guest guard. Leaving
      * the owner session destroys all existing layout grants, even if the
@@ -169,12 +195,15 @@ internal object HayTvPhoneRemote {
         if(layoutOwnerMode==allowed)return
         layoutOwnerMode=allowed
         if(!allowed){
+            publicFocus=null
             deviceSessions.values.forEach{device->
                 revokeLayoutGrant(device)
                 device.mediaResumeGrant=null
+                revokeWatchQueueGrant(device)
                 device.scopes=device.scopes-setOf(SCOPE_LAYOUT_PROPOSAL,SCOPE_MEDIA_RESUME)
             }
             layoutQueue.clear()
+            watchQueue.clear()
         }
     }
     @Synchronized fun layoutOwnerAllowed(context:Context):Boolean =
@@ -203,7 +232,8 @@ internal object HayTvPhoneRemote {
     @Volatile private var playerStatus = HayCastPlayerStatus()
     @Volatile private var bookStatus:HayCastBookStatusPolicy.Page?=null
     @Volatile private var launcherStatus = HayCastLauncherStatus()
-    @Volatile private var focusedElement: String = ""
+    private data class PublicFocusSnapshot(val code:String,val owner:Any,val updated:Long)
+    @Volatile private var publicFocus:PublicFocusSnapshot?=null
     private const val SESSION_TTL_MS = 10 * 60 * 1000L
     private const val PENDING_SESSION_TTL_MS = 2 * 60 * 1000L
     private const val MAX_BROWSER_SESSIONS = 8
@@ -920,6 +950,45 @@ internal object HayTvPhoneRemote {
                             }
                         }
                     }
+                    path in setOf("/watch-queue/propose","/watch-queue/status") -> {
+                        fun reply(status:Response.Status,body:JSONObject)=newFixedLengthResponse(status,"application/json",body.toString()).apply{addHeader("Cache-Control","no-store")}
+                        val denied=JSONObject().put("ok",false)
+                        val app=context?.applicationContext
+                        val device=browserDeviceSession(session)
+                        if(session.method!=Method.POST||app==null||device==null||device.guestMinutes>0||!isExpectedHost(session)||!isSameOrigin(session)||!isAuthorized(session,SCOPE_MEDIA)||!watchOwnerAllowed(app))
+                            reply(Response.Status.FORBIDDEN,denied)
+                        else{
+                            val input=runCatching{
+                                require((session.headers["content-length"]?.toLongOrNull()?:0L) in 1L..4096L&&session.headers["content-type"]?.substringBefore(';')?.trim()?.equals("application/json",true)==true)
+                                val fields=HashMap<String,String>();session.parseBody(fields)
+                                val body=JSONObject(fields["postData"].orEmpty())
+                                if(path=="/watch-queue/propose")require(body.keys().asSequence().toSet()==setOf("url","title")&&body.opt("url") is String&&body.opt("title") is String)
+                                else require(body.keys().asSequence().toSet()==setOf("id")&&body.opt("id") is String&&body.getString("id").matches(Regex("[a-f0-9-]{36}")))
+                                body
+                            }.getOrNull()
+                            synchronized(HayTvPhoneRemote){
+                                if(input==null)reply(Response.Status.BAD_REQUEST,denied)
+                                else if(browserDeviceSession(session)!==device||deviceSessions[device.id]!==device||!device.approved||device.guestMinutes>0||!isAuthorized(session,SCOPE_MEDIA)||!watchOwnerAllowed(app))
+                                    reply(Response.Status.FORBIDDEN,denied)
+                                else{
+                                    if(path=="/watch-queue/propose"&&device.watchQueueGrant==null)device.watchQueueGrant=HayCastWatchGrant()
+                                    val grant=device.watchQueueGrant
+                                    fun authorized()=grant!=null&&browserDeviceSession(session)===device&&isAuthorized(session,SCOPE_MEDIA)&&currentWatchGrant(device,grant,app)
+                                    if(grant==null||!authorized())reply(Response.Status.FORBIDDEN,denied)
+                                    else if(path=="/watch-queue/propose"){
+                                        val (outcome,id)=watchQueue.propose(grant,input.getString("url"),input.getString("title"),::authorized)
+                                        val response=JSONObject().put("ok",outcome==HayCastWatchQueue.Status.PENDING).put("status",outcome.name.lowercase(Locale.ROOT))
+                                        if(id!=null)response.put("id",id)
+                                        reply(if(outcome==HayCastWatchQueue.Status.PENDING)Response.Status.OK else Response.Status.BAD_REQUEST,response)
+                                    }else{
+                                        val outcome=watchQueue.status(grant,input.getString("id"),::authorized)
+                                        if(outcome==HayCastWatchQueue.Status.DENIED)reply(Response.Status.FORBIDDEN,denied)
+                                        else reply(Response.Status.OK,JSONObject().put("ok",true).put("status",outcome.name.lowercase(Locale.ROOT)))
+                                    }
+                                }
+                            }
+                        }
+                    }
                     path in setOf("/resume/read","/resume/submit") -> {
                         fun reply(status:Response.Status,body:JSONObject)=newFixedLengthResponse(status,"application/json",body.toString()).apply{addHeader("Cache-Control","no-store")}
                         val denied=JSONObject().put("ok",false)
@@ -1110,6 +1179,8 @@ internal object HayTvPhoneRemote {
                                 .put("tvName", android.os.Build.MODEL.take(80))
                                 .put("accessibilityConnected", HayalRemoteAccessibilityService.connected)
                                 .put("serverTimeMs", System.currentTimeMillis())
+                            if(canRemote&&browserDeviceSession(session)?.guestMinutes==0&&context?.let{AdvancedPrefs.get(it).profile==HayalProfile.MAIN}==true)
+                                currentPublicFocus(ui.page)?.let{snapshot.put("focusCode",it)}
                             if (canViewPlayer) {
                                 val playback = playerStatus
                                 snapshot.put("title", playback.title).put("kind", playback.kind)
@@ -1291,10 +1362,11 @@ internal object HayTvPhoneRemote {
         deviceSessions.values.forEach { it.closeLive() }
         deviceSessions.clear()
         layoutQueue.clear()
+        watchQueue.clear()
         lastCommandAt = 0L
         screenSnapshot = null
         screenError = ""
-        focusedElement = ""
+        publicFocus=null
         // The remote server lifecycle is independent of the active Player composition.
         // Player disposal, not QR regeneration, clears its published playback state.
         contentCatalog = emptyList()
@@ -1390,18 +1462,31 @@ internal object HayTvPhoneRemote {
 
     fun updateBookStatus(status:HayCastBookStatusPolicy.Page?){bookStatus=status}
 
-    fun updateLauncherStatus(page: String, themeId: String, playerEnabled: Boolean, bookEnabled: Boolean) {
+    @Synchronized fun updateLauncherStatus(page: String, themeId: String, playerEnabled: Boolean, bookEnabled: Boolean) {
         // Only coarse screen and public theme identifiers are exposed to paired remote users.
         val safePage = when (page) {
             "haytv", "haybook", "haycast", "apps", "settings", "home" -> page
             else -> "other"
         }
         if(safePage!="haybook"||!bookEnabled)bookStatus=null
+        if(launcherStatus.page!=safePage)publicFocus=null
         launcherStatus = HayCastLauncherStatus(safePage, themeId.take(48), playerEnabled, bookEnabled)
     }
 
-    fun publishRemoteFocus(label: String) {
-        focusedElement = label.trim().take(100)
+    /** Never preserve an accessibility node label or arbitrary focused text. */
+    @Synchronized fun publishPublicFocus(section:String,key:String,owner:Any){
+        val code=HayCastPublicFocusPolicy.code(section,key)
+        publicFocus=if(layoutOwnerMode&&code!=null&&HayCastPublicFocusPolicy.visibleOnPage(code,launcherStatus.page))
+            PublicFocusSnapshot(code,owner,android.os.SystemClock.elapsedRealtime())else null
+    }
+    @Synchronized fun clearPublicFocus(owner:Any?=null){
+        if(owner==null||publicFocus?.owner===owner)publicFocus=null
+    }
+    @Suppress("UNUSED_PARAMETER")
+    fun publishRemoteFocus(label:String){clearPublicFocus()}
+    private fun currentPublicFocus(page:String):String?{
+        val snapshot=publicFocus?:return null
+        return snapshot.code.takeIf{layoutOwnerMode&&android.os.SystemClock.elapsedRealtime()-snapshot.updated in 0L..7000L&&HayCastPublicFocusPolicy.visibleOnPage(it,page)}
     }
 
     @Synchronized
@@ -1419,6 +1504,7 @@ internal object HayTvPhoneRemote {
         deviceSessions.values.forEach { it.closeLive() }
         deviceSessions.clear()
         layoutQueue.clear()
+        watchQueue.clear()
     }
 
     @Synchronized
@@ -1687,8 +1773,7 @@ internal object HayTvPhoneRemote {
             activeHashes.add(id)
             if (existing != null) {
                 val hadScreen = SCOPE_SCREEN in existing.scopes
-                existing.scopes = scopes
-                existing.relayExpiresAt = expiresAt
+                synchronized(this){if(existing.scopes!=scopes)revokeWatchQueueGrant(existing);existing.scopes=scopes;existing.relayExpiresAt=expiresAt}
                 if (hadScreen && SCOPE_SCREEN !in scopes) {
                     publishRelaySignal(JSONObject().put("phoneHash", id).put("kind", "ice")
                         .put("signal", JSONObject().put("type", "viewer_disconnected")))
@@ -1716,10 +1801,10 @@ internal object HayTvPhoneRemote {
             .forEach { device -> device.relayTokenHash?.let(::removeRevokedRelayDevice) }
     }
 
-    fun removeRevokedRelayDevice(hash: String) {
+    @Synchronized fun removeRevokedRelayDevice(hash: String) {
         if (!hash.matches(Regex("[a-f0-9]{64}"))) return
         deviceSessions.values.filter { it.isRelay && it.relayTokenHash == hash }
-            .forEach { deviceSessions.remove(it.id, it) }
+            .forEach { if(deviceSessions.remove(it.id,it))revokeWatchQueueGrant(it) }
         // Authorization revocation also terminates an already-established peer-to-peer stream.
         publishRelaySignal(JSONObject().put("phoneHash", hash).put("kind", "ice")
             .put("signal", JSONObject().put("type", "viewer_disconnected")))
@@ -1750,6 +1835,7 @@ internal object HayTvPhoneRemote {
         device.notificationReadLease.clear()
         revokeLayoutGrant(device)
         device.mediaResumeGrant=null
+        revokeWatchQueueGrant(device)
         device.scopes = cleanScopes
         if (removedScreen) {
             device.closeLive()

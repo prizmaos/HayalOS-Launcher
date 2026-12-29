@@ -298,7 +298,15 @@ fun FocusBox(
             if (focusRequester != null) HayalFocusHub.unregisterRequester(activeSection, stableFocusKey, focusRequester)
         }
     }
-    val focused = actualFocus && isInteractive && androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    val focusWindowActive=androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    val publicFocusOwner=remember{Any()}
+    DisposableEffect(publicFocusOwner){onDispose{HayTvPhoneRemote.clearPublicFocus(publicFocusOwner)}}
+    LaunchedEffect(actualFocus,focusWindowActive,activeSection,focusKey,visible,enabled){
+        if(actualFocus&&focusWindowActive&&visible&&enabled){
+            while(true){HayTvPhoneRemote.publishPublicFocus(activeSection,focusKey,publicFocusOwner);kotlinx.coroutines.delay(2000L)}
+        }else HayTvPhoneRemote.clearPublicFocus(publicFocusOwner)
+    }
+    val focused = actualFocus && isInteractive && focusWindowActive
     val television = LocalConfiguration.current.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION || LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
     // Compose's focus target already scrolls its ancestors into view. A second animated request races D-pad navigation.
     val interactionSource = remember { MutableInteractionSource() }
@@ -498,6 +506,7 @@ fun FocusBox(
                 if(motionTracker!=null&&motionLease!=null){
                     if(nowFocused)motionTracker.gain(motionLease,region,motionLease.bounds)else motionTracker.release(motionLease)
                 }
+                if(nowFocused&&focusWindowActive)HayTvPhoneRemote.publishPublicFocus(activeSection,focusKey,publicFocusOwner)else HayTvPhoneRemote.clearPublicFocus(publicFocusOwner)
                 if (nowFocused) {
                     HayalFocusHub.rememberItem(activeSection, stableFocusKey, focusIndex, contentId, visible)
                 } else {

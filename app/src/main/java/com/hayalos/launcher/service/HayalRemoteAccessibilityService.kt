@@ -523,13 +523,10 @@ class HayalRemoteAccessibilityService : AccessibilityService() {
             } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 refreshPasswordFocus()
             }
-            val label = if (sensitive || passwordFieldFocused) {
-                "Parola alanı"
-            } else {
-                val text = node?.text?.toString().orEmpty().ifBlank { node?.contentDescription?.toString().orEmpty() }
-                text.ifBlank { node?.className?.toString()?.substringAfterLast('.')?.take(48).orEmpty() }
-            }
-            HayTvPhoneRemote.publishRemoteFocus(label)
+            // The service never extracts or publishes a focused node's text,
+            // description, class, password field label or another app's UI.
+            // Only real fixed HayalOS Compose public controls publish focus codes.
+            if(sensitive||passwordFieldFocused||foregroundPackageName!=packageName)HayTvPhoneRemote.clearPublicFocus()
         } finally {
             runCatching { node?.recycle() }
         }
@@ -538,6 +535,7 @@ class HayalRemoteAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        HayTvPhoneRemote.clearPublicFocus()
         connected = false
         activeService = null
         forceStopJob?.cancel()
