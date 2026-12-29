@@ -460,7 +460,49 @@ internal object HayTvPhoneRemote {
                                     receipt.completedAt?.let { row.put("completedAt", it) }
                                     completed.put(row)
                                 }
-                                newFixedLengthResponse(Response.Status.OK, "application/json", JSONObject().put("ok", true).put("active", active).put("completed", completed).toString()).apply { addHeader("Cache-Control", "no-store") }
+                                val history=JSONArray()
+                                store.transferHistory(owner).forEach{event->history.put(JSONObject().put("id",event.id)
+                                    .put("state",event.state).put("category",event.category).put("bytes",event.bytes)
+                                    .put("outgoing",event.outgoing).put("at",event.at))}
+                                if(!isAuthorized(session,SCOPE_MEDIA)||transferOwner(session)!=owner)
+                                    newFixedLengthResponse(Response.Status.FORBIDDEN,"application/json","{\"ok\":false}").apply{addHeader("Cache-Control","no-store")}
+                                else newFixedLengthResponse(Response.Status.OK, "application/json", JSONObject().put("ok", true).put("active", active).put("completed", completed).put("history",history).toString()).apply { addHeader("Cache-Control", "no-store") }
+                            }
+                        }
+                    }
+                    path == "/transfer/ack" && session.method == Method.POST -> {
+                        fun reply(status:Response.Status,body:JSONObject)=newFixedLengthResponse(status,"application/json",body.toString()).apply{addHeader("Cache-Control","no-store")}
+                        if(!isExpectedHost(session)||!isSameOrigin(session)||!isAuthorized(session,SCOPE_MEDIA))reply(Response.Status.FORBIDDEN,JSONObject().put("ok",false))
+                        else if(!allowCommand())reply(Response.Status.SERVICE_UNAVAILABLE,JSONObject().put("ok",false))
+                        else try{
+                            require((session.headers["content-length"]?.toLongOrNull()?:0L) in 1L..512L&&session.headers["content-type"]?.substringBefore(';')?.trim()?.equals("application/json",true)==true)
+                            val fields=HashMap<String,String>();session.parseBody(fields)
+                            val text=fields["postData"].orEmpty();require(text.length in 1..512)
+                            val body=JSONObject(text);require(body.length()==3&&body.opt("id") is String&&body.opt("state") is String)
+                            val size=body.opt("bytes");require(size is Int||size is Long)
+                            val owner=transferOwner(session)
+                            val store=transferStore?:error("Dosya aktarım alanı hazır değil.")
+                            val id=body.getString("id");val state=body.getString("state")
+                            require(id.matches(Regex("[a-f0-9]{32}"))&&owner.isNotBlank())
+                            if(!isAuthorized(session,SCOPE_MEDIA)||transferOwner(session)!=owner)reply(Response.Status.FORBIDDEN,JSONObject().put("ok",false))
+                            else if(store.acknowledgeDownload(id,owner,body.getLong("bytes"),state))reply(Response.Status.OK,JSONObject().put("ok",true).put("state",state))
+                            else reply(Response.Status.BAD_REQUEST,JSONObject().put("ok",false))
+                        }catch(_:Exception){reply(Response.Status.BAD_REQUEST,JSONObject().put("ok",false))}
+                    }
+                    path == "/transfer/probe" && session.method == Method.GET -> {
+                        fun reply(status:Response.Status,body:JSONObject)=newFixedLengthResponse(status,"application/json",body.toString()).apply{addHeader("Cache-Control","no-store")}
+                        if(!isExpectedHost(session)||!isAuthorized(session,SCOPE_MEDIA))reply(Response.Status.FORBIDDEN,JSONObject().put("ok",false))
+                        else if(!allowCommand())reply(Response.Status.SERVICE_UNAVAILABLE,JSONObject().put("ok",false))
+                        else{
+                            val id=session.parameters["id"]?.firstOrNull().orEmpty()
+                            val owner=transferOwner(session);val store=transferStore;val app=context?.applicationContext
+                            val file=store?.completedFileById(id)?.takeIf{store.ownedBy(id,owner)}
+                            if(file==null||app==null||store==null)reply(Response.Status.NOT_FOUND,JSONObject().put("ok",false))
+                            else{
+                                val report=HayCastMediaCompatibility.inspect(app,file,store.mimeOf(id))
+                                if(!isAuthorized(session,SCOPE_MEDIA)||transferOwner(session)!=owner||!store.ownedBy(id,owner))
+                                    reply(Response.Status.FORBIDDEN,JSONObject().put("ok",false))
+                                else reply(Response.Status.OK,report)
                             }
                         }
                     }
