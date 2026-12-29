@@ -141,6 +141,7 @@ class AdvancedPrefs(context: Context) {
         return (dataStoreValues["pin_lock_seconds"] as? Int ?: p.getInt("pin_lock_seconds", 30)).coerceIn(15, 120)
     }
     fun changePinPolicy(maxAttempts: Int = pinMaxAttempts(), lockSeconds: Int = pinLockSeconds()) {
+        if (profile != HayalProfile.MAIN) return
         val attempts = maxAttempts.coerceIn(3, 10)
         val seconds = lockSeconds.coerceIn(15, 120)
         dataStoreValues = dataStoreValues + mapOf("pin_max_attempts" to attempts, "pin_lock_seconds" to seconds)
@@ -310,6 +311,7 @@ class AdvancedPrefs(context: Context) {
     fun allowedPackages(): Set<String> = (dataStoreValues["child_allowed"] as? Set<*>)?.filterIsInstance<String>()?.toSet() ?: p.getStringSet("child_allowed", emptySet())?.toSet() ?: emptySet()
 
     fun toggleAllowed(pkg: String) {
+        if (profile != HayalProfile.MAIN) return
         if (!Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+").matches(pkg)) return
         val set = allowedPackages().toMutableSet()
         if (!set.add(pkg)) set.remove(pkg)
@@ -339,6 +341,7 @@ class AdvancedPrefs(context: Context) {
     }
 
     fun toggleChildCategory(category: String) {
+        if (profile != HayalProfile.MAIN) return
         if (category !in childBlockedPackageGroups) return
         val next = !childCategoryBlocked(category)
         dataStoreValues = dataStoreValues + ("child_block_$category" to next)
@@ -768,6 +771,7 @@ fun performRemoteAction(
 
 @Composable
 fun AdvancedCenterPage(ui: UiCtx, all: List<TvApp>, onBack: () -> Unit, initialSection: Int = 0) {
+    if(!ui.store.mayManageLibrary()){RestrictedProfileSettings(ui,onBack);return}
     val ctx = LocalContext.current
     val advanced = remember { AdvancedPrefs.get(ctx) }
     val settingsRepository = remember { HayalSettingsRepository(ctx) }
@@ -797,7 +801,7 @@ fun AdvancedCenterPage(ui: UiCtx, all: List<TvApp>, onBack: () -> Unit, initialS
     var newPin by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf("") }
     val exportBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) {
+        if (uri != null && ui.store.mayManageLibrary()) {
             val saved = runCatching {
                 ctx.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(HayalBackup.create(ctx)) } ?: error("Dosya açılamadı")
                 true
@@ -806,7 +810,7 @@ fun AdvancedCenterPage(ui: UiCtx, all: List<TvApp>, onBack: () -> Unit, initialS
         }
     }
     val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
+        if (uri != null && ui.store.mayManageLibrary()) {
             val restored = runCatching {
                 val json = ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: error("Dosya okunamadı")
                 HayalBackup.restore(ctx, json)
@@ -1043,7 +1047,7 @@ fun AdvancedCenterPage(ui: UiCtx, all: List<TvApp>, onBack: () -> Unit, initialS
             )
             TvTextEditActions(remoteSearchQuery, onValueChange = { remoteSearchQuery = it })
         }
-        SettingsList(visibleRows, Modifier.weight(1f))
+        SettingsList(visibleRows.map { row -> row.copy(onClick={if(ui.store.mayManageLibrary())row.onClick()}) }, Modifier.weight(1f))
     }
 
     if (captureRemoteKey) RemoteKeyCaptureDialog(advanced) { captureRemoteKey = false }

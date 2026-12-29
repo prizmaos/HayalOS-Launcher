@@ -350,6 +350,8 @@ class Cfg(private val p: SharedPreferences, private val settings: HayalSettingsR
 /** Favoriler, gizli uygulamalar ve kullanım sayaçları. */
 internal const val LIBRARY_STATE_INITIALIZED = "library_state_initialized_v2"
 class Store(private val p: SharedPreferences, context: Context, private val db: AppUsageDao? = HayalDatabase.get(context).appUsage(), private val migrateLegacy: Boolean = true) {
+    private val appContext = context.applicationContext
+    internal fun mayManageLibrary(): Boolean = LauncherProfilePolicy.owner(AdvancedPrefs.get(appContext).profile, guestMode)
     // One latest-state queue prevents older async Room writes from winning a race.
     private val libraryWrites = Channel<List<AppUsageEntity>>(Channel.CONFLATED)
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -485,17 +487,20 @@ class Store(private val p: SharedPreferences, context: Context, private val db: 
     }
 
     fun toggleAppWidget(pkg: String) {
+        if (!mayManageLibrary()) return
         appWidgets = if (pkg in appWidgets) appWidgets - pkg else appWidgets + pkg
         p.edit().putStringSet("app_widgets", appWidgets.toSet()).apply()
     }
 
     fun toggleDock(pkg: String) {
+        if (!mayManageLibrary()) return
         dock = if (pkg in dock) dock - pkg else dock + pkg
         p.edit().putString("dock", dock.joinToString(",")).apply()
         persistRoom()
     }
 
     fun moveDock(pkg: String, delta: Int) {
+        if (!mayManageLibrary()) return
         val i = dock.indexOf(pkg); val j = i + delta
         if (i < 0 || j < 0 || j >= dock.size) return
         val m = dock.toMutableList(); m[i] = m[j].also { m[j] = m[i] }
@@ -504,15 +509,17 @@ class Store(private val p: SharedPreferences, context: Context, private val db: 
         persistRoom()
     }
 
-    fun clearDock() { dock = emptyList(); p.edit().putString("dock", "").apply(); persistRoom() }
+    fun clearDock() { if (!mayManageLibrary()) return; dock = emptyList(); p.edit().putString("dock", "").apply(); persistRoom() }
 
     fun rename(pkg: String, name: String) {
+        if (!mayManageLibrary()) return
         if (name.isBlank()) { names.remove(pkg); p.edit().remove("name.$pkg").apply() }
         else { names[pkg] = name.trim(); p.edit().putString("name.$pkg", name.trim()).apply() }
         persistRoom()
     }
 
     fun assignAppGroup(pkg: String, group: String) {
+        if (!mayManageLibrary()) return
         val normalized = group.trim().take(28)
         if (normalized.isBlank()) { appGroups.remove(pkg); p.edit().remove("app_group.$pkg").apply() }
         else { appGroups[pkg] = normalized; p.edit().putString("app_group.$pkg", normalized).apply() }
@@ -520,7 +527,7 @@ class Store(private val p: SharedPreferences, context: Context, private val db: 
 
     /** Atomic opt-in assignment; never modifies a manual group, folder, hidden app or guest data. */
     internal fun applySuggestedAppGroups(proposals: Map<String, String>): Boolean {
-        if (guestMode || !AppAutoGroupPolicy.canApply(proposals, appGroups, appFolders, hidden.toSet())) return false
+        if (!mayManageLibrary() || !AppAutoGroupPolicy.canApply(proposals, appGroups, appFolders, hidden.toSet())) return false
         val editor = p.edit()
         proposals.forEach { (pkg, group) -> editor.putString("app_group.$pkg", group) }
         if (!editor.commit()) return false
@@ -529,6 +536,7 @@ class Store(private val p: SharedPreferences, context: Context, private val db: 
     }
 
     fun renameAppGroup(oldName: String, newName: String) {
+        if (!mayManageLibrary()) return
         val old = oldName.trim()
         val normalized = newName.trim().take(28)
         if (old.isBlank() || normalized.isBlank()) return
@@ -539,6 +547,7 @@ class Store(private val p: SharedPreferences, context: Context, private val db: 
     }
 
     fun createAppFolder(name: String): Boolean {
+        if (!mayManageLibrary()) return false
         val normalized = name.trim().take(32)
         if (normalized.isBlank() || appFolderNames.any { it.equals(normalized, true) }) return false
         appFolderNames = appFolderNames + normalized
@@ -547,6 +556,7 @@ class Store(private val p: SharedPreferences, context: Context, private val db: 
     }
 
     fun assignAppFolder(pkg: String, folder: String) {
+        if (!mayManageLibrary()) return
         val normalized = folder.trim().take(32)
         if (normalized.isBlank()) {
             appFolders.remove(pkg)
@@ -559,6 +569,7 @@ class Store(private val p: SharedPreferences, context: Context, private val db: 
     }
 
     fun renameAppFolder(oldName: String, newName: String) {
+        if (!mayManageLibrary()) return
         val old = oldName.trim()
         val normalized = newName.trim().take(32)
         if (old.isBlank() || normalized.isBlank()) return
@@ -571,6 +582,7 @@ class Store(private val p: SharedPreferences, context: Context, private val db: 
     }
 
     fun removeAppFolder(folderName: String) {
+        if (!mayManageLibrary()) return
         val folder = folderName.trim()
         if (folder.isBlank()) return
         appFolders.filterValues { it == folder }.keys.toList().forEach { pkg ->
@@ -600,20 +612,27 @@ class Store(private val p: SharedPreferences, context: Context, private val db: 
     }
 
     fun toggleFav(pkg: String) {
+        if (!mayManageLibrary()) return
         favorites = if (pkg in favorites) favorites - pkg else favorites + pkg
         p.edit().putStringSet("fav", favorites.toSet()).apply()
         persistRoom()
     }
 
     fun toggleHidden(pkg: String) {
+        if (!mayManageLibrary()) return
         hidden = if (pkg in hidden) hidden - pkg else hidden + pkg
         p.edit().putStringSet("hidden", hidden.toSet()).apply()
         persistRoom()
     }
 
     fun recordLaunch(pkg: String) {
-        // Misafir profilinde uygulama kullanım geçmişi hiçbir depoya yazılmaz.
+        // Owner history must never mingle with a child or guest session.
         if (guestMode) return
+        when (AdvancedPrefs.get(appContext).profile) {
+            HayalProfile.GUEST -> return
+            HayalProfile.CHILD -> { ChildAppHistoryStore.record(appContext,pkg); return }
+            HayalProfile.MAIN -> Unit
+        }
         val count = (counts[pkg] ?: 0) + 1
         val now = System.currentTimeMillis()
         counts[pkg] = count; last[pkg] = now
@@ -622,6 +641,7 @@ class Store(private val p: SharedPreferences, context: Context, private val db: 
     }
 
     fun clearAppUsage(pkg: String) {
+        if (!mayManageLibrary()) return
         counts.remove(pkg)
         last.remove(pkg)
         p.edit().remove("cnt.$pkg").remove("last.$pkg").apply()
@@ -629,6 +649,7 @@ class Store(private val p: SharedPreferences, context: Context, private val db: 
     }
 
     fun clearUsage() {
+        if (!mayManageLibrary()) return
         val e = p.edit()
         counts.keys.forEach { e.remove("cnt.$it") }
         last.keys.forEach { e.remove("last.$it") }
@@ -638,6 +659,7 @@ class Store(private val p: SharedPreferences, context: Context, private val db: 
     }
 
     fun resetAll() {
+        if (!mayManageLibrary()) return
         favorites = emptySet(); hidden = emptySet(); dock = emptyList(); appWidgets = emptySet()
         counts.clear(); last.clear(); names.clear()
         appGroups.clear(); appFolders.clear(); appFolderNames = emptySet()
@@ -646,6 +668,7 @@ class Store(private val p: SharedPreferences, context: Context, private val db: 
     }
 
     fun clearFavorites() {
+        if (!mayManageLibrary()) return
         favorites = emptySet()
         p.edit().putStringSet("fav", emptySet()).apply()
         persistRoom()

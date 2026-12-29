@@ -160,6 +160,8 @@ import kotlin.math.sin
 val TrLocale = Locale("tr")
 
 fun orderApps(list: List<TvApp>, cfg: Cfg, store: Store): List<TvApp> {
+    // Non-owner sessions must not infer the owner's favorites or usage order.
+    if (!store.mayManageLibrary()) return list.sortedWith(compareBy<TvApp> { it.originalLabel.lowercase(TrLocale) }.thenBy { it.pkg })
     val sorted = when (cfg.sort.intValue.coerceIn(0, 6)) {
         1 -> list.sortedWith(compareByDescending<TvApp> { store.counts[it.pkg] ?: 0 }.thenBy { it.label.lowercase(TrLocale) })
         2 -> list.sortedWith(compareByDescending<TvApp> { store.last[it.pkg] ?: 0L }.thenBy { it.label.lowercase(TrLocale) })
@@ -417,6 +419,10 @@ fun AppSheet(
     onInfo: () -> Unit, onRemove: () -> Unit, onAppearance: () -> Unit
 ) {
     val appSheetContext=LocalContext.current
+    if (!store.mayManageLibrary()) {
+        RestrictedAppSheet(app,store,onDismiss,onOpen)
+        return
+    }
     var showCompatibility by remember(app.pkg){mutableStateOf(false)}
     if(showCompatibility){
         HayalAppCompatibilityDialog(appSheetContext,app){showCompatibility=false}
@@ -452,7 +458,7 @@ fun AppSheet(
                 GlassButton("← Sola taşı", Icons.Rounded.Apps, Modifier.weight(1f)) { store.moveDock(app.pkg, -1) }
                 GlassButton("Sağa taşı →", Icons.Rounded.Apps, Modifier.weight(1f)) { store.moveDock(app.pkg, 1) }
             }
-            GlassButton("Görünümü özelleştir", Icons.Rounded.Edit, Modifier.fillMaxWidth(), onClick = onAppearance)
+            GlassButton("Görünümü özelleştir", Icons.Rounded.Edit, Modifier.fillMaxWidth(), onClick = { if(store.mayManageLibrary())onAppearance() })
             Text("UYGULAMA GRUBU", color = Ink.muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
             listOf("Sosyal", "Medya", "Oyunlar", "Araçlar", "Eğitim", "Diğer").chunked(2).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -477,11 +483,11 @@ fun AppSheet(
                 onDismiss()
             }
             if (app.pkg in store.appFolders) GlassButton("Klasörden çıkar", Icons.Rounded.Delete, Modifier.fillMaxWidth()) { store.assignAppFolder(app.pkg, ""); onDismiss() }
-            GlassButton("Yeniden adlandır", Icons.Rounded.Edit, Modifier.fillMaxWidth(), onClick = onRename)
+            GlassButton("Yeniden adlandır", Icons.Rounded.Edit, Modifier.fillMaxWidth(), onClick = { if(store.mayManageLibrary())onRename() })
             GlassButton(if (hidden) "Göster" else "Gizle", if (hidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, Modifier.fillMaxWidth()) { store.toggleHidden(app.pkg); onDismiss() }
             if(HayalAppCompatibility.allowed(appSheetContext))GlassButton("Uyumluluk ve teknik bilgi",Icons.Rounded.Info,Modifier.fillMaxWidth()){showCompatibility=true}
-            GlassButton("Uygulama bilgisi", Icons.Rounded.Info, Modifier.fillMaxWidth(), onClick = onInfo)
-            GlassButton("Kaldır (sistem ekranı)", Icons.Rounded.Delete, Modifier.fillMaxWidth(), onClick = onRemove)
+            GlassButton("Uygulama bilgisi", Icons.Rounded.Info, Modifier.fillMaxWidth(), onClick = { if(store.mayManageLibrary())onInfo() })
+            GlassButton("Kaldır (sistem ekranı)", Icons.Rounded.Delete, Modifier.fillMaxWidth(), onClick = { if(store.mayManageLibrary())onRemove() })
         }
     }
     if (customGroupDialog) {
@@ -580,6 +586,10 @@ val AppTabs = listOf("Tümü", "Film & Dizi", "TV & Canlı", "Oyun", "Müzik", "
 @Composable
 fun AppsPage(ui: UiCtx, all: List<TvApp>, initialTab: String, onBack: () -> Unit) {
     val cfg = ui.cfg; val store = ui.store
+    if (!store.mayManageLibrary()) {
+        RestrictedAppsPage(ui,all,onBack)
+        return
+    }
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val compactLayout = configuration.screenWidthDp < 760 || configuration.screenHeightDp < 400
     val shortLayout = configuration.screenHeightDp < 420
@@ -587,7 +597,9 @@ fun AppsPage(ui: UiCtx, all: List<TvApp>, initialTab: String, onBack: () -> Unit
     val htmlAppColumns=if(htmlAppLayout==PremiumHomeLayout.TERRA)3 else if(htmlAppLayout.htmlReference)4 else 0
     val htmlCardStyle=ThemeElementAppearancePrefs.get(LocalContext.current,LocalTheme.current.id,"html.cards")
     val htmlAppTileHeight=(configuration.screenHeightDp*(if(htmlAppLayout==PremiumHomeLayout.TERRA)175f else 271f)/720f*(if(htmlCardStyle.width>2)1.15f else 1f)).dp.coerceAtLeast(90.dp)
-    val layoutPrefs = LocalContext.current.getSharedPreferences("hayalos_app_center_layout", Context.MODE_PRIVATE)
+    val layoutContext = LocalContext.current
+    val appLayoutTheme = LocalTheme.current.id
+    val appLayoutProfile = HayalProfile.MAIN
     val iconSizes = listOf(36, 44, 52, 60)
     val gridSizes = listOf(100, 116, 132, 148)
     val appIconDp = iconSizes[cfg.appIconSize.intValue.coerceIn(0, iconSizes.lastIndex)].dp
@@ -596,8 +608,10 @@ fun AppsPage(ui: UiCtx, all: List<TvApp>, initialTab: String, onBack: () -> Unit
     var appQuery by rememberSaveable { mutableStateOf("") }
     var showAppSearch by rememberSaveable { mutableStateOf(false) }
     var htmlAppTools by rememberSaveable(htmlAppLayout.name){mutableStateOf(!htmlAppLayout.htmlReference)}
-    var listMode by rememberSaveable { mutableStateOf(layoutPrefs.getBoolean("list_mode", false)) }
-    var showGroupShelf by rememberSaveable { mutableStateOf(layoutPrefs.getBoolean("groups_visible", !shortLayout&&!htmlAppLayout.htmlReference)) }
+    var listMode by remember(appLayoutTheme) { mutableStateOf(AppCenterLayoutStore.read(layoutContext,appLayoutProfile,appLayoutTheme,"list_mode",false)) }
+    var showGroupShelf by remember(appLayoutTheme) { mutableStateOf(AppCenterLayoutStore.read(layoutContext,appLayoutProfile,appLayoutTheme,"groups_visible",!shortLayout&&!htmlAppLayout.htmlReference)) }
+    fun toggleListMode(){if(store.mayManageLibrary()&&AppCenterLayoutStore.save(layoutContext,appLayoutProfile,appLayoutTheme,"list_mode",!listMode))listMode=!listMode}
+    fun toggleGroupShelf(){if(store.mayManageLibrary()&&AppCenterLayoutStore.save(layoutContext,appLayoutProfile,appLayoutTheme,"groups_visible",!showGroupShelf))showGroupShelf=!showGroupShelf}
     var groupPicker by rememberSaveable { mutableStateOf(false) }
     var showAutoGroups by rememberSaveable { mutableStateOf(false) }
     var bulkApps by remember { mutableStateOf(false) }
@@ -611,6 +625,7 @@ fun AppsPage(ui: UiCtx, all: List<TvApp>, initialTab: String, onBack: () -> Unit
     val groups = store.appGroups.values.distinct().sorted()
     val baseCustomTabs = groups.map { "Grup:$it" } + folders.map { "Klasör:$it" }
     fun openGroupEditor(choice: String = "") {
+        if (!store.mayManageLibrary()) return
         editTab = choice
         groupDraft = choice.substringAfter(":", "")
         memberQuery = ""
@@ -822,7 +837,7 @@ fun AppsPage(ui: UiCtx, all: List<TvApp>, initialTab: String, onBack: () -> Unit
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Rounded.Dashboard, null, tint = homeInk(LocalTheme.current), modifier = Modifier.size(16.dp))
                     Text("Gruplarım / Klasörler", color = homeInk(LocalTheme.current), fontSize = if (compactLayout) 12.sp else 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
-                    GlassButton(if (showGroupShelf) "Gizle" else "Göster", Icons.Rounded.Visibility) { showGroupShelf = !showGroupShelf; layoutPrefs.edit().putBoolean("groups_visible", showGroupShelf).apply() }
+                    GlassButton(if (showGroupShelf) "Gizle" else "Göster", Icons.Rounded.Visibility) { toggleGroupShelf() }
                     GlassButton(if (customTabs.isNotEmpty()) "Düzenle" else "Gruplar", Icons.Rounded.Edit) { groupPicker = true }
                     GlassButton("Yeni grup", Icons.Rounded.Add) { openGroupEditor() }
                 }
@@ -854,8 +869,8 @@ fun AppsPage(ui: UiCtx, all: List<TvApp>, initialTab: String, onBack: () -> Unit
         }
         if(htmlAppTools||!htmlAppLayout.htmlReference)Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${if (tab == "Tümü") "Tüm uygulamalar" else tab.substringAfter(":")} (${list.size})", color = homeInk(LocalTheme.current), fontSize = if (compactLayout) 12.sp else 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
-            if(htmlAppLayout.htmlReference&&tab=="Tümü")GlassButton(if(showGroupShelf)"Grupları gizle" else "Grupları göster",Icons.Rounded.Dashboard){showGroupShelf=!showGroupShelf;layoutPrefs.edit().putBoolean("groups_visible",showGroupShelf).apply()}
-            GlassButton(if (listMode) "Liste" else "Izgara", Icons.Rounded.Apps, selected = listMode) { listMode = !listMode; layoutPrefs.edit().putBoolean("list_mode", listMode).apply() }
+            if(htmlAppLayout.htmlReference&&tab=="Tümü")GlassButton(if(showGroupShelf)"Grupları gizle" else "Grupları göster",Icons.Rounded.Dashboard){toggleGroupShelf()}
+            GlassButton(if (listMode) "Liste" else "Izgara", Icons.Rounded.Apps, selected = listMode) { toggleListMode() }
         }
         if (list.isEmpty() && shortcuts.isEmpty()) {
             val emptyTitle = when {
@@ -1000,6 +1015,13 @@ fun AppsPage(ui: UiCtx, all: List<TvApp>, initialTab: String, onBack: () -> Unit
             text = {
                 Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     GlassButton("Yeni grup oluştur", Icons.Rounded.Add, Modifier.fillMaxWidth()) { openGroupEditor() }
+                    GlassButton("Tema düzenini sıfırla",Icons.Rounded.Refresh,Modifier.fillMaxWidth()){
+                        if(store.mayManageLibrary()&&AppCenterLayoutStore.reset(layoutContext,appLayoutProfile,appLayoutTheme)){
+                            listMode=AppCenterLayoutStore.read(layoutContext,appLayoutProfile,appLayoutTheme,"list_mode",false)
+                            showGroupShelf=AppCenterLayoutStore.read(layoutContext,appLayoutProfile,appLayoutTheme,"groups_visible",!shortLayout&&!htmlAppLayout.htmlReference)
+                            groupPicker=false
+                        }
+                    }
                     if(!store.guestMode&&AdvancedPrefs.get(appContext).profile==HayalProfile.MAIN)GlassButton("Toplu uygulama düzenle",Icons.Rounded.DoneAll,Modifier.fillMaxWidth()){groupPicker=false;bulkApps=true}
                     if (!store.guestMode && AdvancedPrefs.get(appContext).profile == HayalProfile.MAIN) GlassButton("Akıllı gruplandırma", Icons.Rounded.Apps, Modifier.fillMaxWidth()) { groupPicker = false; showAutoGroups = true }
                     if(mayStyleCategory&&customTabs.size>1)GlassButton("Kategori sırası",Icons.Rounded.SwapVert,Modifier.fillMaxWidth()){
@@ -1061,6 +1083,7 @@ fun AppsPage(ui: UiCtx, all: List<TvApp>, initialTab: String, onBack: () -> Unit
             }
         }, confirmButton = {
             TextButton(enabled = name.isNotBlank() && !duplicate, onClick = {
+                if (!store.mayManageLibrary()) return@TextButton
                 if (isLegacyGroup) {
                     if (name != oldName) store.renameAppGroup(oldName, name)
                     store.appGroups.filterValues { it == name }.keys.toList().filterNot { it in selectedMembers }.forEach { store.assignAppGroup(it, "") }
@@ -1088,6 +1111,7 @@ fun AppsPage(ui: UiCtx, all: List<TvApp>, initialTab: String, onBack: () -> Unit
         AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Grubu sil?") },
             text = { Text("Yalnızca grup kaldırılır. Cihazdaki uygulamalar silinmez.") },
             confirmButton = { TextButton(onClick = {
+                if (!store.mayManageLibrary()) return@TextButton
                 val name = editTab.substringAfter(":")
                 if (editTab.startsWith("Grup:")) store.appGroups.filterValues { it == name }.keys.toList().forEach { store.assignAppGroup(it, "") }
                 else store.removeAppFolder(name)
@@ -1133,6 +1157,7 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf(RecentAppPolicy.Sort.LAST_USED.name) }
     var toolsExpanded by rememberSaveable { mutableStateOf(false) }
+    var showUsageReport by remember { mutableStateOf(false) }
     var operationBusy by remember { mutableStateOf(false) }
     var lastOperation by remember { mutableStateOf("") }
     var pendingManualTarget by remember { mutableStateOf<Pair<String,String>?>(null) }
@@ -1210,7 +1235,7 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
         if (!managementAllowed) {
             closeTarget=null;toolsTarget=null;restartTarget=null;freezeTarget=null;closeAllDialog=false
             multiSelect=false;selectedPackages=emptySet();batchSnapshot=emptyList();exportTarget=null;bridgeHelp=false
-            pendingManualTarget=null;lastOperation="";preparedPackage?.folder?.deleteRecursively();preparedPackage=null
+            pendingManualTarget=null;lastOperation="";preparedPackage?.folder?.deleteRecursively();preparedPackage=null;showUsageReport=false
         }
     }
 
@@ -1369,6 +1394,7 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
         }
     }
 
+    if(showUsageReport&&managementAllowed)AppUsageReportDialog(ui,managedApps){showUsageReport=false}
     CompositionLocalProvider(LocalFocusSection provides "recent") {
         Column(Modifier.fillMaxSize().background(homeBackgroundBrush(theme)).padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PageHeader("Açık pencereler ve uygulamalar", if (!managementAllowed) "Kişisel geçmiş ve yönetim korumalı" else "${runningApps.size} süreç görüldü • ${recentApps.size} son kullanım", onBack)
@@ -1389,6 +1415,7 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
                 }
                 LazyRow(Modifier.fillMaxWidth().focusGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item { GlassButton("Sistem pencereleri", Icons.Rounded.Dashboard, enabled = !operationBusy) { systemRecents() } }
+                    item { GlassButton("Kullanım raporu",Icons.Rounded.Info,enabled=!operationBusy){if(managementNow())showUsageReport=true} }
                     item { GlassButton("Ara", Icons.Rounded.Search, selected = searchOpen, enabled = !operationBusy) { searchOpen = !searchOpen;if(searchOpen)toolsExpanded=false else query="" } }
                     item { GlassButton("Sırala • "+(RecentAppPolicy.Sort.entries.firstOrNull { it.name==sort }?:RecentAppPolicy.Sort.LAST_USED).label, Icons.Rounded.SwapVert, enabled = !operationBusy) {
                         val index=RecentAppPolicy.Sort.entries.indexOfFirst { it.name==sort }.coerceAtLeast(0)
@@ -2072,6 +2099,7 @@ private fun CCTile(title: String, sub: String, icon: androidx.compose.ui.graphic
 
 @Composable
 fun ControlCenterPage(ui: UiCtx, onBack: () -> Unit) {
+    if(!ui.store.mayManageLibrary()){RestrictedProfileSettings(ui,onBack);return}
     val ctx = LocalContext.current
     val s = ui.live.stats
     CompositionLocalProvider(LocalFocusSection provides "control") {
@@ -2131,6 +2159,7 @@ private fun backupJson(ctx: Context): String {
 }
 
 fun exportBackup(ctx: Context): String? = try {
+    require(AdvancedPrefs.get(ctx).profile == HayalProfile.MAIN)
     val file = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "hayalos-backup.json")
     file.writeText(backupJson(ctx))
     file.absolutePath
@@ -2393,6 +2422,7 @@ internal val HAYALOS_SETTINGS_GROUPS = listOf(
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, onBack: () -> Unit) {
+    if (!ui.store.mayManageLibrary()) { RestrictedProfileSettings(ui,onBack); return }
     val ctx = LocalContext.current
     val c = ui.cfg
     val store = ui.store
@@ -2435,9 +2465,11 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
     }
     var jumpTitle by remember { mutableStateOf<String?>(null) }
     var settingQuery by rememberSaveable { mutableStateOf("") }
+    var statusScope by remember { mutableStateOf(SettingsStatusScope.ALL) }
+    LaunchedEffect(settingQuery.isBlank()) { if(settingQuery.isBlank())statusScope=SettingsStatusScope.ALL }
     val quickPaletteQuery=QuickPaletteSettingsQuery.request
     LaunchedEffect(quickPaletteQuery){
-        QuickPaletteSettingsQuery.consume(ctx,quickPaletteQuery)?.let{settingQuery=it}
+        QuickPaletteSettingsQuery.consume(ctx,quickPaletteQuery)?.let{settingQuery=it.take(120)}
     }
 
     var appearanceEditorTarget by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
@@ -2693,7 +2725,7 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
         backupSettingsRevision++
     }
     val backupExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) {
+        if (uri != null && ui.store.mayManageLibrary()) {
             val saved = runCatching {
                 ctx.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(backupJson(ctx)) }
                     ?: error("Dosya oluşturulamadı")
@@ -2702,9 +2734,10 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
         }
     }
     val backupImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
+        if (uri != null && ui.store.mayManageLibrary()) {
             scope.launch {
                 val data=withContext(Dispatchers.IO){runCatching{HayalCloudBackup.readBounded(ctx,uri)}.getOrNull()}
+                if (!ui.store.mayManageLibrary()) return@launch
                 if(data==null)Toast.makeText(ctx,"Yedek dosyası okunamadı.",Toast.LENGTH_LONG).show()
                 else if(HayalCloudBackup.encrypted(data)){cloudPassword="";cloudEncryptedImport=data}
                 else pendingBackupRestore=data
@@ -2774,7 +2807,9 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
     fun dependencyFacts()=SettingsDependencyPolicy.Facts(
         HayalSections.enabled(ctx,"player"),HayalSections.enabled(ctx,"cast"),
         notificationPrefs.getBoolean("heads_up_enabled",true),notificationPrefs.getBoolean("show_body_preview",true),
-        BuildConfig.GOOGLE_DRIVE_OAUTH_CLIENT_ID.isNotBlank()
+        BuildConfig.GOOGLE_DRIVE_OAUTH_CLIENT_ID.isNotBlank(),
+        ctx.getSharedPreferences("hayalos_update",Context.MODE_PRIVATE).getBoolean("auto_check",true),
+        HayalCloudBackup.enabled(ctx)
     )
     fun rawRowsForTab(targetTab: Int): List<SRow> = when (targetTab) {
         0 -> emptyList()
@@ -3293,7 +3328,8 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
                 value=if(reason==null)row.value else "Ön koşul",
                 onClick={
                     val latest=SettingsDependencyPolicy.blockReason(targetTab,row.title,dependencyFacts())
-                    if(latest==null)row.onClick()
+                    if(!ui.store.mayManageLibrary()) Toast.makeText(ctx,"Bu ayar yalnız ana kullanıcı içindir.",Toast.LENGTH_SHORT).show()
+                    else if(latest==null)row.onClick()
                     else Toast.makeText(ctx,latest,Toast.LENGTH_LONG).show()
                 })
         }
@@ -3361,8 +3397,8 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
         val rowPinIds = mutableMapOf<SRow,String>()
         val filteredRows = if (query.isNotEmpty()) {
             val counts = globalIndex.mapNotNull { SettingsPinPolicy.key(it.tabId,it.title) }.groupingBy { it }.eachCount()
-            SettingsCenterStore.filterRows(globalIndex, query, settingsViewMode).map { r ->
-                val visible = SRow("[${r.tabLabel}] " + r.title, r.desc, if(r.value=="Ön koşul")"Ön koşul" else "Ayara git", r.onClick)
+            SettingsCenterStore.filterRows(globalIndex, query, settingsViewMode).filter{statusScope.matches(it.value)}.map { r ->
+                val visible = SRow("[${r.tabLabel}] " + r.title, r.desc, if(r.value=="Ön koşul")"Ön koşul" else if(r.value in setOf("Açık","Kapalı"))r.value+" • Git" else "Ayara git", r.onClick)
                 SettingsPinPolicy.key(r.tabId,r.title)?.takeIf { counts[it] == 1 }?.let { rowPinIds[visible] = it }
                 visible
             }
@@ -3473,7 +3509,7 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
                 }
                 val (settingsSearchEditing, settingsKeyboardGate) = rememberTvKeyboardGate()
                 var settingsSearchFocused by remember { mutableStateOf(false) }
-                androidx.compose.foundation.text.BasicTextField(value=settingQuery,onValueChange={settingQuery=it},readOnly=!settingsSearchEditing,
+                androidx.compose.foundation.text.BasicTextField(value=settingQuery,onValueChange={settingQuery=it.take(120)},readOnly=!settingsSearchEditing,
                     modifier=Modifier.width(if(compact)120.dp else 200.dp).height(40.dp).testTag("settings-search").onFocusChanged{settingsSearchFocused=it.hasFocus}.then(settingsKeyboardGate)
                         .clip(RoundedCornerShape(9.dp)).background(hayalSurfaceBrush(activeTheme,settingsSearchFocused))
                         .border(1.dp,hayalOutline(activeTheme,settingsSearchFocused),RoundedCornerShape(9.dp)).padding(horizontal=9.dp),
@@ -3518,6 +3554,12 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f).fillMaxHeight().testTag("settings-quick-actions")
                 ) {
+                    if(query.isNotBlank())item{
+                        GlassButton("Durum: ${statusScope.label}",Icons.Rounded.Tune,selected=statusScope!=SettingsStatusScope.ALL,modifier=Modifier.height(30.dp)){
+                            val options=SettingsStatusScope.entries
+                            statusScope=options[(options.indexOf(statusScope)+1)%options.size]
+                        }
+                    }
                     item {
                         FocusBox(Modifier.height(30.dp), RoundedCornerShape(8.dp), onClick = {
                             val next = if (settingsViewMode == SettingsViewMode.ADVANCED) SettingsViewMode.BASIC else SettingsViewMode.ADVANCED
@@ -3944,7 +3986,7 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
             text={Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("Ön koşullar sağlanmadığında bağlı ayarlar saklanır, değiştirme işlemi durdurulur. Hazır olması özelliğin şu anda çalıştığını garanti etmez.")
                 cards.forEach{(name,ready)->Text("$name • ${if(ready)"Ön koşul hazır" else "Ön koşul eksik"}")}
-                val blocked=listOf(10,13,18,21).sumOf{id->rawRowsForTab(id).count{SettingsDependencyPolicy.blockReason(id,it.title,f)!=null}}
+                val blocked=listOf(10,12,13,18,21).sumOf{id->rawRowsForTab(id).count{SettingsDependencyPolicy.blockReason(id,it.title,f)!=null}}
                 Text("$blocked bağlı ayar şu anda ön koşul bekliyor.",fontWeight=FontWeight.Bold)
                 TextButton(onClick={showSettingsDependencies=false;ui.go("modules")}){Text("Modül merkezini aç")}
             }},confirmButton={TextButton(onClick={showSettingsDependencies=false}){Text("Kapat")}})
@@ -3959,13 +4001,24 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
         var inspection by remember(backupJsonText) { mutableStateOf<HayalBackup.Inspection?>(null) }
         var inspected by remember(backupJsonText) { mutableStateOf(false) }
         var selectedOptionalSections by remember(backupJsonText) { mutableStateOf<Set<String>>(emptySet()) }
+        var backupImpact by remember(backupJsonText) { mutableStateOf<HayalBackup.Impact?>(null) }
+        var impactReady by remember(backupJsonText) { mutableStateOf(false) }
+        var impactRevision by remember(backupJsonText) { mutableIntStateOf(0) }
         LaunchedEffect(backupJsonText) {
             inspection = withContext(Dispatchers.Default) { HayalBackup.inspect(backupJsonText) }
             selectedOptionalSections=inspection?.let(HayalBackup::selectableSections).orEmpty()
             inspected = true
         }
         val result=inspection
-        val owner=AdvancedPrefs.get(ctx).profile==HayalProfile.MAIN
+        val owner=ui.store.mayManageLibrary()
+        LaunchedEffect(result, selectedOptionalSections, backupVerifyOnly, owner, impactRevision){
+            backupImpact=null;impactReady=false
+            if(result!=null&&owner&&!backupVerifyOnly){
+                val selected=if(result.legacy)backupJsonText else HayalBackup.selectOptionalSections(backupJsonText,selectedOptionalSections)
+                if(selected!=null)backupImpact=HayalBackup.impact(ctx,selected)
+                impactReady=true
+            }
+        }
         fun closeBackupPreview() {
             if(!backupRestoreBusy){pendingBackupRestore=null;backupVerifyOnly=false}
         }
@@ -4001,12 +4054,28 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
                                             checked=section in selectedOptionalSections,
                                             enabled=!backupRestoreBusy,
                                             onCheckedChange={ checked ->
+                                                backupImpact=null;impactReady=false
                                                 selectedOptionalSections=if(checked)selectedOptionalSections+section else selectedOptionalSections-section
                                             }
                                         )
                                         Text(if(section=="appearance")"Görünüm dosyaları" else labels[section] ?: section)
                                     }
                                 }
+                            }
+                            if(!backupVerifyOnly&&owner){
+                                when{
+                                    !impactReady->Text("Cihazdaki ayarlarla karşılaştırılıyor…")
+                                    backupImpact==null->Text("Değişiklik önizlemesi alınamadı. Yeniden incele.")
+                                    else->{
+                                        Text("Bu seçimle değişecek ayarlar • değerler gizli",fontWeight=FontWeight.SemiBold)
+                                        backupImpact?.sections?.forEach{(section,count)->
+                                            val name=if(section.startsWith("appearance/"))"Görünüm • "+section.substringAfter("/").removePrefix("hayalos_") else labels[section]?:section
+                                            Text("$name: ${count.added} yeni • ${count.changed} farklı • ${count.removed} kaldırılır",fontSize=11.sp)
+                                        }
+                                        Text("HayBook birleştirme kuralları kullanılır. DataStore ana ayarlarla birlikte uygulanır.",fontSize=11.sp)
+                                    }
+                                }
+                                TextButton(enabled=!backupRestoreBusy,onClick={backupImpact=null;impactReady=false;impactRevision++}){Text("Karşılaştırmayı yenile")}
                             }
                             Text("SHA-256: ${result.fingerprint}",style=MaterialTheme.typography.bodySmall)
                             Text("Dosya yapısı ve türleri doğrulandı; cihaz uyumluluğu veya dosyanın güvenilir kaynaktan geldiği garanti edilmez.")
@@ -4017,15 +4086,20 @@ fun SettingsPage(ui: UiCtx, all: List<TvApp>, initialAppearance:Boolean=false, o
             },
             confirmButton = {
                 if(!backupVerifyOnly && owner && result!=null && inspected) {
-                    TextButton(enabled=!backupRestoreBusy,onClick = {
-                        if(AdvancedPrefs.get(ctx).profile!=HayalProfile.MAIN)return@TextButton
+                    TextButton(enabled=!backupRestoreBusy&&impactReady&&backupImpact!=null,onClick = {
+                        if(!ui.store.mayManageLibrary())return@TextButton
+                        val reviewed=backupImpact?:return@TextButton
                         val chosen=selectedOptionalSections.toSet()
                         backupRestoreBusy=true
                         scope.launch {
-                            val restored=withContext(Dispatchers.IO){
-                                val selectedSource=if(result.legacy)backupJsonText else HayalBackup.selectOptionalSections(backupJsonText,chosen)
-                                selectedSource!=null && restoreBackupWithSafety(ctx,selectedSource)
+                            val selectedSource=if(result.legacy)backupJsonText else HayalBackup.selectOptionalSections(backupJsonText,chosen)
+                            val fresh=selectedSource?.let{HayalBackup.impact(ctx,it)}
+                            if(fresh!=reviewed||!ui.store.mayManageLibrary()){
+                                backupRestoreBusy=false;backupImpact=null;impactReady=false;impactRevision++
+                                Toast.makeText(ctx,"Ayarlar veya yedek seçimi değişti. Önizlemeyi tekrar onayla.",Toast.LENGTH_LONG).show()
+                                return@launch
                             }
+                            val restored=withContext(Dispatchers.IO){selectedSource!=null && restoreBackupWithSafety(ctx,selectedSource)}
                             backupRestoreBusy=false
                             closeBackupPreview()
                             if(restored) {

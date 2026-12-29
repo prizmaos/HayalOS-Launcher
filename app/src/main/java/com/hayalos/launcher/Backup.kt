@@ -21,6 +21,8 @@ object HayalBackup {
     private const val HAYBOOK_PREFS = "haybook_library_v1"
 
     private val protectedExactKeys = setOf(
+        "profile", // Local authenticated session is never imported from a backup.
+        "child_allowed", // Device-local parental authorization must not be transplanted.
         "active_items", // Android notification content/cache is local only.
         "read_keys",
         "pin_hash",
@@ -101,7 +103,7 @@ object HayalBackup {
 
     internal fun isSensitiveKey(rawKey: String): Boolean {
         val key = rawKey.lowercase(Locale.US)
-        if (key in protectedExactKeys) return true
+        if (key in protectedExactKeys || key.startsWith("child_block_")) return true
         if (key.startsWith("pin_") || key.endsWith("_pin") || key.contains("_pin_")) return true
         if (key == "pin") return true
         return sensitiveSubstrings.any { key.contains(it) }
@@ -485,6 +487,67 @@ object HayalBackup {
         return decode(converted)
     }
 
+    internal data class Impact(
+        val sourceFingerprint:String,
+        val baselineFingerprint:String,
+        val sections:Map<String,BackupImpactPolicy.Counts>
+    )
+
+    /** Preview only the actual referenced SharedPreferences files. HayBook uses its real merge.
+     * DataStore core is restored together and contributes to the baseline, never to invented counts.
+     */
+    internal suspend fun impact(context:Context,source:String):Impact?=kotlinx.coroutines.withContext(Dispatchers.IO){
+        try {
+            require(AdvancedPrefs.get(context).profile==HayalProfile.MAIN)
+            val inspection=requireNotNull(inspect(source))
+            val root=boundedRoot(source)
+            val counts=linkedMapOf<String,BackupImpactPolicy.Counts>()
+            val digest=MessageDigest.getInstance("SHA-256")
+            fun baseline(section:String,values:Map<String,Any>){
+                val canonical=values.filterKeys{!isSensitiveKey(it)}.toSortedMap().mapValues{(_,v)->
+                    if(v is Set<*>)v.filterIsInstance<String>().sorted().toCollection(linkedSetOf()) else v
+                }
+                val data=encode(canonical).toString().toByteArray(Charsets.UTF_8)
+                digest.update(section.toByteArray(Charsets.UTF_8))
+                digest.update(0.toByte())
+                digest.update(data.size.toString().toByteArray(Charsets.UTF_8))
+                digest.update(0.toByte())
+                digest.update(data)
+            }
+            fun add(section:String,prefFile:String,incoming:Map<String,Any>,merge:Boolean=false){
+                val local=snapshotPrefs(context.getSharedPreferences(prefFile,Context.MODE_PRIVATE))
+                val skip:(String)->Boolean={isSensitiveKey(it)||(merge&&it=="books")}
+                val actual=if(merge)mergeHayBookSync(local,incoming) else incoming
+                baseline(section,local.filterKeys{!skip(it)})
+                counts[section]=BackupImpactPolicy.compare(local,actual,skip)
+            }
+            if(inspection.legacy){
+                add("launcher","hayalos_v2",legacyValues(root.getJSONObject("prefs")))
+                // restoreLegacy retains local Advanced values but writes them as part of core.
+                baseline("advanced",snapshotPrefs(context.getSharedPreferences("hayalos_advanced",Context.MODE_PRIVATE)))
+            }else{
+                add("launcher","hayalos_v2",decode(root.getJSONObject("launcher")))
+                add("advanced","hayalos_advanced",decode(root.getJSONObject("advanced")))
+                val files=linkedMapOf("widgets" to "hayalos_widget_layout","prayer" to "hayalos_prayer",
+                    "updates" to "hayalos_update","dockAppearance" to "hayalos_dock_appearance",
+                    "icons" to "hayalos_icons","continueMedia" to "hayalos_continue",
+                    "contentUpdates" to "hayalos_content_updates","haybookSync" to HAYBOOK_PREFS)
+                files.forEach{(section,file)->if(root.has(section)){
+                    val values=decode(root.getJSONObject(section))
+                    add(section,file,if(section=="contentUpdates")values.filterKeys{it!="last_check"}else values,section=="haybookSync")
+                }}
+                val appearance=root.optJSONObject("appearance")
+                appearancePreferenceFiles.forEach{file->
+                    appearance?.optJSONObject(file)?.let{add("appearance/$file",file,decode(it))}
+                }
+            }
+            baseline("dataStore",HayalSettingsRepository(context).configValues().first())
+            require(AdvancedPrefs.get(context).profile==HayalProfile.MAIN)
+            Impact(inspection.fingerprint,digest.digest().joinToString(""){"%02x".format(it.toInt() and 255)},counts.toMap())
+        }catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
+        catch(_:Exception){null}
+    }
+
     /** Validate shape and types without opening or modifying any preferences. */
     fun inspect(source:String): Inspection? = runCatching {
         val root = boundedRoot(source)
@@ -653,7 +716,9 @@ object HayalBackup {
 
             runBlocking(Dispatchers.IO) {
                 mutatedDataStore = true
-                repository.restoreConfigValues(filterSafe(launcher + advanced + dataStore))
+                // The repository replaces some scoped keys; explicitly retain locally protected values.
+                repository.restoreConfigValues(filterSafe(launcher + advanced + dataStore) +
+                    dataStoreSnapshot.orEmpty().filterKeys(::isSensitiveKey))
                 syncLibrary(context, launcher)
             }
             true

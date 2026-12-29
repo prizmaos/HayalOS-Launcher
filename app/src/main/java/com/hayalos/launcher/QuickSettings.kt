@@ -107,6 +107,14 @@ private fun QTile(title: String, sub: String, icon: ImageVector, active: Boolean
 /** Telefondaki gibi hızlı ayarlar paneli: Wi‑Fi, Bluetooth, ses kaydırıcısı ve kısayollar. */
 @Composable
 fun QuickSettingsDialog(ui: UiCtx, onDismiss: () -> Unit) {
+    if(!ui.store.mayManageLibrary()){
+        HayalDialogFocusGuard("restricted_quick_settings")
+        androidx.compose.material3.AlertDialog(onDismissRequest=onDismiss,title={Text("Profil ayarları")},
+            text={Text("Sistem ve ana kullanıcı kontrolleri bu oturumda kapalıdır.")},
+            confirmButton={androidx.compose.material3.TextButton(onClick={onDismiss();ui.go("settings")}){Text("Kendi ayarlarım")}},
+            dismissButton={androidx.compose.material3.TextButton(onClick=onDismiss){Text("Kapat")}})
+        return
+    }
     val ctx = LocalContext.current
     var showActionPalette by remember { mutableStateOf(false) }
     if(showActionPalette){HayalQuickActionPalette(ui,onDismiss,{showActionPalette=false});return}
@@ -129,7 +137,7 @@ fun QuickSettingsDialog(ui: UiCtx, onDismiss: () -> Unit) {
         try { audio.setStreamVolume(AudioManager.STREAM_MUSIC, (vol + d).coerceIn(0, max), 0) } catch (_: Exception) {}
         sync()
     }
-    fun go(a: () -> Unit) { onDismiss(); a() }
+    fun go(a: () -> Unit) { onDismiss(); if(ui.store.mayManageLibrary())a() }
 
     // Sistem ses tuşları veya fiziksel kumanda panel dışından sesi değiştirdiğinde de gösterge güncel kalsın.
     LaunchedEffect(Unit) {

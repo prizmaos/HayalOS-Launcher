@@ -61,23 +61,27 @@ internal object SettingsCenterStore {
     private const val KEY_RECENT_ROWS = "recent_rows_v1"
     private const val KEY_RECENT_ROWS_ENABLED = "recent_rows_enabled_v1"
     private const val MAX_RECENTS = 6
+    private fun owner(context:Context)=AdvancedPrefs.get(context).profile==HayalProfile.MAIN
 
     fun viewMode(context: Context): SettingsViewMode {
+        if(!owner(context))return SettingsViewMode.BASIC
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_MODE, SettingsViewMode.ADVANCED.name)
         return runCatching { SettingsViewMode.valueOf(raw.orEmpty()) }.getOrDefault(SettingsViewMode.ADVANCED)
     }
 
     fun setViewMode(context: Context, mode: SettingsViewMode) {
+        if(!owner(context))return
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_MODE, mode.name).apply()
     }
 
     fun favoriteTabs(context: Context): Set<Int> =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if(!owner(context))emptySet() else context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getStringSet(KEY_FAVORITES, emptySet()).orEmpty()
             .mapNotNull { it.toIntOrNull() }
             .toSet()
 
     fun toggleFavoriteTab(context: Context, tabId: Int): Set<Int> {
+        if(!owner(context))return emptySet()
         val next = favoriteTabs(context).toMutableSet()
         if (!next.add(tabId)) next.remove(tabId)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -86,11 +90,13 @@ internal object SettingsCenterStore {
     }
 
     fun recentTabs(context: Context): List<Int> {
+        if(!owner(context))return emptyList()
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_RECENTS, "").orEmpty()
         return raw.split(',').mapNotNull { it.toIntOrNull() }.distinct().take(MAX_RECENTS)
     }
 
     fun recordRecentTab(context: Context, tabId: Int): List<Int> {
+        if(!owner(context))return emptyList()
         val updated = (listOf(tabId) + recentTabs(context).filter { it != tabId }).take(MAX_RECENTS)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_RECENTS, updated.joinToString(",")).apply()
@@ -98,19 +104,21 @@ internal object SettingsCenterStore {
     }
 
     fun pinnedRows(context: Context): List<String> =
-        SettingsPinPolicy.decode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if(!owner(context))emptyList() else SettingsPinPolicy.decode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_PINS, "").orEmpty())
 
     fun setPinnedRows(context: Context, keys: List<String>): List<String> {
+        if(!owner(context))return emptyList()
         val safe = SettingsPinPolicy.decode(keys.joinToString(","))
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_PINS, safe.joinToString(",")).apply()
         return safe
     }
 
     fun rowHistoryEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_RECENT_ROWS_ENABLED, false)
+        owner(context) && context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_RECENT_ROWS_ENABLED, false)
 
     fun setRowHistoryEnabled(context: Context, enabled: Boolean) {
+        if(!owner(context))return
         val edit = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_RECENT_ROWS_ENABLED, enabled)
         if (!enabled) edit.remove(KEY_RECENT_ROWS)
@@ -122,6 +130,7 @@ internal object SettingsCenterStore {
             .getString(KEY_RECENT_ROWS, "").orEmpty())
 
     fun recordRecentRow(context: Context, key: String): List<String> {
+        if(!owner(context))return emptyList()
         val next = SettingsRecentPolicy.record(recentRows(context), key, rowHistoryEnabled(context))
         if (rowHistoryEnabled(context)) context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_RECENT_ROWS, next.joinToString(",")).apply()
@@ -129,6 +138,7 @@ internal object SettingsCenterStore {
     }
 
     fun clearRecentRows(context: Context) {
+        if(!owner(context))return
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_RECENT_ROWS).apply()
     }
 

@@ -2,6 +2,7 @@ package com.hayalos.launcher
 
 import android.content.Context
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
@@ -50,6 +51,52 @@ internal object HayalLocalMaintenance {
         val p=prefs(c);val at=p.getLong("at",0L);if(at<=0)return null
         return Summary(at,p.getLong("free",-1).takeIf{it>=0},p.getLong("total",-1).takeIf{it>0},
             p.getLong("images",-1).takeIf{it>=0},p.getBoolean("partial",true),p.getLong("catalog_at",0),p.getString("result","Bilinmiyor").orEmpty())
+    }
+    private fun readHistoryRaw(c:Context,now:Long):List<LocalMaintenanceHistoryPolicy.Sample> {
+        return runCatching{
+            val raw=prefs(c).getString("history_v1","[]").orEmpty()
+            require(raw.length<=64*1024)
+            val array=org.json.JSONArray(raw)
+            require(array.length()<=LocalMaintenanceHistoryPolicy.LIMIT)
+            (0 until array.length()).map{i->
+                val item=array.getJSONObject(i)
+                val categories=item.getJSONObject("categories")
+                val values=categories.keys().asSequence().associateWith{id->
+                    val v=categories.getJSONObject(id)
+                    LocalMaintenanceHistoryPolicy.Measurement(v.getLong("bytes"),v.getBoolean("partial"))
+                }
+                LocalMaintenanceHistoryPolicy.Sample(item.getLong("at"),item.getLong("free").takeIf{it>=0L},
+                    item.getLong("total").takeIf{it>0L},item.getLong("images").takeIf{it>=0L},item.getBoolean("partial"),
+                    item.getLong("catalogAt"),item.getBoolean("completed"),values)
+            }.filter{it.valid(now)}.distinctBy{it.at}.sortedByDescending{it.at}
+        }.getOrDefault(emptyList())
+    }
+    @Synchronized fun history(c:Context):List<LocalMaintenanceHistoryPolicy.Sample> =
+        if(allowed(c))readHistoryRaw(c,System.currentTimeMillis())else emptyList()
+    @Synchronized fun clearHistory(c:Context):Boolean=allowed(c)&&prefs(c).edit().remove("history_v1").commit()
+    @Synchronized private fun record(c:Context,manual:Boolean,report:StorageOverview.Report?):Boolean{
+        if(!LocalMaintenancePolicy.shouldRun(allowed(c),days(c),manual))return false
+        val now=System.currentTimeMillis()
+        val images=report?.rows?.firstOrNull{it.id=="images"}?.bytes
+        val sample=LocalMaintenanceHistoryPolicy.Sample(now,report?.internalFree,report?.internalTotal,images,
+            report==null||report.internalFree==null||report.rows.any{it.partial},
+            if(report==null)0L else RemoteContentUpdates.lastCheck(c).coerceIn(0L,now),
+            report!=null,report?.rows?.filter{it.id in LocalMaintenanceHistoryPolicy.categoryIds}
+                ?.associate{it.id to LocalMaintenanceHistoryPolicy.Measurement(it.bytes,it.partial)}.orEmpty())
+        if(!sample.valid(now))return false
+        val history=LocalMaintenanceHistoryPolicy.append(readHistoryRaw(c,now),sample,now)
+        val json=org.json.JSONArray().apply{history.forEach{row->
+            val categories=org.json.JSONObject()
+            row.categories.forEach{(id,value)->categories.put(id,org.json.JSONObject().put("bytes",value.bytes).put("partial",value.partial))}
+            put(org.json.JSONObject().put("at",row.at).put("free",row.free?:-1L).put("total",row.total?:-1L)
+                .put("images",row.images?:-1L).put("partial",row.partial).put("catalogAt",row.catalogAt)
+                .put("completed",row.completed).put("categories",categories))
+        }}.toString()
+        if(!LocalMaintenancePolicy.shouldRun(allowed(c),days(c),manual))return false
+        return prefs(c).edit().putLong("at",sample.at).putLong("free",sample.free?:-1L).putLong("total",sample.total?:-1L)
+            .putLong("images",sample.images?:-1L).putBoolean("partial",sample.partial).putLong("catalog_at",sample.catalogAt)
+            .putString("result",if(sample.completed)"Yerel denetim tamamlandı" else "Yerel denetim tamamlanamadı")
+            .putString("history_v1",json).commit()
     }
     fun configure(c:Context,days:Int):Boolean=runCatching{
         require(allowed(c)&&days==LocalMaintenancePolicy.interval(days))
@@ -103,18 +150,10 @@ internal object HayalLocalMaintenance {
         try{
             val report=StorageOverview.report(c)
             if(!LocalMaintenancePolicy.shouldRun(allowed(c),days(c),manual))return@withContext true
-            val images=report.rows.firstOrNull{it.id=="images"}
-            prefs(c).edit().putLong("at",System.currentTimeMillis())
-                .putLong("free",report.internalFree?:-1).putLong("total",report.internalTotal?:-1)
-                .putLong("images",images?.bytes?:-1)
-                .putBoolean("partial",report.rows.any{it.partial}||report.internalFree==null)
-                .putLong("catalog_at",RemoteContentUpdates.lastCheck(c))
-                .putString("result","Yerel denetim tamamlandı").commit()
+            record(c,manual,report)
         }catch(cancel:CancellationException){throw cancel}
         catch(_:Exception){
-            if(LocalMaintenancePolicy.shouldRun(allowed(c),days(c),manual))prefs(c).edit().putLong("at",System.currentTimeMillis())
-                .putLong("free",-1).putLong("total",-1).putLong("images",-1)
-                .putBoolean("partial",true).putLong("catalog_at",0).putString("result","Yerel denetim tamamlanamadı").commit()
+            record(c,manual,null)
             false
         }finally{HayalBackgroundTasks.finish(taskId)}
     }
@@ -132,13 +171,18 @@ internal fun HayalMaintenancePanel(){
     var revision by remember{mutableIntStateOf(0)}
     var status by remember{mutableStateOf("Android görev durumu okunuyor…")}
     var report by remember{mutableStateOf<HayalLocalMaintenance.Summary?>(null)}
+    var history by remember{mutableStateOf<List<LocalMaintenanceHistoryPolicy.Sample>>(emptyList())}
+    var historyOpen by remember{mutableStateOf(false)}
+    var clearHistory by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("")}
     val interval=remember(revision){HayalLocalMaintenance.days(context)}
     LaunchedEffect(owner,revision){
-        report=null
+        report=null;history=emptyList()
+        if(!owner){historyOpen=false;clearHistory=false}
         if(owner)while(true){
             status=HayalLocalMaintenance.workState(context)
             report=HayalLocalMaintenance.latest(context)
+            history=HayalLocalMaintenance.history(context)
             delay(2500)
         }
     }
@@ -167,6 +211,40 @@ internal fun HayalMaintenancePanel(){
             if(LocalMaintenancePolicy.lowSpace(snapshot.free,snapshot.total)==true)Text("Depolama az. Temizlenecek alanı aşağıdaki depolama denetiminde kendin seç.",color=if(theme.light)Color(0xFF87570F)else Color(0xFFE8BD68),fontSize=11.sp)
             Text("Son başarılı içerik kontrolü: ${if(snapshot.catalogAt>0)java.text.DateFormat.getDateTimeInstance().format(java.util.Date(snapshot.catalogAt))else "bilinmiyor"}",color=homeMuted(theme),fontSize=11.sp)
         }
+        GlassButton("Bakım geçmişi (${history.size})",Icons.Rounded.Refresh,Modifier.fillMaxWidth(),enabled=history.isNotEmpty()){
+            if(HayalLocalMaintenance.allowed(context))historyOpen=true
+        }
         if(message.isNotBlank())Text(message,color=homeMuted(theme),fontSize=11.sp)
+    }
+    if(historyOpen&&owner){
+        HayalDialogFocusGuard("maintenance_history")
+        androidx.compose.material3.AlertDialog(onDismissRequest={historyOpen=false},title={Text("Yerel bakım geçmişi")},text={
+            Column(Modifier.fillMaxWidth().heightIn(max=350.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),verticalArrangement=Arrangement.spacedBy(7.dp)){
+                Text("Son 14 denetimde yalnız tarih, dosya kategorilerinin ölçülen boyutu ve disk alanı saklanır.")
+                val pair=history.filter{it.completed}.take(2)
+                if(pair.size==2){
+                    val delta=LocalMaintenanceHistoryPolicy.freeDelta(pair[0],pair[1])
+                    if(delta!=null)Text("İki son başarılı ölçüm: boş alan "+if(delta>=0)"+"+StorageOverview.size(delta)else "-"+StorageOverview.size(-delta))
+                    val names=mapOf("books" to "Kitaplar","recordings" to "Kayıtlar","transfers" to "Aktarımlar","captures" to "Ekran kayıtları","wallpapers" to "Duvar kâğıtları","images" to "Görsel önbelleği","updates" to "Güncellemeler","components" to "Bileşenler")
+                    names.forEach{(id,name)->
+                        val change=LocalMaintenanceHistoryPolicy.categoryDelta(pair[0],pair[1],id)
+                        if(change!=null&&change!=0L)Text("$name: "+if(change>0)"+"+StorageOverview.size(change)else "-"+StorageOverview.size(-change),fontSize=11.sp)
+                    }
+                    Text("Kısmi ölçüm kategorilerinde değişim hesaplanmaz.",fontSize=11.sp)
+                }
+                history.forEach{sample->
+                    Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(sample.at))+
+                        if(sample.completed)" • boş alan "+StorageOverview.size(sample.free)+(if(sample.partial)" • kısmi"else "")else " • başarısız")
+                }
+            }
+        },confirmButton={androidx.compose.material3.TextButton(onClick={historyOpen=false}){Text("Kapat")}},
+            dismissButton={androidx.compose.material3.TextButton(onClick={clearHistory=true}){Text("Geçmişi temizle")}})
+    }
+    if(clearHistory&&owner){
+        HayalDialogFocusGuard("maintenance_history_clear")
+        androidx.compose.material3.AlertDialog(onDismissRequest={clearHistory=false},title={Text("Bakım geçmişi temizlensin mi?")},
+            text={Text("Yalnız yerel ölçüm geçmişi kaldırılır. Dosyalar, zamanlama ve son rapor korunur.")},
+            confirmButton={androidx.compose.material3.TextButton(onClick={HayalLocalMaintenance.clearHistory(context);clearHistory=false;historyOpen=false;revision++}){Text("Temizle")}},
+            dismissButton={androidx.compose.material3.TextButton(onClick={clearHistory=false}){Text("Vazgeç")}})
     }
 }
