@@ -25,6 +25,21 @@ import androidx.compose.ui.unit.sp
     var selected by remember{mutableStateOf(ids.first())}
     val size=draft.size(selected)
     val custom=draft.dimensions.containsKey(selected)
+    Text("Tüm raf gruplarının gerçek sırası",color=palette.accent,fontWeight=FontWeight.Bold)
+    val full=draft.fullOrder
+    BookKey(if(full==null)"Temanın özgün akıllı sırası"else"Tüm rafları kendin sırala",Icons.Rounded.Tune,Modifier.fillMaxWidth(),full!=null,contentId="haybook_all_shelf_order"){
+        onChange(draft.copy(fullOrder=if(full==null)HayBookShelfLayoutPrefs.DEFAULT_FULL_ORDER else null))
+    }
+    if(full!=null){
+        Text("Seçilen sıra tam kitaplıkta uygulanır. Kategori, kapak duvarı ve mevcut küçük raflar korunur.",color=palette.muted,fontSize=11.sp)
+        full.forEachIndexed{position,id->
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                Text("${position+1}. ${HayBookShelfLayoutPrefs.SECTION_LABELS.getValue(id)}",Modifier.weight(1f),color=palette.ink,fontSize=12.sp)
+                BookKey("↑",Icons.Rounded.KeyboardArrowUp,Modifier.width(52.dp),contentId="haybook_all_${id}_up"){if(position>0)onChange(draft.moveFull(id,-1))}
+                BookKey("↓",Icons.Rounded.KeyboardArrowDown,Modifier.width(52.dp),contentId="haybook_all_${id}_down"){if(position<full.lastIndex)onChange(draft.moveFull(id,1))}
+            }
+        }
+    }
     Text("Rafa özel kart ölçüleri",color=palette.accent,fontWeight=FontWeight.Bold)
     Text("Her temada dokuz raf grubu ayrı ayarlanır. Kapak duvarı genişliği TV sütun sayısına göre uyarlanır.",color=palette.muted,fontSize=11.sp)
     val index=ids.indexOf(selected)

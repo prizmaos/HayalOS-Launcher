@@ -8,9 +8,11 @@ internal data class HayBookShelfLayoutPrefs(val width:Int=100,val height:Int=100
     val favorites:Boolean=true,val children:Boolean=true,val heritage:Boolean=true,val suggested:Boolean=true,
     val order:List<String> = DEFAULT_ORDER,
     val dimensions:Map<String,HayBookShelfDimensions> = emptyMap(),
-    val flatBooks:Boolean=false){
+    val flatBooks:Boolean=false,
+    val fullOrder:List<String>?=null){
     companion object{
         val DEFAULT_ORDER=listOf("favorites","suggested","children","heritage")
+        val DEFAULT_FULL_ORDER=listOf("recent","short","popular","favorites","suggested","children","heritage","catalog","ready")
         val SIZES=listOf(85,100,115)
         val SECTION_LABELS=linkedMapOf(
             "recent" to "Okumaya devam et","popular" to "En çok okunan",
@@ -45,11 +47,18 @@ internal data class HayBookShelfLayoutPrefs(val width:Int=100,val height:Int=100
         }
     }
     fun valid()=width in SIZES&&height in SIZES&&order.size==4&&order.toSet()==DEFAULT_ORDER.toSet()&&
-        dimensions.size<=SECTION_LABELS.size&&dimensions.all{(id,size)->id in SECTION_LABELS&&size.valid()}
+        dimensions.size<=SECTION_LABELS.size&&dimensions.all{(id,size)->id in SECTION_LABELS&&size.valid()}&&
+        (fullOrder==null||fullOrder.size==DEFAULT_FULL_ORDER.size&&fullOrder.toSet()==DEFAULT_FULL_ORDER.toSet())
     fun move(id:String,delta:Int):HayBookShelfLayoutPrefs{
         val at=order.indexOf(id);val to=at+delta
         if(at<0||delta !in setOf(-1,1)||to !in order.indices)return this
         val next=order.toMutableList();next.removeAt(at);next.add(to,id);return copy(order=next)
+    }
+    fun moveFull(id:String,delta:Int):HayBookShelfLayoutPrefs{
+        val rows=fullOrder?:return this
+        val at=rows.indexOf(id);val to=at+delta
+        if(at<0||delta !in setOf(-1,1)||to !in rows.indices)return this
+        return copy(fullOrder=rows.toMutableList().apply{add(to,removeAt(at))})
     }
     fun size(id:String)=dimensions[id]?:HayBookShelfDimensions(width,height)
     fun effective(id:String):HayBookShelfLayoutPrefs{

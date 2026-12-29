@@ -99,11 +99,16 @@ internal data class ReferenceShelfBook(
 }
 
 @Composable private fun ReferenceBook(b:ReferenceShelfBook,index:Int,width:Dp,height:Dp,firstFocus:FocusRequester?=null,flatBooks:Boolean=false){
+    val style=LocalHayBookShelfStyle.current
+    val material=HayBookShelfMaterialPolicy.material(style,true)
+    val motion=LocalDecorativeMotionEnabled.current
+    val depth=material.depth&&!flatBooks
     val tint=listOf(Color(0xFF5C2316),Color(0xFF264443),Color(0xFF49321A),Color(0xFF243855),Color(0xFF642F34))[index%5]
     FocusBox(
         Modifier.width(width).height(height).then(if(firstFocus!=null)Modifier.focusRequester(firstFocus)else Modifier),
-        RoundedCornerShape(3.dp),
+        RoundedCornerShape(material.corner.dp),
         selected=false,
+        scaleOnFocus=motion&&depth,
         bareSurface=true,
         showFocusBorder=false,
         focusKey="book_ref",
@@ -112,22 +117,24 @@ internal data class ReferenceShelfBook(
         onClick=b.open
     ){focused->
         Box(Modifier.fillMaxSize().padding(horizontal=3.dp,vertical=3.dp).graphicsLayer{
-            rotationY=if(focused||flatBooks)0f else if(index%3==1)-12f else 8f
-            rotationZ=if(focused||flatBooks)0f else if(index%4==0)-2.5f else if(index%4==3)2f else 0f
+            val angles=HayBookShelfMaterialPolicy.angle(style,true,flatBooks,motion,focused,index)
+            rotationY=angles.first
+            rotationZ=angles.second
             cameraDistance=22f*density
-            scaleX=if(focused&&!flatBooks)1.035f else 1f;scaleY=if(focused&&!flatBooks)1.035f else 1f
-        }.shadow(if(focused)12.dp else 6.dp,RoundedCornerShape(3.dp),ambientColor=if(focused)shelfGold else Color.Black,spotColor=if(focused)shelfGold else Color.Black)){
-            Canvas(Modifier.fillMaxSize()){
+            scaleX=if(focused&&depth&&motion)1.035f else 1f;scaleY=if(focused&&depth&&motion)1.035f else 1f
+        }.then(if(material.shadow>0)Modifier.shadow(if(focused)(material.shadow*2).dp else material.shadow.dp,RoundedCornerShape(material.corner.dp),ambientColor=if(focused)shelfGold else Color.Black,spotColor=if(focused)shelfGold else Color.Black)else Modifier)){
+            if(depth)Canvas(Modifier.fillMaxSize()){
                 val w=size.width;val h=size.height
                 val paper=Path().apply{moveTo(w*.84f,h*.015f);lineTo(w*.98f,h*.035f);lineTo(w*.98f,h*.965f);lineTo(w*.84f,h*.99f);close()}
                 drawPath(paper,Brush.horizontalGradient(listOf(Color(0xFF866E50),Color(0xFFFFE5B0),Color(0xFF9A7C50))))
                 for(i in 0..6){val x=w*(.85f+i*.018f);drawLine(Color(0x55795B3A),Offset(x,h*.04f),Offset(x,h*.96f),.55f)}
             }
-            Box(Modifier.fillMaxHeight().fillMaxWidth(.91f).clip(RoundedCornerShape(3.dp)).background(tint)){
+            Box(Modifier.fillMaxHeight().fillMaxWidth(if(depth).91f else 1f).clip(RoundedCornerShape(material.corner.dp)).background(tint)){
                 BookCover(HayBookRecord("cover",b.title,b.author,"txt",""),Modifier.fillMaxSize())
                 if(b.cover!=null)AsyncImage(model=b.cover,contentDescription=b.title,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
-                Box(Modifier.fillMaxHeight().width(9.dp).background(Brush.horizontalGradient(listOf(Color(0xC8000000),Color(0x35F8D596),Color.Transparent))))
-                Box(Modifier.fillMaxSize().border(1.dp,Color(0x88D9B36A),RoundedCornerShape(3.dp)))
+                if(depth)Box(Modifier.fillMaxHeight().width(9.dp).background(Brush.horizontalGradient(listOf(Color(0xC8000000),Color(0x35F8D596),Color.Transparent))))
+                if(material.reflection)Box(Modifier.fillMaxWidth().height(12.dp).background(Brush.verticalGradient(listOf(Color.White.copy(alpha=.22f),Color.Transparent))))
+                if(material.border)Box(Modifier.fillMaxSize().border(1.dp,Color(0x88D9B36A),RoundedCornerShape(material.corner.dp)))
                 if(b.badge.isNotBlank())Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xD51A120B)).padding(horizontal=4.dp,vertical=2.dp)){
                     Text(b.badge,color=Color.White,fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
@@ -154,7 +161,7 @@ internal data class ReferenceShelfBook(
     val sectionHeight=height*(geometry.heightFactor()/baseGeometry.heightFactor())
     BoxWithConstraints(Modifier.fillMaxWidth().height(sectionHeight).background(Color(0xFF180B05))){
         val w=maxWidth
-        val ledge=if(wide)9.dp else 10.dp
+        val ledge=if(style==HayBookShelfStyle.THEME){if(wide)9.dp else 10.dp}else style.edgeDp.dp
         val left=if(wide&&row in 0..4)w*.085f else 0.dp
         val right=if(wide&&row in 0..4)w*.085f else 0.dp
         val hero=row==0
@@ -237,6 +244,8 @@ internal data class ReferenceShelfBook(
     val palette=LocalHayBookPalette.current
     val columns=if(wide)wideColumns else 2
     val style=LocalHayBookShelfStyle.current
+    val material=HayBookShelfMaterialPolicy.material(style,false)
+    val flat=LocalHayBookShelfLayoutPrefs.current.effective("catalog").flatBooks||!LocalDecorativeMotionEnabled.current
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("haybook-mosaic-cover-grid").then(if(style==HayBookShelfStyle.THEME)Modifier else Modifier.background(style.surface(palette)))){
         val cardWidth=(maxWidth-7.dp*(columns-1))/columns
         val cardHeight=minOf(cardWidth*1.46f*LocalHayBookShelfLayoutPrefs.current.effective("catalog").heightFactor(),(viewport-16.dp)/2).coerceAtLeast(105.dp)
@@ -244,14 +253,16 @@ internal data class ReferenceShelfBook(
             books.chunked(columns).forEachIndexed{rowIndex,row->
                 Row(Modifier.fillMaxWidth().focusGroup(),horizontalArrangement=Arrangement.spacedBy(7.dp)){
                     row.forEachIndexed{columnIndex,book->
-                        val shape=RoundedCornerShape(8.dp)
+                        val shape=RoundedCornerShape(if(style==HayBookShelfStyle.THEME)8.dp else material.corner.dp)
                         FocusBox(Modifier.weight(1f).height(cardHeight).testTag("haybook-mosaic-cover_${rowIndex}_${columnIndex}")
                             .then(if(rowIndex==0&&columnIndex==0&&firstFocus!=null)Modifier.focusRequester(firstFocus)else Modifier),
-                            shape,bareSurface=true,showFocusBorder=false,selected=book.selected,focusKey="mosaic_cover",contentId=book.title+"|"+book.author,onClick=book.open){focused->
-                            Box(Modifier.fillMaxSize().clip(shape).background(palette.panel).border(if(focused)2.dp else 1.dp,if(focused||book.selected)palette.accent else palette.edge,shape)){
+                            shape,bareSurface=true,showFocusBorder=false,selected=book.selected,focusKey="mosaic_cover",contentId=book.title+"|"+book.author,scaleOnFocus=!flat&&(style==HayBookShelfStyle.THEME||material.depth),onClick=book.open){focused->
+                            Box(Modifier.fillMaxSize().clip(shape).then(if(style==HayBookShelfStyle.THEME)Modifier.background(palette.panel)else Modifier.background(style.surface(palette))).border(if(focused)2.dp else if(book.selected||material.border)1.dp else 0.dp,if(focused||book.selected)palette.accent else palette.edge,shape)){
                                 if(LocalHayBookLayout.current.htmlReference)HtmlBookFallbackCover(book.title,Modifier.fillMaxSize())
                                 else BookCover(HayBookRecord("cover",book.title,book.author,"txt",""),Modifier.fillMaxSize())
                                 if(book.cover!=null)AsyncImage(book.cover,book.title,Modifier.fillMaxSize().padding(2.dp),contentScale=ContentScale.Fit)
+                                if(style==HayBookShelfStyle.WOOD&&!flat)Box(Modifier.fillMaxHeight().width(7.dp).background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha=.45f),Color.Transparent))))
+                                if(material.reflection)Box(Modifier.fillMaxWidth().height(11.dp).background(Brush.verticalGradient(listOf(Color.White.copy(alpha=.22f),Color.Transparent))))
                                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(alpha=.88f)))).padding(5.dp)){
                                     Text(book.title,color=Color.White,fontSize=11.sp,fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis)
                                     if(LocalHayBookLayout.current.htmlReference)Text(book.author,color=Color(0xFFE1E1E1),fontSize=9.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -268,15 +279,21 @@ internal data class ReferenceShelfBook(
 
 @Composable private fun ModernBookCard(book:ReferenceShelfBook,modifier:Modifier,horizontal:Boolean,identity:String){
     val palette=LocalHayBookPalette.current
-    val shape=RoundedCornerShape(if(horizontal)10.dp else 13.dp)
+    val style=LocalHayBookShelfStyle.current
+    val material=HayBookShelfMaterialPolicy.material(style,false)
+    val flat=LocalHayBookShelfLayoutPrefs.current.flatBooks||!LocalDecorativeMotionEnabled.current
+    val shape=RoundedCornerShape(if(style==HayBookShelfStyle.THEME){if(horizontal)10.dp else 13.dp}else material.corner.dp)
     FocusBox(modifier,shape,selected=book.selected,bareSurface=true,showFocusBorder=false,
-        focusKey="book_ref",contentId="modern_$identity|${book.title}|${book.author}",onClick=book.open){focused->
-        val cardModifier=Modifier.fillMaxSize().clip(shape).background(if(focused)lerp(palette.panel,palette.accent,.12f) else palette.panel)
-            .border(if(focused)2.dp else 1.dp,if(focused||book.selected)palette.accent else palette.edge,shape).padding(7.dp)
+        focusKey="book_ref",contentId="modern_$identity|${book.title}|${book.author}",scaleOnFocus=!flat&&(style==HayBookShelfStyle.THEME||material.depth),onClick=book.open){focused->
+        val cardModifier=Modifier.fillMaxSize().then(if(style!=HayBookShelfStyle.THEME&&material.shadow>0)Modifier.shadow(material.shadow.dp,shape)else Modifier).clip(shape)
+            .then(if(style==HayBookShelfStyle.THEME)Modifier.background(if(focused)lerp(palette.panel,palette.accent,.12f)else palette.panel)else Modifier.background(style.surface(palette)))
+            .border(if(focused)2.dp else if(book.selected||material.border)1.dp else 0.dp,if(focused||book.selected)palette.accent else palette.edge,shape).padding(7.dp)
         val cover:@Composable (Modifier)->Unit={m->
             Box(m.clip(RoundedCornerShape(5.dp))){
                 BookCover(HayBookRecord("cover",book.title,book.author,"txt",""),Modifier.fillMaxSize())
                 if(book.cover!=null)AsyncImage(book.cover,book.title,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+                if(style==HayBookShelfStyle.WOOD&&!flat)Box(Modifier.fillMaxHeight().width(7.dp).background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha=.48f),Color.Transparent))))
+                if(material.reflection)Box(Modifier.fillMaxWidth().height(12.dp).background(Brush.verticalGradient(listOf(Color.White.copy(alpha=.20f),Color.Transparent))))
             }
         }
         val labels:@Composable (Modifier)->Unit={m->
