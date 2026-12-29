@@ -663,6 +663,8 @@ html[data-remote-hand="right"] #pwaDrawer{inset:0 0 0 auto;padding-left:14px;pad
 .qualityBars span{flex:1;min-width:2px;max-width:24px;background:var(--mint,#74d4b4);border-radius:3px 3px 0 0}
 .qualityBars[data-kind="status"] span{background:var(--remote-accent,#d9b879)}
  .customRemoteKey{min-height:60px;display:flex;flex-direction:column;justify-content:center;gap:4px;text-align:center;overflow-wrap:anywhere}.customRemoteKey strong{font-size:13px}.customRemoteKey small{font-size:10px;opacity:.84}.customRemoteKey[data-custom-color="gold"]{border-color:#d9ac55}.customRemoteKey[data-custom-color="blue"]{border-color:#6fb9ff}.customRemoteKey[data-custom-color="mint"]{border-color:#68cfad}.customRemoteKey:disabled{opacity:.45}
+
+#app .remote-shell[data-user-order="true"]{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:none!important;grid-auto-flow:row!important}#app .remote-shell[data-user-order="true"]>*{grid-column:1/-1!important;grid-row:auto!important;order:0!important;min-width:0!important}
 </style>
 </head>
 <body>
@@ -736,7 +738,7 @@ function newClientId(){return Array.from(crypto.getRandomValues(new Uint8Array(1
 function readStored(key){try{return localStorage.getItem(key)||''}catch{return ''}}
 function writeStored(key,value){try{localStorage.setItem(key,value)}catch{}}
 function removeStored(key){try{localStorage.removeItem(key)}catch{}}
-const pwaVersion='98';
+const pwaVersion='100';
 let notificationSummaryRequest=null, notificationSummarySequence=0;
 function clearNotificationSummary(message='Bildirim özeti kapalı.'){
  notificationSummarySequence++;notificationSummaryRequest?.abort();notificationSummaryRequest=null;
@@ -851,6 +853,56 @@ const tvRemoteStyles=Object.freeze({"midnight":"3d","skin-nova-command":"nova-co
 function effectiveRemoteStyle(prefs,themeId,hint=''){return prefs.followTvStyle?(Object.prototype.hasOwnProperty.call(tvRemoteStyles,themeId)?tvRemoteStyles[themeId]:Object.values(tvRemoteStyles).includes(hint)?hint:prefs.style):prefs.style}
 const tvRemoteThemeNames=Object.freeze({"midnight":"HayalOS","skin-nova-command":"Yıldız Komuta","skin-mosaic-pro":"Mozaik","skin-ivory-lounge":"Fildişi Salonu","skin-aurora-tv":"Kuzey Işığı TV","skin-gold-vista":"Altın Manzara","skin-nature":"Doğa","skin-islamic":"İslami","skin-space":"Uzay","skin-aurora-glass":"Kuzey Işığı Camı","skin-obsidian-cinema":"Obsidyen Sinema","skin-solar-luxe":"Güneş Işıltısı","skin-web-aurora-experience":"Kuzey Işığı Deneyimi","skin-web-signature-studio":"İmza Stüdyosu","skin-eclipse-orbit":"Tutulma Yörüngesi","skin-terra-atelier":"Toprak Atölyesi","skin-gold-aurora":"Altın Şafak","skin-sky-cloud":"Bulut Gökyüzü","skin-neon-circuit":"Neon Devre","skin-grand-theater":"Büyük Perde"});
 
+/* HAYCAST_WORKSPACE_POLICY_BEGIN */
+const primaryGroupLabels=Object.freeze({'.v8system':'Sistem', '.v8main':'Ana kumanda', '.v8split':'Sayılar ve uygulamalar', '.v8input':'Klavye / touchpad', '.v8media':'Medya', '#haybookRemote':'HayBook', '.v8tools':'Araçlar'});
+const primaryGroupSelectors=Object.keys(primaryGroupLabels);
+const workspaceAppearanceKeys=['style','hand','size','radius','gap','theme','background','followTvStyle','labels','motion'];
+function normalizePrimaryOrder(value){
+ return Array.isArray(value)&&value.length===primaryGroupSelectors.length&&new Set(value).size===value.length&&value.every(item=>primaryGroupSelectors.includes(item))?value.slice():null;
+}
+function makeWorkspaceAppearance(value){
+ const prefs=normalizePrefs(value);return Object.fromEntries(workspaceAppearanceKeys.map(key=>[key,prefs[key]]));
+}
+function parseWorkspaceMap(raw){
+ if(typeof raw!=='string'||raw.length>18000)return null;
+ try{const data=JSON.parse(raw);
+  if(!data||Array.isArray(data)||typeof data!=='object'||Object.keys(data).length>8)return null;
+  for(const [id,row] of Object.entries(data)){
+   if(!/^[a-f0-9]{32}$/.test(id)||!row||typeof row!=='object'||Object.keys(row).sort().join(',')!=='appearance,order'||!row.appearance||typeof row.appearance!=='object'||Object.keys(row.appearance).sort().join(',')!==workspaceAppearanceKeys.slice().sort().join(',')||row.order!==null&&!normalizePrimaryOrder(row.order))return null;
+   const normalized=makeWorkspaceAppearance(row.appearance);
+   if(workspaceAppearanceKeys.some(key=>row.appearance[key]!==normalized[key]))return null;
+  }
+  return data;
+ }catch{return null}
+}
+function writeWorkspaceMap(data,id,appearance,order){
+ if(!/^[a-f0-9]{32}$/.test(id)||!parseWorkspaceMap(JSON.stringify(data))||order!==null&&!normalizePrimaryOrder(order))return null;
+ return parseWorkspaceMap(JSON.stringify({...data,[id]:{appearance:makeWorkspaceAppearance(appearance),order:order===null?null:normalizePrimaryOrder(order)}}));
+}
+const macroAllowedActions=Object.freeze({up:'Yukarı',down:'Aşağı',left:'Sol',right:'Sağ',ok:'OK',back:'Geri',home:'Ana ekran',vol_up:'Ses +',vol_down:'Ses −'});
+function parseMacroRows(raw){
+ if(typeof raw!=='string'||raw.length>4096)return null;
+ try{const rows=JSON.parse(raw);
+  if(!Array.isArray(rows)||rows.length>4)return null;
+  return rows.every(row=>row&&typeof row==='object'&&Object.keys(row).sort().join(',')==='actions,name'&&typeof row.name==='string'&&row.name.trim()===row.name&&row.name.length>0&&row.name.length<=28&&!/[\u0000-\u001f\u007f]/.test(row.name)&&Array.isArray(row.actions)&&row.actions.length>=1&&row.actions.length<=6&&row.actions.every(action=>Object.prototype.hasOwnProperty.call(macroAllowedActions,action)))?rows:null
+ }catch{return null}
+}
+async function runMacroActions(actions,{current,send,pause}){
+ if(!Array.isArray(actions)||actions.length<1||actions.length>6||!actions.every(action=>Object.prototype.hasOwnProperty.call(macroAllowedActions,action)))return 0;
+ let sent=0;
+ for(const action of actions){if(!current())break;if(!await send(action))break;sent++;if(sent<actions.length&&current())await pause()}
+ return sent;
+}
+/* HAYCAST_WORKSPACE_POLICY_END */
+const primaryOrderKey='haycast_primary_order_v1',workspaceKey='haycast_workspaces_v1',macroKey='haycast_remote_macros_v1';
+function readPrimaryOrder(){try{return normalizePrimaryOrder(JSON.parse(readStored(primaryOrderKey)||'null'))}catch{return null}}
+function readWorkspaces(){return parseWorkspaceMap(readStored(workspaceKey)||'{}')||{}}
+function currentWorkspaceId(){return approved&&!disconnecting&&!guestSession&&grantedScopes.has('remote')&&/^[a-f0-9]{32}$/.test(clientId)?clientId:''}
+function currentWorkspace(){const id=currentWorkspaceId();return id?readWorkspaces()[id]||null:null}
+function workspaceIdentity(){return {id:currentWorkspaceId(),base,token,generation:connectionGeneration}}
+function workspaceIdentityCurrent(before){const now=workspaceIdentity();return !!before.id&&before.id===now.id&&before.base===now.base&&before.token===now.token&&before.generation===now.generation}
+function storeLocalVerified(key,value){try{const json=JSON.stringify(value);localStorage.setItem(key,json);return localStorage.getItem(key)===json}catch{return false}}
+function updateWorkspaceAppearance(){const current=currentWorkspace();return current?{...pwaPrefs,...current.appearance}:pwaPrefs}
 const remoteGroupOrder={
  classic:['.session','.v8system','.v8main','.v8split','.v8input','.v8media','#haybookRemote','.v8tools','.remote-feedback'],
  orbit:['.session','.v8main','.v8media','.v8system','.v8input','.v8split','.v8tools','#haybookRemote','.remote-feedback'],
@@ -955,30 +1007,31 @@ function arrangeReferenceControls(shell,name){
  if(brand)$('remoteThemeName').textContent='PWA Kumanda';
 }
 
-function reorderRemoteGroups(shell,name){
+function reorderRemoteGroups(shell,name,customOrder=null){
  if(name==='classic')delete shell.dataset.premiumLayout;else shell.dataset.premiumLayout=name;
- const children=remoteGroupOrder[name].map(selector=>shell.querySelector(':scope > '+selector)).filter(Boolean);
+ const order=customOrder===null?null:normalizePrimaryOrder(customOrder);if(order)shell.dataset.userOrder='true';else delete shell.dataset.userOrder;
+ const children=(order?['.session',...order,'.remote-feedback']:remoteGroupOrder[name]).map(selector=>shell.querySelector(':scope > '+selector)).filter(Boolean);
  if(children.length!==shell.children.length)return false;
  if(children.some((node,index)=>shell.children[index]!==node)){children.forEach(node=>shell.append(node))}
  const split=shell.querySelector('.v8split'),numbers=split?.querySelector('.v8numbers'),apps=split?.querySelector('.v8apps');
  if(numbers&&apps){const first=name==='mosaic-pro'?apps:numbers;if(split.firstElementChild!==first)split.prepend(first)}
  return true;
 }
-function arrangeRemote(style){
+function arrangeRemote(style,customOrder=null){
  const shell=document.querySelector('#app .remote-shell');if(!shell)return;
  const name=Object.prototype.hasOwnProperty.call(remoteGroupOrder,style)?style:'classic';
  const focus=document.activeElement;
- if(!reorderRemoteGroups(shell,name))return;
+ if(!reorderRemoteGroups(shell,name,customOrder))return;
  arrangeReferenceControls(shell,name);
  arrangeFrostPad(shell,name);
  if(focus&&shell.contains(focus)&&document.activeElement!==focus&&focus.getClientRects().length)focus.focus({preventScroll:true});
  const brand=$('remoteThemeName');if(brand)brand.textContent=isApprovedStyle(name)?approvedStyles[name].toLocaleUpperCase("tr-TR"):shell.dataset.referenceLayout?'PWA Kumanda':'';
 }
-function applyPrefs(){const doc=document.documentElement,css=doc.style,p={...pwaPrefs,style:effectiveRemoteStyle(pwaPrefs,tvThemeId,tvStyleHint)},scale=p.size/100;
+function applyPrefs(){const doc=document.documentElement,css=doc.style,appearance=updateWorkspaceAppearance(),p={...appearance,style:effectiveRemoteStyle(appearance,tvThemeId,tvStyleHint)},scale=p.size/100;
 css.setProperty('--remote-key-height',Math.round(32*scale)+'px');css.setProperty('--remote-key-font',Math.round(14*scale)+'px');css.setProperty('--remote-wheel',Math.round(160*scale)+'px');css.setProperty('--remote-key-radius',p.radius+'px');css.setProperty('--remote-key-gap',p.gap+'px');css.setProperty('--remote-pad',p.padHeight+'px');css.setProperty('--remote-keyboard',p.keyHeight+'px');
 css.setProperty('--remote-accent',themeGolds[p.theme]);css.setProperty('--remote-shell',['linear-gradient(145deg,#263341,#111923)','linear-gradient(145deg,#3c4651,#151b23)','linear-gradient(145deg,#233b58,#101b30)','linear-gradient(145deg,#50372c,#1a1514)'][p.theme]);
 css.setProperty('--remote-surface',['linear-gradient(145deg,#303c49,#111923 55%,#080d13)','linear-gradient(145deg,#586470,#222c37 60%,#111820)','linear-gradient(145deg,#385777,#17283f 65%,#0b1524)','linear-gradient(145deg,#6b5143,#362820 65%,#19110e)'][p.theme]);
-doc.dataset.remoteHand=p.hand;if($('pwaEdge'))$('pwaEdge').textContent=p.hand==='right'?'‹':'›';if($('pwaClose'))$('pwaClose').textContent=p.hand==='right'?'›':'‹';doc.dataset.keyStyle=p.style;arrangeRemote(p.style);const scenic=p.followTvStyle&&Object.prototype.hasOwnProperty.call(tvRemoteStyles,tvThemeId)?tvThemeId:'';if(scenic){doc.dataset.tvScenicTheme=scenic;const brand=$('remoteThemeName');if(brand)brand.textContent=tvRemoteThemeNames[scenic].toLocaleUpperCase('tr-TR');}else delete doc.dataset.tvScenicTheme;doc.dataset.hideLabels=String(!p.labels);doc.dataset.noMotion=String(!p.motion);applyTheme(p.theme,false);applyBackground(p.background,false);if(p.background===1)css.setProperty('--remote-shell','radial-gradient(ellipse at top,#5c4b2c66,transparent 60%),linear-gradient(145deg,#283341,#111923)');else if(p.background===2)css.setProperty('--remote-shell','#090b0e');else if(p.background===3)css.setProperty('--remote-shell','linear-gradient(145deg,#030406,#0d1118)');}
+doc.dataset.remoteHand=p.hand;if($('pwaEdge'))$('pwaEdge').textContent=p.hand==='right'?'‹':'›';if($('pwaClose'))$('pwaClose').textContent=p.hand==='right'?'›':'‹';doc.dataset.keyStyle=p.style;arrangeRemote(p.style,currentWorkspace()?.order||readPrimaryOrder());const scenic=p.followTvStyle&&Object.prototype.hasOwnProperty.call(tvRemoteStyles,tvThemeId)?tvThemeId:'';if(scenic){doc.dataset.tvScenicTheme=scenic;const brand=$('remoteThemeName');if(brand)brand.textContent=tvRemoteThemeNames[scenic].toLocaleUpperCase('tr-TR');}else delete doc.dataset.tvScenicTheme;doc.dataset.hideLabels=String(!p.labels);doc.dataset.noMotion=String(!p.motion);applyTheme(p.theme,false);applyBackground(p.background,false);if(p.background===1)css.setProperty('--remote-shell','radial-gradient(ellipse at top,#5c4b2c66,transparent 60%),linear-gradient(145deg,#283341,#111923)');else if(p.background===2)css.setProperty('--remote-shell','#090b0e');else if(p.background===3)css.setProperty('--remote-shell','linear-gradient(145deg,#030406,#0d1118)');}
 function savePrefs(next){const normalized=normalizePrefs(next);try{localStorage.setItem(prefsKey,JSON.stringify(normalized))}catch{status('Tarayıcı ayarları kaydedemedi');return false}pwaPrefs=normalized;applyPrefs();paintKeyboard();applyGrantedScopes();renderShortcuts();return true}
 applyPrefs();
 if(initialPair||token||pairCode)removeStored(forgetKey());
@@ -1304,7 +1357,7 @@ async function connect(manual=true){
   if(localMode()&&p.auth==='cookie'){token='';removeStored(tokenKey());localPairPending=!p.approved}
   if(!p.approved){setDisconnected('TV eşleştirme onayı bekleniyor','pairing');return}
   const guest=parseGuestSession(p,performance.now());if(!guest.valid){removeStored(tokenKey());setDisconnected('Misafir oturumu doğrulanamadı.','permission');return}
-  if(!!guestSession!==!!guest.session)cancelRemoteInput();guestSession=guest.session;
+  const guestChanged=!!guestSession!==!!guest.session;if(guestChanged)cancelRemoteInput();guestSession=guest.session;
   if(p.token){token=p.token;if(guestSession)removeStored(tokenKey());else writeStored(tokenKey(),token);pairCode='';pendingInvite('pair',null)}
   else if(token&&!guestSession)writeStored(tokenKey(),token);else if(guestSession)removeStored(tokenKey());
   const before=approved,previous=[...grantedScopes].sort().join(','),hadRemote=grantedScopes.has('remote'),hadApps=grantedScopes.has('apps');
@@ -1316,7 +1369,8 @@ async function connect(manual=true){
   if(!before&&typeof recordConnectionHistory==='function')recordConnectionHistory(target,rttMs);
   if(!grantedScopes.has('screen'))stopConnectionStreams();else openSignalSocket();
   applyGrantedScopes();
-  if(!before||previous!==[...grantedScopes].sort().join(',')){
+  if(!before||guestChanged||previous!==[...grantedScopes].sort().join(',')){
+   applyPrefs();applyGrantedScopes();
    setNow('HayCast bağlantısı hazır');commandFeedback('TV bağlı • kumanda hazır');status('Bağlantı ve izinler eşitlendi');refreshInstalledApps()
   }
   refreshStatus();refreshNotificationSummary();refreshNotificationWatch();if(grantedScopes.has('apps')&&Date.now()-lastAppsSync>15000){lastAppsSync=Date.now();refreshInstalledApps()}
@@ -1927,15 +1981,63 @@ function showPwaCapabilities(){
   const note=document.createElement('small');note.textContent=row.note;card.append(title,state,note);box.append(card)
  }
 }
-function showSettings(initialTab=0){if(!Number.isInteger(initialTab))initialTab=0;openDialog('Gelişmiş ayarlar','<div class="v8tabs" id="v8SettingsTabs"></div><div class="v8card"><div class="v8eyebrow">CANLI TUŞ ÖNİZLEMESİ</div><div class="v8preview" id="v8Preview"><button type="button" aria-label="Home tuşu görünümü">⌂ ANA</button><button type="button" aria-label="OK tuşu görünümü">OK</button><button type="button" aria-label="Oynat tuşu görünümü">▸ OYNAT</button></div></div><div class="pwaPrefs" id="pwaPrefsForm"></div><div class="dialogGrid"><button class="wide" id="savePwaPrefs">KAYDET VE UYGULA</button><button class="wide" id="resetPwaPrefs">VARSAYILAN AYARLARA DÖN</button><button class="wide" id="editShortcutSettings">UYGULAMA TUŞLARINI DÜZENLE</button><button class="wide" id="editVoiceAliases">KİŞİSEL SESLİ KOMUTLAR</button><button class="wide" id="editCustomRemote">ÖZEL KUMANDA DÜZENLE</button><button class="wide" id="editGestureMap">TOUCHPAD HAREKETLERİNİ DÜZENLE</button><button id="refreshConnection">BAĞLANTIYI YENİLE</button><button id="fullScreen">TAM EKRAN</button><button id="installPwa">PWA YÜKLE</button><button id="checkPwaUpdate">GÜNCELLEME MERKEZİ</button><button class="wide" id="checkPwaCapabilities">CİHAZ UYUMLULUĞU</button></div><p class="muted">Ayarlar bu telefonda saklanır. TV izinleri ve gerçek gamepad desteği Android cihazına bağlıdır.</p>');
+function showSettings(initialTab=0){if(!Number.isInteger(initialTab))initialTab=0;openDialog('Gelişmiş ayarlar','<div class="v8tabs" id="v8SettingsTabs"></div><div class="v8card"><div class="v8eyebrow">CANLI TUŞ ÖNİZLEMESİ</div><div class="v8preview" id="v8Preview"><button type="button" aria-label="Home tuşu görünümü">⌂ ANA</button><button type="button" aria-label="OK tuşu görünümü">OK</button><button type="button" aria-label="Oynat tuşu görünümü">▸ OYNAT</button></div></div><div class="pwaPrefs" id="pwaPrefsForm"></div><div class="dialogGrid"><button class="wide" id="savePwaPrefs">KAYDET VE UYGULA</button><button class="wide" id="resetPwaPrefs">VARSAYILAN AYARLARA DÖN</button><button class="wide" id="editShortcutSettings">UYGULAMA TUŞLARINI DÜZENLE</button><button class="wide" id="editVoiceAliases">KİŞİSEL SESLİ KOMUTLAR</button><button class="wide" id="editCustomRemote">ÖZEL KUMANDA DÜZENLE</button><button class="wide" id="editGestureMap">TOUCHPAD HAREKETLERİNİ DÜZENLE</button><button class="wide" id="editPrimaryOrder">ANA KUMANDA BÖLÜMLERİNİ SIRALA</button><button class="wide" id="editTvWorkspace">BU TV İÇİN AYRI GÖRÜNÜM</button><button class="wide" id="editRemoteMacros">KOMUT DİZİLERİ / MAKROLAR</button><button id="refreshConnection">BAĞLANTIYI YENİLE</button><button id="fullScreen">TAM EKRAN</button><button id="installPwa">PWA YÜKLE</button><button id="checkPwaUpdate">GÜNCELLEME MERKEZİ</button><button class="wide" id="checkPwaCapabilities">CİHAZ UYUMLULUĞU</button></div><p class="muted">Bu sayfadaki ayarlar genel kumanda görünümüdür. Ayrı TV görünümü etkinse yalnız o TV için görünüm ayarları önceliklidir. Ayarlar bu telefonda saklanır. TV izinleri ve gerçek gamepad desteği Android cihazına bağlıdır.</p>');
 const form=$('pwaPrefsForm');const controls={};function group(title){const box=document.createElement('fieldset'),legend=document.createElement('legend');legend.textContent=title;box.append(legend);form.append(box);return box}
 function field(box,key,label,kind,options){const row=document.createElement('label');row.className='prefRow';const name=document.createElement('span');name.textContent=label;const holder=document.createElement('div');let control;if(kind==='select'){control=document.createElement('select');options.forEach(([value,text])=>control.add(new Option(text,String(value))));control.value=String(pwaPrefs[key])}else{control=document.createElement('input');control.type=kind;if(kind==='range'){const [lo,hi]=prefRanges[key];control.min=lo;control.max=hi;control.step=1;control.value=pwaPrefs[key];const out=document.createElement('output');const render=()=>out.textContent=control.value+(options||'');control.addEventListener('input',render);render();holder.append(control,out)}else control.checked=pwaPrefs[key]}if(kind!=='range')holder.append(control);control.id='pref_'+key;row.htmlFor=control.id;row.append(name,holder);box.append(row);controls[key]=control}
 const look=group('Kumanda görünümü');field(look,'hand','Tek elle kullanım','select',[['center','Standart • ortalı'],['left','Sol el • sol kenar'],['right','Sağ el • sağ kenar']]);field(look,'deviceShortcutSets','Her eşleşmiş TV için ayrı uygulama tuşları','checkbox');field(look,'size','Tuş boyutu','range','%');field(look,'radius','Köşe yuvarlaklığı','range',' px');field(look,'gap','Tuş aralığı','range',' px');field(look,'followTvStyle','TV temasını otomatik izle','checkbox');field(look,'style','Bağımsız tuş stili','select',[['3d','3 boyutlu'],['glass','Cam'],['flat','Düz'],['orbit','Aurora • Yörünge'],['mosaic','Mozaik • Kontrol merkezi'],['frost','Solar • Buzlu cam'],['nova-command','Yıldız Komuta • Altın lacivert'],['mosaic-pro','Mozaik • Zümrüt'],['ivory-lounge','Fildişi Salonu • Fildişi bordo']]);field(look,'theme','Renk teması','select',[[0,'Şampanya altın'],[1,'Platin füme'],[2,'Gece mavisi'],[3,'Bakır siyah']]);field(look,'background','Arka plan','select',[[0,'Metalik'],[1,'Altın sis'],[2,'Gece siyahı'],[3,'Koyu degrade']]);field(look,'labels','Tuş açıklamalarını göster','checkbox');field(look,'motion','Animasyonları kullan','checkbox');field(look,'haptics','Dokunma titreşimi','checkbox');
 const input=group('Klavye ve touchpad');field(input,'layout','Klavye düzeni','select',[['trq','Türkçe Q'],['trf','Türkçe F'],['en','İngilizce QWERTY']]);field(input,'padHeight','Touchpad yüksekliği','range',' px');field(input,'keyHeight','Klavye tuş yüksekliği','range',' px');field(input,'openInput','Açılışta giriş paneli açık','checkbox');field(input,'longPress','Uzun dokunma süresi','range',' ms');field(input,'doubleTap','Çift dokunma aralığı','range',' ms');field(input,'tapSlop','Dokunma toleransı','range',' ‰');field(input,'swipeScale','Kaydırma mesafesi','range',' %');field(input,'swipeBoost','Uzun hareket ivmesi','range',' %');field(input,'swipeDuration','Kaydırma süresi','range',' ms');field(input,'swipeReverse','Dikey kaydırmayı ters çevir','checkbox');field(input,'twoFingerContext','İki parmak bağlam tıklaması','checkbox');field(input,'physicalKeys','Fiziksel klavye ile kontrol','checkbox');
 const game=group('Gamepad');field(game,'deadzone','Analog ölü bölge','range','%');field(game,'repeat','Yön tekrarı','range',' ms');
 const connection=group('Bağlantı ve güncelleme');field(connection,'reconnect','Otomatik yeniden bağlan','checkbox');field(connection,'autoUpdate','Otomatik güncelleme denetimi','checkbox');const groups=[look,input,game,connection];function chooseTab(i){groups.forEach((g,j)=>g.hidden=i!==j);[...$('v8SettingsTabs').children].forEach((b,j)=>b.setAttribute('aria-selected',String(i===j)))};['Görünüm','Klavye / Fare','Gamepad','Sistem'].forEach((label,i)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>chooseTab(i);$('v8SettingsTabs').append(b)});chooseTab(Math.max(0,Math.min(3,initialTab)));function preview(){const size=Number(controls.size.value)/100,theme=Number(controls.theme.value),style=controls.style.value;const box=$('v8Preview');box.style.gap=controls.gap.value+'px';box.querySelectorAll('button').forEach((b,i)=>{b.style.minHeight=Math.round(32*size)+'px';b.style.borderRadius=controls.radius.value+'px';b.style.fontSize=Math.round(11*size)+'px';b.style.boxShadow=style==='flat'?'none':style==='glass'?'inset 0 1px 3px #fff3,0 2px 6px #0007':'0 3px 0 #080c12,inset 0 1px 0 #fff3';b.style.background=style==='glass'?'linear-gradient(145deg,#8192a966,#18212eaa)':['linear-gradient(145deg,#465363,#222d39)','linear-gradient(145deg,#697786,#26323e)','linear-gradient(145deg,#385777,#17283f)','linear-gradient(145deg,#6b5143,#362820)'][theme];b.style.color=i===1?themeGolds[theme]:'#edf2f8';const concepts={orbit:['#202949','#ad8bff','#61538a'],mosaic:['#203b47','#6aeadc','#466976'],frost:['#363b48','#ffb68a','#75665f'],'nova-command':['#1b2b3e','#e5c47d','#58718c'],'mosaic-pro':['#223f35','#7ff647','#568f75'],'ivory-lounge':['#f6e9da','#781b35','#c7ac98']};if(concepts[style]){const [surface,accent,line]=concepts[style];b.style.background=i===1?accent:surface;b.style.color=style==='ivory-lounge'?(i===1?'#fff9ef':'#3b1823'):(i===1?'#10162c':'#f4f5ff');b.style.border='1px solid '+line;b.style.borderRadius=style==='orbit'?'22px':style==='mosaic'?'9px':'17px';b.style.boxShadow=style==='orbit'?'0 0 9px '+accent+'66':'none'}else{b.style.border=''}})}for(const c of Object.values(controls))c.addEventListener('input',preview);preview();
-$('savePwaPrefs').onclick=()=>{const next={};for(const [key,c] of Object.entries(controls))next[key]=c.type==='checkbox'?c.checked:prefRanges[key]?Number(c.value):c.value;if(savePrefs(next)){if(!approved||grantedScopes.has('remote'))setInputFold(pwaPrefs.openInput);status('Ayarlar kaydedildi ve uygulandı'+(pwaPrefs.haptics&&!navigator.vibrate?' • Bu tarayıcı titreşim desteklemiyor':''))}};$('resetPwaPrefs').onclick=()=>{if(savePrefs(prefDefaults)){showSettings();if(!approved||grantedScopes.has('remote'))setInputFold(false);status('Varsayılan PWA ayarları uygulandı')}};$('editShortcutSettings').onclick=showShortcutSettings;$('editVoiceAliases').onclick=showVoiceAliasSettings;$('editCustomRemote').onclick=showCustomRemoteEditor;$('editGestureMap').onclick=showGestureMapSettings;$('refreshConnection').onclick=async()=>{await connect(false);await refreshStatus();status(approved?'TV bağlantısı yenilendi':'TV bağlantısı kurulamadı')};$('fullScreen').onclick=togglePwaFullscreen;$('installPwa').onclick=installHayCast;$('checkPwaUpdate').onclick=showUpdateCenter;$('checkPwaCapabilities').onclick=showPwaCapabilities}
+$('savePwaPrefs').onclick=()=>{const next={};for(const [key,c] of Object.entries(controls))next[key]=c.type==='checkbox'?c.checked:prefRanges[key]?Number(c.value):c.value;if(savePrefs(next)){if(!approved||grantedScopes.has('remote'))setInputFold(pwaPrefs.openInput);status('Ayarlar kaydedildi ve uygulandı'+(pwaPrefs.haptics&&!navigator.vibrate?' • Bu tarayıcı titreşim desteklemiyor':''))}};$('resetPwaPrefs').onclick=()=>{if(savePrefs(prefDefaults)){showSettings();if(!approved||grantedScopes.has('remote'))setInputFold(false);status('Varsayılan PWA ayarları uygulandı')}};$('editShortcutSettings').onclick=showShortcutSettings;$('editVoiceAliases').onclick=showVoiceAliasSettings;$('editCustomRemote').onclick=showCustomRemoteEditor;$('editGestureMap').onclick=showGestureMapSettings;$('editPrimaryOrder').onclick=showPrimaryOrderEditor;$('editTvWorkspace').onclick=showWorkspaceEditor;$('editRemoteMacros').onclick=showMacroStudio;$('refreshConnection').onclick=async()=>{await connect(false);await refreshStatus();status(approved?'TV bağlantısı yenilendi':'TV bağlantısı kurulamadı')};$('fullScreen').onclick=togglePwaFullscreen;$('installPwa').onclick=installHayCast;$('checkPwaUpdate').onclick=showUpdateCenter;$('checkPwaCapabilities').onclick=showPwaCapabilities}
 
+function showPrimaryOrderEditor(){
+ const identity=workspaceIdentity(),initialGlobal=readStored(primaryOrderKey),initialWorkspaces=readStored(workspaceKey);
+ const current=currentWorkspace(),source=current?.order||readPrimaryOrder()||remoteGroupOrder.classic.slice(1,-1);let draft=source.slice();
+ openDialog('ANA KUMANDA DÜZENİ','<p class="muted">Yedi ana kumanda grubunu yukarı/aşağı taşıyın. Bağlantı ve geri bildirim başlıkları sabit kalır. Yetki dışı tuşlar açılmaz. Özel sıra tek sütun halinde kaydırılır.</p><div id="primaryOrderRows" class="shortcutEditor"></div><div class="dialogGrid"><button class="wide" id="primaryOrderGlobal">GENEL KUMANDAYA KAYDET</button><button class="wide" id="primaryOrderDevice">BU TV’YE ÖZEL KAYDET</button><button class="wide" id="primaryOrderReset">GENEL TEMANIN DÜZENİNE DÖN</button><button class="wide" id="primaryOrderBack">GERİ</button></div>');
+ const rows=$('primaryOrderRows'),active=()=>$('primaryOrderRows')===rows&&$('overlay').classList.contains('open');
+ function draw(){rows.replaceChildren();for(let i=0;i<draft.length;i++){const card=document.createElement('div'),title=document.createElement('b'),up=document.createElement('button'),down=document.createElement('button');card.className='v8card';title.textContent=(i+1)+'. '+primaryGroupLabels[draft[i]];up.textContent='↑';down.textContent='↓';up.disabled=i===0;down.disabled=i===draft.length-1;
+  const move=by=>{if(!active())return;const next=i+by;if(next<0||next>=draft.length)return;[draft[i],draft[next]]=[draft[next],draft[i]];draw()};up.onclick=()=>move(-1);down.onclick=()=>move(1);card.append(title,up,down);rows.append(card)}}
+ const save=(device)=>{if(!active()||!normalizePrimaryOrder(draft))return;if(device){if(!workspaceIdentityCurrent(identity)||readStored(workspaceKey)!==initialWorkspaces){status('TV bağlantısı veya kayıt değişti. Düzenleyiciyi yeniden açın.');return}const old=readWorkspaces(),next=writeWorkspaceMap(old,identity.id,old[identity.id]?.appearance||pwaPrefs,draft);if(!next||!storeLocalVerified(workspaceKey,next)){status('TV çalışma alanı kaydedilemedi. En fazla 8 TV.');return}}else{if(readStored(primaryOrderKey)!==initialGlobal||!storeLocalVerified(primaryOrderKey,draft)){status('Genel sıra değişti veya kaydedilemedi.');return}}applyPrefs();applyGrantedScopes();showPrimaryOrderEditor();status(device?'Bu TV’nin sırası kaydedildi.':'Genel sıra kaydedildi; TV’ye özel sıra önceliklidir.')};
+ $('primaryOrderDevice').disabled=!identity.id;$('primaryOrderDevice').onclick=()=>save(true);$('primaryOrderGlobal').onclick=()=>save(false);
+ $('primaryOrderReset').onclick=()=>{if(!active()||readStored(primaryOrderKey)!==initialGlobal)return;removeStored(primaryOrderKey);applyPrefs();applyGrantedScopes();showPrimaryOrderEditor();status('Genel sıra tema varsayılanına döndü. TV’ye özel sıralar korunuyor.')};$('primaryOrderBack').onclick=showSettings;draw();
+}
+function showWorkspaceEditor(){
+ const identity=workspaceIdentity(),raw=readStored(workspaceKey),existing=currentWorkspace();
+ const values=makeWorkspaceAppearance(existing?.appearance||pwaPrefs);
+ openDialog('TV ÇALIŞMA ALANI','<p class="muted">Her eşleşmiş TV için ayrı görünüm. Yerel kayıtta yalnız rastgele eşleşme kimliği ve görünüm tercihleri bulunur; adres, token, izin veya dosya içermez. Misafir oturumuna uygulanmaz.</p><div id="workspaceFields" class="pwaPrefs"></div><div class="dialogGrid"><button class="wide" id="workspaceSave">BU TV’YE KAYDET</button><button class="wide" id="workspaceRemove">BU TV’Yİ GENEL GÖRÜNÜME DÖNDÜR</button><button class="wide" id="workspaceOrder">ANA KUMANDA SIRASI</button><button class="wide" id="workspaceBack">GERİ</button></div>');
+ const fields=$('workspaceFields'),active=()=>$('workspaceFields')===fields&&$('overlay').classList.contains('open'),controls={};
+ const labels={style:'Tuş tasarımı',hand:'Tek elle kullanım',size:'Tuş boyutu',radius:'Köşe',gap:'Aralık',theme:'Renk',background:'Arka plan',followTvStyle:'TV temasını izle',labels:'Tuş açıklamaları',motion:'Animasyon'};
+ const names={style:['3 boyutlu','Düz','Cam','Yörünge','Mozaik','Buzlu cam','Yıldız Komuta','Mozaik Pro','Fildişi'],hand:['Ortala','Sol','Sağ'],theme:['Altın','Platin','Mavi','Bakır'],background:['Metalik','Altın sis','Siyah','Degrade']};
+ for(const key of workspaceAppearanceKeys){const label=document.createElement('label'),caption=document.createElement('span');caption.textContent=labels[key];label.className='prefRow';label.append(caption);let control;
+  if(prefChoices[key]||['theme','background'].includes(key)){control=document.createElement('select');const options=prefChoices[key]||[0,1,2,3];options.forEach((v,i)=>control.add(new Option(names[key][i],String(v))));control.value=String(values[key])}
+  else{control=document.createElement('input');if(typeof values[key]==='boolean'){control.type='checkbox';control.checked=values[key]}else{control.type='number';control.min=prefRanges[key][0];control.max=prefRanges[key][1];control.value=values[key]}}controls[key]=control;label.append(control);fields.append(label)}
+ $('workspaceSave').disabled=!identity.id;$('workspaceRemove').disabled=!identity.id||!existing;
+ $('workspaceSave').onclick=()=>{if(!active()||!workspaceIdentityCurrent(identity)||raw!==readStored(workspaceKey)){status('Bağlantı veya kayıt değişti. Tekrar açın.');return}const edit={};for(const [key,control] of Object.entries(controls))edit[key]=control.type==='checkbox'?control.checked:prefRanges[key]?Number(control.value):control.value;
+  const all=readWorkspaces(),next=writeWorkspaceMap(all,identity.id,edit,all[identity.id]?.order||null);if(!next||!storeLocalVerified(workspaceKey,next)){status('Kaydedilemedi • en fazla 8 eşleşmiş TV.');return}applyPrefs();applyGrantedScopes();showWorkspaceEditor();status('Ayrı TV görünümü kaydedildi.')};
+ $('workspaceRemove').onclick=()=>{if(!active()||!workspaceIdentityCurrent(identity)||raw!==readStored(workspaceKey)||!confirm('Bu TV’nin ayrı görünüm ve sıra ayarı kaldırılsın mı?'))return;const all=readWorkspaces();delete all[identity.id];if(!storeLocalVerified(workspaceKey,all)){status('Kayıt silinemedi.');return}applyPrefs();applyGrantedScopes();showWorkspaceEditor();status('Genel görünüm etkin.')};
+ $('workspaceOrder').onclick=showPrimaryOrderEditor;$('workspaceBack').onclick=showSettings;
+ if(!identity.id)status('TV ile normal kumanda izniyle eşleşin.');
+}
+function showMacroStudio(){
+ const raw=readStored(macroKey),previous=parseMacroRows(raw)||[],draft=previous.map(row=>({name:row.name,actions:row.actions.slice()}));
+ openDialog('KOMUT DİZİLERİ','<p class="muted">En fazla 4 dizi, her biri 6 tuş. Yalnız yön, OK, geri, ana ekran ve ses komutları. Kendiliğinden çalışmaz; kaydetmek TV komutu göndermez. Durdurmak devam eden tek isteği geri alamaz, kalan komutları durdurur.</p><div id="macroRows" class="shortcutEditor"></div><div class="dialogGrid"><button id="macroAdd">DİZİ EKLE</button><button id="macroSave">KAYDET</button><button class="wide" id="macroStop" disabled>ÇALIŞAN DİZİYİ DURDUR</button><button class="wide" id="macroBack">GERİ</button></div>');
+ const box=$('macroRows'),active=()=>$('macroRows')===box&&$('overlay').classList.contains('open');let running=false,cancelled=false;
+ function draw(){box.replaceChildren();for(let i=0;i<draft.length;i++){const row=draft[i],card=document.createElement('fieldset'),title=document.createElement('legend'),name=document.createElement('input');title.textContent='Dizi '+(i+1);name.maxLength=28;name.value=row.name;name.setAttribute('aria-label','Dizi adı');name.disabled=running;name.oninput=()=>row.name=name.value;card.append(title,name);
+  for(let j=0;j<row.actions.length;j++){const select=document.createElement('select'),remove=document.createElement('button');for(const [a,l] of Object.entries(macroAllowedActions))select.add(new Option(l,a));select.value=row.actions[j];select.disabled=running;select.onchange=()=>row.actions[j]=select.value;select.setAttribute('aria-label','Komut '+(j+1));remove.textContent='Komutu sil';remove.disabled=row.actions.length===1||running;remove.onclick=()=>{row.actions.splice(j,1);draw()};card.append(select,remove)}
+  const add=document.createElement('button'),del=document.createElement('button'),run=document.createElement('button');add.textContent='Komut ekle';add.disabled=row.actions.length===6||running;add.onclick=()=>{row.actions.push('up');draw()};del.textContent='Diziyi sil';del.disabled=running;del.onclick=()=>{draft.splice(i,1);draw()};run.textContent='Kayıtlı diziyi çalıştır';run.disabled=running||JSON.stringify(row)!==JSON.stringify(previous[i]);run.onclick=()=>execute(i);card.append(add,del,run);box.append(card)}$('macroAdd').disabled=running||draft.length>=4;$('macroSave').disabled=running;$('macroStop').disabled=!running}
+ async function execute(i){
+  if(!active()||running||guestSession||!approved||!grantedScopes.has('remote')||raw!==readStored(macroKey)||JSON.stringify(draft[i])!==JSON.stringify(previous[i])){status('Önce diziyi kaydedin ve TV kumanda iznini doğrulayın.');return}
+  const row=previous[i],context=captureCustomRemoteContext(),workspace=workspaceIdentity();
+  if(!confirm(row.name+' • '+row.actions.map(a=>macroAllowedActions[a]).join(' → ')+'\nTV’ye bu komut dizisi gönderilsin mi?'))return;
+  cancelled=false;running=true;draw();
+  let sent=0;
+  try{sent=await runMacroActions(row.actions,{current:()=>!cancelled&&active()&&workspaceIdentityCurrent(workspace)&&customRemoteContextCurrent(context,captureCustomRemoteContext())&&raw===readStored(macroKey)&&grantedScopes.has('remote')&&!guestSession,send:command,pause:()=>new Promise(resolve=>setTimeout(resolve,300))})}
+  finally{running=false;if(active()){draw();status(sent+'/'+row.actions.length+' komut TV tarafından onaylandı.')}} 
+ }
+ $('macroAdd').onclick=()=>{if(draft.length<4){draft.push({name:'Dizi '+(draft.length+1),actions:['up']});draw()}};
+ $('macroSave').onclick=()=>{if(running||!active()||raw!==readStored(macroKey)){status('Kayıt değişti, tekrar açın.');return}const normalized=draft.map(row=>({name:row.name.trim(),actions:row.actions}));const valid=parseMacroRows(JSON.stringify(normalized));if(!valid||!storeLocalVerified(macroKey,valid)){status('Dizi geçersiz veya kaydedilemedi.');return}showMacroStudio();status('Diziler kaydedildi; TV’ye komut gönderilmedi.')};
+ $('macroStop').onclick=()=>{cancelled=true;status('Kalan komutlar durduruluyor…')};$('macroBack').onclick=()=>{cancelled=true;showSettings()};draw();
+}
 function showTheme(){openDialog('TEMA VE GÖRÜNÜM','<p>ONAYLI HAYCAST TASARIMLARI</p><div class="dialogGrid">'+Object.entries(approvedStyles).map(([id,label])=>'<button data-remote-style="'+id+'">'+label+'</button>').join('')+'</div><p>Renk teması</p><div class="dialogGrid">'+['Şampanya Altın','Platin Füme','Gece Mavisi','Bakır Siyah'].map((t,i)=>'<button data-theme="'+i+'">'+t+'</button>').join('')+'</div><p>Arka plan</p><div class="dialogGrid">'+['Metalik','Altın sis','Gece siyahı','Koyu degrade'].map((t,i)=>'<button data-bg="'+i+'">'+t+'</button>').join('')+'</div><div class="dialogGrid"><button class="wide" id="moreAppearance">GELİŞMİŞ GÖRÜNÜM AYARLARI</button></div>');$('moreAppearance').onclick=showSettings;document.querySelectorAll('[data-remote-style]').forEach(b=>b.onclick=()=>{savePrefs({...pwaPrefs,style:b.dataset.remoteStyle,followTvStyle:false});closeDialog()})}
 function showHayCast(){openBound('HAYCAST AYARLARI',connectionPanel()+'<div class="dialogGrid"><button id="refreshDevices" class="wide">BAĞLANTI / İZİN DURUMUNU YENİLE</button><div class="wide"><b>Wi-Fi / HTTPS</b><p class="muted">Yerel ağ bağlantısı veya Cloudflare güvenli rölesi.</p></div><div><b>BLE / Bluetooth</b><p class="muted">Uyumlu Android TV BLE çevrebirim desteği gerekir.</p></div><div><b>IR öğrenme</b><p class="muted">IR vericili telefon veya harici IR donanımı gerekir; öğrenme alıcısı henüz bağlı değil.</p></div><div><b>ADB uzaktan erişim</b><p class="muted">TV üzerinde ADB etkinleştirme ve güvenli cihaz eşleştirmesi gerekir; bu tarayıcıdan doğrudan ADB açılamaz.</p></div><div><b>Çoklu oda</b><p class="muted">Salon TV / yatak odası / TV Box profilleri için her TV ayrı eşleştirilir.</p></div><p class="muted wide">Cihaz başına erişim izinleri TV üzerindeki HayCast eşleştirme merkezinden yönetilir.</p></div>');$('refreshDevices')?.addEventListener('click',async()=>{await connect();await refreshStatus();})}
 document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>({files:showFiles,record:showRecord,cast:showCast,control:showControl,apps:showApps,playercast:showPlayerCast,content:showContent,devices:showDevices,gamepad:showGamepad,other:showOther,settings:showSettings,theme:showTheme,haycast:showHayCast,background:()=>openDialog('ARKA PLAN','<div class="dialogGrid"><button data-bg="0">Koyu füme</button><button data-bg="1">Altın sis</button><button data-bg="2">Gece siyahı</button></div>')})[b.dataset.open]());
