@@ -53,7 +53,8 @@
             "application/vnd.openxmlformats-officedocument.presentationml.presentation",
             "application/vnd.android.package-archive",
             ".apk",
-            ".url"
+            ".url",
+            ".haysecure"
           ]
         }
       ]

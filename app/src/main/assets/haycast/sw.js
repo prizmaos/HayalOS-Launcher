@@ -1,10 +1,23 @@
 const PREFIX = "haycast-shell:" + self.registration.scope + ":";
-const CACHE = PREFIX + "v110";
+const CACHE = PREFIX + "v111";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg"];
 /* HAYCAST_NATIVE_SHARE_POLICY_BEGIN */
+/* HAYCAST_PROTECTED_BOOK_FILE_BEGIN */
+const protectedBookMagic='HAYBOOK_PROTECTED_PROGRESS_V1\n';
+function isProtectedBookName(file){return typeof file?.name==='string'&&/\.haysecure$/i.test(file.name)}
+function protectedBookFileValid(file){
+ return isProtectedBookName(file)&&file.name.length>10&&file.name.length<=120&&!/[\\/\u0000-\u001f\u007f]/.test(file.name)&&
+  (file.type===''||file.type==='application/octet-stream')&&Number.isSafeInteger(file.size)&&file.size>=protectedBookMagic.length+45&&file.size<=4_000_000+protectedBookMagic.length+44&&typeof file.slice==='function';
+}
+async function protectedBookHeaderValid(file){
+ if(!protectedBookFileValid(file))return false;
+ try{const bytes=new Uint8Array(await file.slice(0,protectedBookMagic.length).arrayBuffer());return bytes.length===protectedBookMagic.length&&bytes.every((v,i)=>v===protectedBookMagic.charCodeAt(i))}catch{return false}
+}
+/* HAYCAST_PROTECTED_BOOK_FILE_END */
 const nativeShareMaxBytes=64*1024*1024,nativeShareTtl=5*60*1000;
-const nativeShareExtensions=new Set(['mp4','m4v','mkv','webm','mov','avi','ts','mpeg','mpg','mp3','m4a','aac','ogg','opus','wav','flac','jpg','jpeg','png','webp','gif','bmp','pdf','txt','csv','doc','docx','xls','xlsx','pptx','apk','url']);
+const nativeShareExtensions=new Set(['mp4','m4v','mkv','webm','mov','avi','ts','mpeg','mpg','mp3','m4a','aac','ogg','opus','wav','flac','jpg','jpeg','png','webp','gif','bmp','pdf','txt','csv','doc','docx','xls','xlsx','pptx','apk','url','haysecure']);
 function nativeShareFileValid(file){
+ if(isProtectedBookName(file))return protectedBookFileValid(file)&&typeof file.arrayBuffer==='function';
  return !!file&&typeof file.name==='string'&&file.name.length>0&&file.name.length<=120&&!/[\\/\u0000-\u001f\u007f]/.test(file.name)&&file.name.includes('.')&&nativeShareExtensions.has(file.name.split('.').pop().toLowerCase())&&Number.isSafeInteger(file.size)&&file.size>0&&file.size<=nativeShareMaxBytes&&typeof file.type==='string'&&file.type.length<=120&&(!file.type||/^[a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+$/.test(file.type))&&typeof file.arrayBuffer==='function';
 }
 function nativeShareLink(value){
@@ -70,7 +83,7 @@ async function receiveNativeShare(request,scope){
   if(request.mode!=="navigate"||type.length>256||!/^multipart\/form-data\s*;/i.test(type))return redirect(false);
   const chunks=await readBoundedShareRequest(request);
   const form=await new Response(new Blob(chunks,{type}),{headers:{"Content-Type":type}}).formData();
-  const payload=nativeSharePayload(form);if(!payload)throw Error("Unsupported share");
+  const payload=nativeSharePayload(form);if(!payload||isProtectedBookName(payload.file)&&!await protectedBookHeaderValid(payload.file))throw Error("Unsupported share");
   return redirect(true,await stageNativeShare(payload));
  }catch{return redirect(false)}
 }
