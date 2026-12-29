@@ -8,7 +8,7 @@ internal object ThemeAppearancePresetPolicy {
     private val colors = setOf("background", "foreground", "border", "shadowColor", "glowColor")
     private val ranges = mapOf(
         "radius" to 5, "width" to 4, "height" to 4, "shadow" to 3, "glow" to 3,
-        "animation" to 4, "font" to 4, "iconPack" to 5, "backgroundPack" to 5,
+        "animation" to 4, "font" to 4, "iconPack" to 5, "backgroundPack" to 8,
         "borderWidth" to 4, "textSize" to 4, "overlay" to 4, "artworkFit" to 3,
         "artworkPositionX" to 4, "artworkPositionY" to 4, "textAlignment" to 2,
         "textPositionY" to 2, "textPadding" to 4, "titleAlignment" to 2,

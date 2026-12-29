@@ -88,12 +88,15 @@ data class ThemeElementAppearance(
 )
 
 fun themeElementBackgroundBrush(appearance: ThemeElementAppearance, base: Color, accent: Color): Brush =
-    when (appearance.backgroundPack.coerceIn(0, 5)) {
+    when (appearance.backgroundPack.coerceIn(0, 8)) {
         1 -> Brush.linearGradient(listOf(base.copy(alpha = .42f), Color.White.copy(alpha = .12f), accent.copy(alpha = .28f)))
         2 -> Brush.linearGradient(listOf(base, accent.copy(alpha = .72f), base.copy(alpha = .88f)))
         3 -> Brush.linearGradient(listOf(base.copy(alpha = .96f), base.copy(alpha = .96f)))
         4 -> Brush.linearGradient(listOf(accent.copy(alpha = .82f), base, accent.copy(alpha = .48f)))
         5 -> Brush.linearGradient(listOf(Color(0xFF243B55).copy(alpha = .94f), accent.copy(alpha = .52f), Color(0xFF30234D).copy(alpha = .94f)))
+        6 -> Brush.linearGradient(0f to Color(0xFF232B34), .28f to Color(0xFF687684), .48f to Color(0xFF343F4A), .7f to Color(0xFF84909A), 1f to Color(0xFF242C36))
+        7 -> Brush.horizontalGradient(0f to Color(0xFF2B1B15), .12f to Color(0xFF5E3B26), .24f to Color(0xFF3D2418), .38f to Color(0xFF62402A), .5f to Color(0xFF3A241B), .68f to Color(0xFF5B3925), .83f to Color(0xFF37221A), 1f to Color(0xFF543722))
+        8 -> Brush.linearGradient(0f to Color(0xFF252B37), .25f to Color(0xFF3C4652), .5f to Color(0xFF282F3A), .75f to Color(0xFF414955), 1f to Color(0xFF252B37))
         else -> Brush.linearGradient(listOf(base, base))
     }
 
@@ -268,7 +271,7 @@ object ThemeElementAppearancePrefs {
             .putInt(prefix + "animation", value.animation.coerceIn(0, 4))
             .putInt(prefix + "font", value.font.coerceIn(0, 4))
             .putInt(prefix + "iconPack", value.iconPack.coerceIn(0, 5))
-            .putInt(prefix + "backgroundPack", value.backgroundPack.coerceIn(0, 5))
+            .putInt(prefix + "backgroundPack", value.backgroundPack.coerceIn(0, 8))
             .putInt(prefix + "borderWidth", value.borderWidth.coerceIn(0, 4))
             .putInt(prefix + "textSize", value.textSize.coerceIn(0, 4))
             .putInt(prefix + "overlay", value.overlay.coerceIn(0, 4))
@@ -495,7 +498,7 @@ fun ThemeElementAppearanceDialog(
     )
     val fonts = listOf("Tema varsayılanı", "Sans", "Serif", "Monospace", "El yazısı")
     val icons = listOf("Tema varsayılanı", "Sade", "Vurgu rengi", "Tek renk", "Yumuşak renk", "Neon vurgu")
-    val backgrounds = listOf("Tema varsayılanı", "Cam", "Degrade", "Mat", "Parlak", "Aurora")
+    val backgrounds = listOf("Tema varsayılanı", "Cam", "Degrade", "Mat", "Parlak", "Aurora", "Fırçalı metal", "Ahşap çizgisi", "Kumaş tonları")
     val animations = listOf("Kapalı", "Yumuşak", "Yakınlaşma", "Kayma", "Işıma")
     val paletteNames = listOf("Beyaz", "Gece", "Lacivert", "Turkuaz", "Mor", "Altın", "Yeşil", "Mercan", "Lila", "Çelik", "Siyah")
     val stylePresets = listOf(
@@ -504,9 +507,26 @@ fun ThemeElementAppearanceDialog(
         "Cam" to appearance.copy(background = 0x663B5875, foreground = 0xFFFFFFFF.toInt(), border = 0x8875D8FF.toInt(), shadow = 2, glow = 1, animation = 1, iconPack = 2, backgroundPack = 1, borderWidth = 2, textSize = 2, overlay = 2, artworkFit = 0),
         "Neon" to appearance.copy(background = 0xFF17152B.toInt(), foreground = 0xFFFFFFFF.toInt(), border = 0xFFB56CFF.toInt(), shadow = 2, glow = 3, animation = 4, iconPack = 5, backgroundPack = 4, borderWidth = 3, textSize = 3, overlay = 3, artworkFit = 0),
         "Aurora" to appearance.copy(background = 0xFF17243A.toInt(), foreground = 0xFFFFFFFF.toInt(), border = 0xFF63DCC6.toInt(), shadow = 2, glow = 2, animation = 2, iconPack = 4, backgroundPack = 5, borderWidth = 2, textSize = 2, overlay = 2, artworkFit = 0),
+        "Metal" to appearance.copy(backgroundPack = 6, foreground = -1, border = 0xFF9CABB9.toInt(), shadow = 1, glow = 0, animation = 0),
+        "Ahşap" to appearance.copy(backgroundPack = 7, foreground = -1, border = 0xFF9F7653.toInt(), shadow = 1, glow = 0, animation = 0),
+        "Kumaş" to appearance.copy(backgroundPack = 8, foreground = -1, border = 0xFF788493.toInt(), shadow = 1, glow = 0, animation = 0),
         "Mat" to appearance.copy(background = 0xFF202630.toInt(), foreground = 0xFFE5EAF0.toInt(), border = 0x667E8A9A, shadow = 0, glow = 0, animation = 0, iconPack = 3, backgroundPack = 3, borderWidth = 1, textSize = 2, overlay = 1, artworkFit = 0)
     )
     val isContentCard = elementId.startsWith("shelf.") || elementId.startsWith("media.") || elementId.startsWith("iptv.")
+    val componentTemplates = when {
+        elementId.startsWith("top.") -> listOf(
+            "İnce gösterge" to appearance.copy(radius=4, borderWidth=0, shadow=0, textSize=1, animation=0),
+            "Belirgin gösterge" to appearance.copy(radius=3, borderWidth=2, shadow=2, textSize=3, animation=0))
+        elementId.startsWith("dock.") -> listOf(
+            "Sade kısayol" to appearance.copy(radius=4, borderWidth=0, shadow=0, glow=0, iconPack=1),
+            "Işıklı kısayol" to appearance.copy(radius=3, borderWidth=2, shadow=1, glow=2, iconPack=2))
+        isContentCard -> listOf(
+            "Sinema afişi" to appearance.copy(radius=3, borderWidth=1, shadow=2, overlay=3, titleTextSize=3, subtitleTextSize=2),
+            "Okunaklı bilgi kartı" to appearance.copy(radius=2, borderWidth=1, shadow=0, overlay=4, titleTextSize=4, subtitleTextSize=3))
+        else -> listOf(
+            "Minimal bileşen" to appearance.copy(radius=2, borderWidth=0, shadow=0, animation=0),
+            "Kabartmalı bileşen" to appearance.copy(radius=3, borderWidth=1, shadow=3, glow=1, animation=0))
+    }
     val elementLabel = when {
         elementId.startsWith("top.") -> "Üst menü öğesi"
         elementId.startsWith("dock.") -> "Dock düğmesi"
@@ -637,6 +657,15 @@ fun ThemeElementAppearanceDialog(
             Text("HAZIR TASARIMLAR", color = Color(0xFF75D8FF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Text("Tek dokunuşla görünüm uygula; ardından renk, boyut ve efektleri ayrıca değiştirebilirsin.",
                 color = Color(0xFFB9C8DA), fontSize = 9.sp)
+            Text("Bu bileşene özel şablonlar", color=Color(0xFFB9C8DA), fontSize=11.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                componentTemplates.forEach { (name, preset) ->
+                    FocusBox(Modifier.weight(1f).heightIn(min=42.dp),RoundedCornerShape(8.dp),
+                        selected=appearance==preset,onClick={update(preset)}){
+                        Text(name,color=Color.White,fontSize=11.sp,maxLines=2)
+                    }
+                }
+            }
             stylePresets.chunked(3).forEach { presetRow ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     presetRow.forEach { (name, preset) ->
@@ -738,6 +767,17 @@ fun ThemeElementAppearanceDialog(
                 val selectedName = paletteNames.getOrElse(selectedIndex) { "Özel renk" }
                 Text("$label  •  Seçili: $selectedName  (#${selected.toUInt().toString(16).uppercase().takeLast(6)})",
                     color = Color(0xFFEAF1FA), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                var custom by remember(elementId,themeId,label,selected) { mutableStateOf(ThemeCustomColorPolicy.format(selected)) }
+                val customColor = ThemeCustomColorPolicy.parse(custom)
+                val (customEdit, customGate) = rememberTvKeyboardGate()
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    androidx.compose.material3.OutlinedTextField(custom,{ custom=it.take(9) },
+                        modifier=Modifier.weight(1f).then(customGate),readOnly=!customEdit,singleLine=true,
+                        label={Text("Özel renk · #RRGGBB / #AARRGGBB")},isError=customColor==null)
+                    FocusBox(Modifier.heightIn(min=48.dp),RoundedCornerShape(8.dp),onClick={customColor?.let(change)}){
+                        Text(if(customColor==null)"Geçersiz" else "Uygula", color=Color.White,fontSize=11.sp)
+                    }
+                }
                 palette.withIndex().toList().chunked(5).forEach { rowColors ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         rowColors.forEach { (index, color) ->
@@ -900,25 +940,22 @@ fun ThemeElementAppearanceDialog(
                 }
             }
             Text("HAZIR ARKA PLANLAR", color = Color(0xFFB9C8DA), fontSize = 9.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                backgrounds.forEachIndexed { index, name ->
-                    val sample = when (index) {
-                        1 -> Brush.linearGradient(listOf(Color(0xFF527A9D), Color(0x6675D8FF), Color(0xFF17283C)))
-                        2 -> Brush.linearGradient(listOf(Color(0xFF4B3C8A), Color(0xFF167C91), Color(0xFF15213B)))
-                        3 -> Brush.linearGradient(listOf(Color(0xFF202630), Color(0xFF10151D)))
-                        4 -> Brush.linearGradient(listOf(Color(0xFFFFC66D), Color(0xFF9C4D84), Color(0xFF244E8A)))
-                        else -> Brush.linearGradient(listOf(Color(0xFF102F4D), Color(0xFF286C75), Color(0xFF382A69)))
-                    }
-                    FocusBox(Modifier.weight(1f).height(58.dp), RoundedCornerShape(8.dp),
-                        selected = appearance.backgroundPack == index, onClick = { update(appearance.copy(backgroundPack = index)) }) { focused ->
-                        Column(Modifier.fillMaxSize().padding(3.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center) {
-                            Box(Modifier.fillMaxWidth().height(23.dp).clip(RoundedCornerShape(4.dp))
-                                .background(sample).border(if (focused) 1.5.dp else .5.dp, Color.White.copy(alpha = .65f), RoundedCornerShape(4.dp)))
-                            Text(name, color = Color.White, fontSize = 9.sp, maxLines = 2)
+            backgrounds.withIndex().toList().chunked(3).forEach { packRow ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    packRow.forEach { (index, name) ->
+                        val sample = themeElementBackgroundBrush(appearance.copy(backgroundPack=index), Color(appearance.background), Color(0xFF75D8FF))
+                        FocusBox(Modifier.weight(1f).height(58.dp), RoundedCornerShape(8.dp),
+                            selected = appearance.backgroundPack == index, onClick = { update(appearance.copy(backgroundPack = index)) }) { focused ->
+                            Column(Modifier.fillMaxSize().padding(3.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center) {
+                                Box(Modifier.fillMaxWidth().height(23.dp).clip(RoundedCornerShape(4.dp))
+                                    .background(sample).border(if (focused) 1.5.dp else .5.dp, Color.White.copy(alpha = .65f), RoundedCornerShape(4.dp)))
+                                Text(name, color = Color.White, fontSize = 9.sp, maxLines = 2)
+                            }
                         }
                     }
                 }
+            }
             }
             }
             }
