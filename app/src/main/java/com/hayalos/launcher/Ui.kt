@@ -249,7 +249,10 @@ fun FocusBox(
         }
     }
     var actualFocus by remember { mutableStateOf(false) }
-    val region=LocalHomeFocusRegion.current
+    val region=if(activeSection=="dock"&&LocalHomeFocusRegion.current=="body")"dock" else LocalHomeFocusRegion.current
+    val shelfCount=LocalHomeShelfItemCount.current
+    val railBoundary=LocalHomeMotionSettings.current.railBoundary&&activeSection.startsWith("shelf_")&&focusIndex>=0&&shelfCount>0
+    val rtl=androidx.compose.ui.platform.LocalLayoutDirection.current==androidx.compose.ui.unit.LayoutDirection.Rtl
     val motionTracker=LocalHomeFocusTracker.current?.takeIf{
         !activeSection.contains("dialog",ignoreCase=true)&&
             (region=="header"||region=="headerToggle"||HomeEntryFocusPolicy.isHomeSection(activeSection))
@@ -386,7 +389,14 @@ fun FocusBox(
                 if(actualFocus&&visible&&enabled)motionTracker.move(motionLease,bounds)
             }else Modifier)
             .focusRequester(effectiveRequester)
-            .focusProperties { canFocus = visible && enabled }
+            .focusProperties {
+                canFocus = visible && enabled
+                // At an explicit shelf edge keep horizontal navigation in this rail; vertical movement stays native.
+                if(railBoundary){
+                    if(HomeMotionPolicy.railEdge(focusIndex,shelfCount,!rtl))left=FocusRequester.Cancel
+                    if(HomeMotionPolicy.railEdge(focusIndex,shelfCount,rtl))right=FocusRequester.Cancel
+                }
+            }
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
