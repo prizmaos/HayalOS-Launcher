@@ -30,7 +30,7 @@ class CoverageContract(TestCase):
         self.assertIn('if(!allowed())return@withContext HayTvEpgReportPolicy.failure(HayTvGuideCause.DENIED)',iptv)
         self.assertIn('manualMappings=manualMappings',iptv)
         self.assertIn('IptvNexusCatalog.loadEpgReport(source,scopedEntries,manualMappings,allowFallback)',iptv)
-        self.assertIn('else IptvRepository.loadEpgReport(source,scopedEntries,manualMappings)',iptv)
+        self.assertIn('else IptvRepository.loadEpgReport(source,scopedEntries,manualMappings,context)',iptv)
         self.assertIn('target?.takeUnless{it.trim().lowercase(Locale.ROOT) in manualTargets}',iptv)
         self.assertIn('mapped.add(programme.copy(channelId=manual))',iptv)
         self.assertEqual(player.count('if(manualTarget!=null)epgIndex[manualTarget].orEmpty()'),2)
