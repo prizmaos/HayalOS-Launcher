@@ -1,6 +1,9 @@
 package com.hayalos.launcher
 
 import android.content.Context
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -31,6 +34,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 /** Explicitly selected HTTPS server/file. Never persist or export credentials. */
 internal object HayalWebDavBackupPolicy {
@@ -134,6 +138,35 @@ internal object HayalWebDavBackup {
     }
 }
 
+/** Keep focused text-field movement finite. Android TV's default bring-into-
+ * view pivot can repeatedly request a fractional pixel, especially when a
+ * text field sends both its focus and cursor-rectangle bring-into-view requests.
+ * The form only needs the nearest visible edge, not the TV carousel pivot.
+ * https://issuetracker.google.com/issues/568935367
+ */
+internal object HayalWebDavFieldScrollPolicy {
+    fun distance(offset: Float, size: Float, containerSize: Float): Float {
+        if (!offset.isFinite() || !size.isFinite() || !containerSize.isFinite() ||
+            size <= 0f || containerSize <= 0f) return 0f
+        val end = offset + size
+        val delta = when {
+            (offset >= 0f && end <= containerSize) ||
+                (offset < 0f && end > containerSize) -> 0f
+            abs(offset) < abs(end - containerSize) -> offset
+            else -> end - containerSize
+        }
+        // The integer scroll state cannot consume subpixel residuals.
+        return if (abs(delta) <= 0.5f) 0f else delta
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+private object HayalWebDavFieldBringIntoViewSpec : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
+        HayalWebDavFieldScrollPolicy.distance(offset, size, containerSize)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HayalWebDavBackupDialog(
     restoring:Boolean,
@@ -163,6 +196,7 @@ internal fun HayalWebDavBackupDialog(
     HayalDialogFocusGuard("settings_webdav_backup")
     AlertDialog(onDismissRequest={if(!busy)onDismiss()},title={Text(if(restoring)"Sunucudan yedek aç" else "Kendi sunucuna şifreli yedek")},
         text={
+            CompositionLocalProvider(LocalBringIntoViewSpec provides HayalWebDavFieldBringIntoViewSpec) {
             Column(Modifier.heightIn(max=430.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 if(resultUrl==null){
                     Text(if(restoring)"Önceden kaydettiğiniz şifreli JSON dosyasının tam HTTPS adresini girin. Önce indirilecek ve şifresi yerelde çözülecek; ayarlar yalnız mevcut geri yükleme önizlemesindeki açık onayınızla değişir."
@@ -181,6 +215,7 @@ internal fun HayalWebDavBackupDialog(
                 }
                 if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
                 if(message.isNotBlank())Text(message,style=MaterialTheme.typography.bodySmall)
+            }
             }
         },confirmButton={
             TextButton(enabled=!busy&&(resultUrl!=null||valid),onClick={
