@@ -4,11 +4,63 @@ import json
 import os
 import re
 import shutil
+import struct
 from pathlib import Path
 from gallery_catalog import required_screens
+from xml.etree import ElementTree as ET
+from release_ui import visible_card, witnessed_continue, locate
+from gallery_fixture import FILMS, SERIES_TITLES, TV_TITLES, WATCHED, REQUIRED_POSTERS
 
 TARGET = Path("app/src/main/assets/guide/captures")
 WEB_TARGET = Path("docs/promotion/assets/captures")
+
+def validate_populated_home(directory, row):
+    evidence = row.get("home_evidence", {})
+    if row.get("hero_populated") is not True or evidence.get("source") != "actual-app-import-local-owned-silent-media":
+        raise ValueError("Dolu ana ekran kanıtı eksik")
+    if (evidence.get("movie")!=list(FILMS) or evidence.get("series")!=list(SERIES_TITLES)
+        or evidence.get("live")!=list(TV_TITLES) or evidence.get("watched")!=list(WATCHED)
+        or set(evidence.get("poster_responses",[]))!=REQUIRED_POSTERS):
+        raise ValueError("Ana ekran beş film/dizi/TV ve dört devam/poster kanıtı eksik")
+    positions=evidence.get("playback_positions_seconds",{})
+    if set(positions)!=set(WATCHED):
+        raise ValueError("Dört gerçek film oynatma konumu kanıtı eksik")
+    for values in positions.values():
+        if (len(values)<2 or any(type(x)!=int or not 0<=x<=90 for x in values)
+            or values[-1]-values[0]<2 or values[-1]<6):
+            raise ValueError("Gerçek ilerleyen film konumu kanıtı eksik")
+    manifest=evidence.get("proof",{})
+    cards={f"{kind}-{i:02}":(kind,title)
+           for kind,titles in (("movie",FILMS),("series",SERIES_TITLES),("live",TV_TITLES))
+           for i,title in enumerate(titles,1)}
+    history={f"continue-{i:02}":title for i,title in enumerate(WATCHED,1)}
+    if set(manifest)!=set(cards)|set(history)|{"hero"}:
+        raise ValueError("Ana ekran UI kanıt dosyaları eksik")
+    trees={}
+    for name,proof in manifest.items():
+        for ext in ("xml","png"):
+            expected=f"proof/{name}.{ext}"
+            if proof.get(ext+"_file")!=expected:
+                raise ValueError("Ana ekran kanıt dosyası adı geçersiz")
+            data=(directory/expected).read_bytes()
+            if hashlib.sha256(data).hexdigest()!=proof.get(ext+"_sha256"):
+                raise ValueError("Ana ekran kanıt özeti uyuşmuyor")
+            if ext=="xml":
+                trees[name]=ET.fromstring(data)
+            elif not data.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise ValueError("Ana ekran kanıt PNG'si geçersiz")
+    for name,(kind,title) in cards.items():
+        if not visible_card(trees[name],kind,title):
+            raise ValueError("Gerçek ve dolu raf görünür değil: "+name)
+    for name,title in history.items():
+        if not witnessed_continue(trees[name],title):
+            raise ValueError("Gerçek devam kartı eksik: "+title)
+    if (not all(witnessed_continue(trees["hero"],title) for title in WATCHED)
+        or not locate(trees["hero"],("ÖNE ÇIKAN",))
+        or not locate(trees["hero"],("İzle","Şimdi İzle","Hemen İzle"))
+        or locate(trees["hero"],("Film ve dizi kaynakları",))):
+        raise ValueError("Ana ekranın dört gerçek devam kartı/afiş kanıtı eksik")
+
 
 def validate_capture_set(root: Path, commit: str):
     if not re.fullmatch(r"[a-f0-9]{40}", commit):
@@ -39,6 +91,16 @@ def validate_capture_set(root: Path, commit: str):
             path = directory / row["file"]
             if hashlib.sha256(path.read_bytes()).hexdigest() != row["sha256"]:
                 raise ValueError("Görüntü özeti uyuşmuyor")
+            if row["file"] == "home.webp":
+                validate_populated_home(directory,row)
+            raw_name = "raw/" + path.stem + ".png"
+            if row.get("original_file") != raw_name:
+                raise ValueError("Orijinal ekran yolu eksik")
+            raw = (directory/raw_name).read_bytes()
+            if (not raw.startswith(b"\x89PNG\r\n\x1a\n") or len(raw)<33
+                or hashlib.sha256(raw).hexdigest()!=row.get("original_sha256")
+                or struct.unpack(">II",raw[16:24])!=(row.get("original_width"),row.get("original_height"))):
+                raise ValueError("Orijinal PNG bütünlüğü uyuşmuyor")
             row["file"] = device + "-" + path.name
             sources[row["file"]] = path
             manifest.append(row)

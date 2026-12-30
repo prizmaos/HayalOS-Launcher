@@ -243,3 +243,158 @@ def open_detail(kind, title, card_index=0):
         else:
             shell("input", "swipe", w//2, h*3//4, w//2, h*2//5, 500)
     raise RuntimeError(f"{title} kartı bulunamadı")
+
+
+def visible_card(root, kind, title=None):
+    """Require an actual on-screen source card and its text, never a shelf heading."""
+    if root is None:
+        return None
+    tag="hayal-card-"+kind
+    for node in root.iter("node"):
+        if node.get("package")!=PACKAGE or not node.get("resource-id","").endswith(tag):
+            continue
+        bounds=list(map(int,re.findall(r"-?\d+",node.get("bounds",""))))
+        if len(bounds)!=4 or bounds[0]<0 or bounds[1]<0 or bounds[2]-bounds[0]<35 or bounds[3]-bounds[1]<35:
+            continue
+        values={_norm(child.get(a)) for child in node.iter("node") for a in ("text","content-desc")}
+        if title and not any(_norm(title)==v or _norm(title) in v for v in values):
+            continue
+        return node,((bounds[0]+bounds[2])//2,(bounds[1]+bounds[3])//2),bounds
+    return None
+
+
+def find_card(kind, title, *, tap=False, long=False, attempts=24):
+    """Browse real vertical/horizontal rails; never tap a guessed location."""
+    width,height=map(int,re.findall(r"(\d+)x(\d+)",shell("wm","size"))[-1])
+    scrolls=0
+    for _ in range(attempts):
+        root=tree()
+        match=visible_card(root,kind,title)
+        if match:
+            _,point,_=match
+            if tap:
+                if long: shell("input","swipe",*point,*point,900)
+                else: shell("input","tap",*point)
+                time.sleep(.5)
+            return root
+        any_card=visible_card(root,kind)
+        if any_card and scrolls<7:
+            _,_,bounds=any_card
+            y=(bounds[1]+bounds[3])//2
+            shell("input","swipe",width*8//9,y,width//5,y,450)
+            scrolls+=1
+        elif root is not None and any(n.get("package")==PACKAGE for n in root.iter("node")):
+            shell("input","swipe",width//2,height*3//4,width//2,height*2//5,500)
+            scrolls=0
+        else:
+            time.sleep(.5)
+        time.sleep(.4)
+    raise RuntimeError(f"Gerçek kart bulunamadı: {kind}/{title}")
+
+
+def witnessed_continue(root,title):
+    """The continue action must be beside the exact watched content, not generic UI."""
+    if root is None:
+        return False
+    for node in root.iter("node"):
+        if node.get("package")!=PACKAGE or node.get("clickable")!="true":
+            continue
+        values={_norm(child.get(a)) for child in node.iter("node") for a in ("text","content-desc")}
+        if any(_norm(title) in v for v in values) and any(_norm("Devam et") in v for v in values):
+            return True
+    return False
+
+
+def wait_continue(title, timeout=45):
+    deadline=time.monotonic()+timeout
+    while time.monotonic()<deadline:
+        root=tree()
+        if witnessed_continue(root,title):
+            return root
+        time.sleep(.5)
+    raise RuntimeError(f"Gerçek izleme geçmişi kartı bulunamadı: {title}")
+
+
+def open_named_detail(kind,title):
+    home()
+    find_card(kind,title,tap=True)
+    wait(*detail_headers(kind))
+    wait(title)
+    scroll_to("Oynat","Devam et","Oynatıcıda bölüm seç","Canlı izle","Yayın yerini ara")
+
+
+def selected_theme(root,title,tag):
+    """The actual theme card exposes selected semantics; resource ID is optional."""
+    if root is None:
+        return False
+    for node in root.iter("node"):
+        if node.get("package")!=PACKAGE or node.get("selected")!="true":
+            continue
+        values={_norm(child.get(a)) for child in node.iter("node") for a in ("text","content-desc")}
+        if node.get("resource-id","").endswith(tag) or any(_norm(title)==v or _norm(title) in v for v in values):
+            return True
+    return False
+
+
+def measured_position(root,duration_label="01:30"):
+    """Read the real playback position immediately left of its known duration."""
+    if root is None:
+        return None
+    timers=[]
+    for node in root.iter("node"):
+        if node.get("package")!=PACKAGE:
+            continue
+        label=node.get("text","")
+        if not re.fullmatch(r"[0-9]{2}:[0-9]{2}",label):
+            continue
+        coords=list(map(int,re.findall(r"-?\d+",node.get("bounds",""))))
+        if len(coords)==4 and coords[2]>coords[0] and coords[3]>coords[1]:
+            timers.append((label,(coords[0]+coords[2])//2,(coords[1]+coords[3])//2))
+    for label,x,y in timers:
+        if label!=duration_label: continue
+        possibilities=[(tx,label) for label,tx,ty in timers if tx<x and abs(ty-y)<=45]
+        if possibilities:
+            _,value=max(possibilities)
+            minutes,seconds=map(int,value.split(":"))
+            return minutes*60+seconds
+    return None
+
+
+def clickable_label_points(root,label):
+    if root is None:
+        return []
+    parent={child:p for p in root.iter("node") for child in p}
+    output=[]
+    for n in root.iter("node"):
+        if n.get("package")!=PACKAGE or n.get("enabled")!="true":
+            continue
+        if _norm(label) not in {_norm(n.get("text","")),_norm(n.get("content-desc",""))}:
+            continue
+        if not _is_effectively_clickable(n,parent,PACKAGE):
+            continue
+        coords=list(map(int,re.findall(r"-?\d+",n.get("bounds",""))))
+        if len(coords)==4 and coords[2]>coords[0]>=0 and coords[3]>coords[1]>=0:
+            output.append(((coords[0]+coords[2])//2,(coords[1]+coords[3])//2))
+    return list(dict.fromkeys(output))
+
+
+def category_above_card(root,kind,title,label,screen_height):
+    match=visible_card(root,kind,title)
+    if not match:
+        return None
+    _,_,bounds=match
+    # The source's default shelf category controls are above its card row.
+    # Only use a real clickable label within that identified row.
+    candidates=[(bounds[1]-y,(x,y)) for x,y in clickable_label_points(root,label)
+                if 0<bounds[1]-y<screen_height*.16]
+    candidates.sort()
+    if not candidates or len(candidates)>1 and abs(candidates[1][0]-candidates[0][0])<5:
+        return None
+    return candidates[0][1]
+
+
+def dock_all_apps(root,screen_height):
+    candidates=[point for point in clickable_label_points(root,"Tümü")
+                if point[1]>screen_height*.90]
+    # A compact dock's icon is intentionally unlabeled; don't guess it.
+    return candidates[0] if len(candidates)==1 else None

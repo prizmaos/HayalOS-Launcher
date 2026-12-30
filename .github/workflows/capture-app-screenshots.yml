@@ -27,15 +27,19 @@ jobs:
         run: |
           set -euo pipefail
           api="repos/$GITHUB_REPOSITORY/actions"
-          latest=$(gh api "$api/workflows/android.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0]')
-          test "$(jq -r .head_repository.full_name <<< "$latest")" = "$GITHUB_REPOSITORY"
-          test "$(jq -r .head_branch <<< "$latest")" = main
-          test "$(jq -r .conclusion <<< "$latest")" = success
-          id=$(jq -er '.id' <<< "$latest")
-          gh api "$api/runs/$id/jobs" --jq '.jobs[] | select(.name=="Android 13 Release APK Çalışma Zamanı Testi") | .conclusion' | grep -Fx success
-          echo "run_id=$id" >> "$GITHUB_OUTPUT"
-          echo "number=$(jq -r .run_number <<< "$latest")" >> "$GITHUB_OUTPUT"
-          echo "sha=$(jq -r .head_sha <<< "$latest")" >> "$GITHUB_OUTPUT"
+          # Both ordinary main pushes and owner-dispatched publish=true runs
+          # are official release candidates; a build-only manual run is not.
+          runs=$(gh api "$api/workflows/android.yml/runs?branch=main&status=success&per_page=30" --jq '.workflow_runs[] | select(.event=="push" or .event=="workflow_dispatch") | [.id,.run_number,.head_sha,.head_repository.full_name,.head_branch,.conclusion] | @tsv')
+          found=false
+          while IFS=$'\t' read -r id number sha repository branch conclusion; do
+            [[ -n "$id" && "$repository" == "$GITHUB_REPOSITORY" && "$branch" == main && "$conclusion" == success ]] || continue
+            jobs=$(gh api "$api/runs/$id/jobs")
+            jq -e 'any(.jobs[]; .name=="Android 13 Release APK Çalışma Zamanı Testi" and .conclusion=="success") and any(.jobs[]; .name=="HayalOS Doğrulanmış Sürüm Yayını" and .conclusion=="success")' <<< "$jobs" >/dev/null || continue
+            printf 'run_id=%s\nnumber=%s\nsha=%s\n' "$id" "$number" "$sha" >> "$GITHUB_OUTPUT"
+            found=true
+            break
+          done <<< "$runs"
+          test "$found" = true
 
   capture:
     needs: source
@@ -46,7 +50,7 @@ jobs:
           - { device: tv, api: 30, target: android-tv, arch: x86, profile: tv_1080p }
           - { device: phone, api: 33, target: google_apis, arch: x86_64, profile: pixel_6 }
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       PROFILE: ${{ matrix.device }}
       APK_SHA: ${{ needs.source.outputs.sha }}
@@ -54,7 +58,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ needs.source.outputs.sha }}
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+      - name: Güncel uygulama kaynağının imzalı APK ile aynı olduğunu doğrula
+        run: python3 scripts/gallery_catalog.py "$APK_SHA"
       - uses: actions/download-artifact@v4
         with:
           name: HayalOS-signed-release-APK-${{ needs.source.outputs.number }}
@@ -90,6 +97,8 @@ jobs:
       - name: Çekim araçlarını hazırla
         run: |
           python3 -m pip install Pillow
+          command -v ffmpeg >/dev/null || { sudo apt-get update; sudo apt-get install -y ffmpeg; }
+          python3 -m unittest discover -s scripts -p 'test_gallery_fixture.py'
           if [[ "$PROFILE" == phone ]]; then
             python3 -m pip install playwright
             python3 -m playwright install --with-deps chromium
@@ -124,6 +133,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           pattern: gallery-*
@@ -135,11 +145,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          latest=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].id')
-          if [[ "$latest" != "$SOURCE_RUN" ]]; then
+          api="repos/$GITHUB_REPOSITORY/actions"
+          runs=$(gh api "$api/workflows/android.yml/runs?branch=main&status=success&per_page=30" --jq '.workflow_runs[] | select(.event=="push" or .event=="workflow_dispatch") | [.id,.head_sha,.head_repository.full_name,.head_branch,.conclusion] | @tsv')
+          latest=""
+          latest_sha=""
+          while IFS=$'\t' read -r id sha repository branch conclusion; do
+            [[ -n "$id" && "$repository" == "$GITHUB_REPOSITORY" && "$branch" == main && "$conclusion" == success ]] || continue
+            jobs=$(gh api "$api/runs/$id/jobs")
+            jq -e 'any(.jobs[]; .name=="Android 13 Release APK Çalışma Zamanı Testi" and .conclusion=="success") and any(.jobs[]; .name=="HayalOS Doğrulanmış Sürüm Yayını" and .conclusion=="success")' <<< "$jobs" >/dev/null || continue
+            latest="$id"
+            latest_sha="$sha"
+            break
+          done <<< "$runs"
+          test -n "$latest"
+          if [[ "$latest" != "$SOURCE_RUN" || "$latest_sha" != "$APK_SHA" ]]; then
             echo "Yeni bir doğrulanmış APK var; eski galeri yayımlanmadı."
             exit 0
           fi
+          python3 scripts/gallery_catalog.py "$APK_SHA"
           python3 scripts/install_gallery.py
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
