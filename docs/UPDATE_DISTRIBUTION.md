@@ -13,6 +13,10 @@ Kaynak deposu `prizmaos/HayalOS-Launcher` özeldir. Yetkisiz GitHub istekleri ö
 - Yalnızca **genel dağıtımı onaylanmış, kalıcı imzalı** beş APK yüklenir. Kaynak ağacı, özel notlar, debug APK, arşiv, erişim anahtarları veya imzalama dosyaları aktarılmaz. GitHub'un otomatik oluşturduğu kaynak arşivi sadece ayrı genel depo başlangıç dosyalarını içerir.
 - Uygulama HTTPS, tam depo/sürüm/dosya adresi ve SHA-256, boyut, paket kimliği, kurulu uygulamadan büyük versionCode ve kurulu imzayla aynı sertifikayı zorunlu tutar. Android kurulum onayı kaldırılmaz.
 
+## İmzalı yerel acil sürümden geçiş
+
+30 Aralık 2026'da dağıtılan `4.4.0-local.100035` APK'sının Android versionCode değeri 100035'tir. Yeni resmî CI serisi 101000 + GITHUB_RUN_NUMBER (Android versionCode: bu sıra + 9) kullanır; böylece yerel acil sürüm de OTA'dan daha yeni sürüme yükseltilebilir. Yerel APK'yı CI etiketiyle yeniden adlandırmak gerekmez ve yapılmamalıdır. Tarihî artefaktlar doğrulanabilir, ancak yeni yayın beş ABI ve çalışma zamanı testlerinin tüm güvenlik kapılarından geçmelidir.
+
 ## İlk yapılandırma (depo sahibi)
 
 1. Ayrı **genel**, kaynak kodu içermeyen ve başlangıç dalı bulunan `prizmaos/HayalOS-Updates` deposu oluşturulur (sadece kısa dağıtım açıklaması).

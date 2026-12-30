@@ -9,7 +9,7 @@ plugins {
 }
 
 val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")
-val publishedSequenceBase = if (System.getenv("GITHUB_REPOSITORY") == "prizmaos/HayalOS-Launcher") 100_000 else 0
+val publishedSequenceBase = if (System.getenv("GITHUB_REPOSITORY") == "prizmaos/HayalOS-Launcher") 101_000 else 0
 val ciReleaseSequence = ciRunNumber?.let { value ->
     val raw = requireNotNull(value.toIntOrNull()) { "Invalid CI run number" }
     require(raw in 1..(2_100_000_000 - 9 - publishedSequenceBase)) { "CI versionCode exceeds Android limit" }

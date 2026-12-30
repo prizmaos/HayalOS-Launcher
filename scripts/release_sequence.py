@@ -5,7 +5,8 @@ import os
 from pathlib import Path
 
 CANONICAL_REPO = "prizmaos/HayalOS-Launcher"
-CANONICAL_BASE = 100_000
+CANONICAL_BASE = 101_000
+PREVIOUS_CANONICAL_BASE = 100_000  # pre-local-hotfix CI series
 MAX_VERSION_CODE = 2_100_000_000
 
 
@@ -24,6 +25,8 @@ def artifact_sequence(run: str, repo: str, directory: Path) -> int:
     # still use their original run number. Select exactly one universal APK.
     current = release_sequence(run, repo)
     possible = {current, int(run)}
+    if repo == CANONICAL_REPO:
+        possible.add(int(run) + PREVIOUS_CANONICAL_BASE)
     candidates = [n for n in possible
                   if (directory / f"HayalOS-4.4.0-ci.{n}.apk").is_file()]
     if len(candidates) != 1:
