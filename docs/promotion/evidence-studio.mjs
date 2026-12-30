@@ -18,7 +18,7 @@ export function captureManifest(rows){
        typeof r.captured_at!=='string'||!Number.isFinite(Date.parse(r.captured_at)))return null;
     seen.add(r.file);devices.add(r.device);
     out.push({file:r.file,device:r.device,note:r.note,version:r.version,commit:r.commit,apkSha:r.apk_sha256,
-      sha256:r.sha256,width:r.width,height:r.height,android:r.android,capturedAt:r.captured_at});
+      sha256:r.sha256,width:r.width,height:r.height,android:r.android,capturedAt:r.captured_at,heroPopulated:r.file==='tv-home.webp'&&r.hero_populated===true});
   }
   return devices.size===2?out:null;
 }

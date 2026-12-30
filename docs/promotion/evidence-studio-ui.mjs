@@ -1,4 +1,5 @@
-import {loadCaptureManifest,verifyCapture,LESSONS} from './evidence-studio.mjs';
+import {loadVerifiedCurrentCaptures} from './current-gallery.mjs';
+import {verifyCapture,LESSONS} from './evidence-studio.mjs';
 import {exactPublicRelease} from './release-center.mjs';
 const $=id=>document.getElementById(id);
 const text=(id,value)=>{$(id).textContent=value;};
@@ -59,10 +60,10 @@ $('evidence-load').addEventListener('click',async()=>{
   const ticket=++generation;rows=[];for(const side of ['a','b']){clear(side);choices(side);}
   lesson();$('evidence-load').disabled=true;text('evidence-status','Aynı kökendeki imzalı çekim bildirimi kontrol ediliyor…');
   try{
-    const loaded=await loadCaptureManifest();if(ticket!==generation)return;rows=loaded;
-    text('evidence-status',rows[0].version+' · '+rows.length+' gerçek emülatör / PWA çekim kaydı. Her seçilen dosyanın SHA-256 özeti ayrıca kontrol edilir. Bu sürümün en son genel yayın olduğu veya fiziksel cihazda çalıştığı iddia edilmez.');
+    const loaded=await loadVerifiedCurrentCaptures();if(ticket!==generation)return;rows=loaded;
+    text('evidence-status',rows[0].version+' · '+rows.length+' gerçek emülatör / PWA çekim kaydı. Her seçilen dosyanın SHA-256 özeti ayrıca kontrol edilir. Güncel doğrulanmış genel Universal APK özetiyle eşleşir; fiziksel cihaz kabulü değildir.');
     for(const side of ['a','b']){choices(side,side==='a'?'tv-home.webp':'phone-home.webp');void view(side);}lesson();
-  }catch{if(ticket===generation)text('evidence-status','Yeni çekim bildirimi henüz yayımlanmadı veya doğrulanamadı. Önceki ekranlar ve tasarım referansları aşağıda ayrı kalır.');}
+  }catch{if(ticket===generation)text('evidence-status','Yeni çekim bildirimi henüz yayımlanmadı veya doğrulanamadı. Eski ekran veya tasarım gösterilmez.');}
   finally{if(ticket===generation)$('evidence-load').disabled=false;}
 });
 window.addEventListener('pagehide',()=>{for(const side of ['a','b'])clear(side);});

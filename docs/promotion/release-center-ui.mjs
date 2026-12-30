@@ -1,3 +1,4 @@
+import {loadVerifiedCurrentCaptures,verifiedCaptureUrl} from './current-gallery.mjs';
 import {paintComponentPreview} from './evidence-studio.mjs';
 import {currentPublicRelease,publicReleaseHistory,feedbackDraft,validateThemeCard,parseNativePack,nativePackCopy,themeNames,galleryViews,galleryEntry,categories,supportRecord,parseSupportRecord} from './release-center.mjs';
 const $=id=>document.getElementById(id);
@@ -77,26 +78,39 @@ $('release-history-refresh').addEventListener('click',async()=>{
 resetPublic();
 
 const screens=['a','b'];const urls={};const generations={a:0,b:0};
-const viewNames={home:'Önceki ana ekran görüntüsü',settings:'Önceki ayarlar görüntüsü',concept:'Onaylı tasarım konsepti',prototype:'Onaylı HTML önizleme'};
+const viewNames={home:'Ana ekran',settings:'Ayarlar',hayplayer:'HayPlayer',haybook:'HayBook',haycast:'HayCast'};
 const themeSelect=id=>{for(const [key,name] of Object.entries(themeNames)){const o=make('option',name);o.value=key;$(id).append(o);}};
 const selectViews=(id,theme,preferred)=>{
   const node=$(id),views=galleryViews(theme);node.replaceChildren();
   for(const value of views){const o=make('option',viewNames[value]);o.value=value;node.append(o);}
   if(views.includes(preferred))node.value=preferred;
 };
+const captureTickets=new Map(),captureUrls=new Map();
 const showEntry=(imageId,linkId,entry)=>{
-  const image=$(imageId),link=$(linkId);image.hidden=true;image.removeAttribute('src');link.hidden=true;link.removeAttribute('href');
-  if(!entry)return;
-  if(entry.type==='image'){image.src=entry.path;image.alt=entry.name+' · '+entry.label;image.hidden=false;}
-  else{link.href=entry.path;link.textContent=entry.name+' · Etkileşimli HTML tasarımını aç';link.hidden=false;}
+  const image=$(imageId),link=$(linkId),ticket=(captureTickets.get(imageId)||0)+1;
+  captureTickets.set(imageId,ticket);
+  if(captureUrls.has(imageId)){URL.revokeObjectURL(captureUrls.get(imageId));captureUrls.delete(imageId);}
+  image.hidden=true;image.removeAttribute('src');link.hidden=true;link.removeAttribute('href');
+  if(!entry||entry.type!=='capture')return;
+  const statusId=imageId==='theme-card-image'?'theme-card-status':imageId.replace('image','caption');
+  void loadVerifiedCurrentCaptures().then(rows=>{
+    if(captureTickets.get(imageId)!==ticket)return;
+    const row=rows.find(r=>r.file===entry.file);if(!row)throw Error('missing');
+    return verifiedCaptureUrl(row).then(url=>{
+      if(captureTickets.get(imageId)!==ticket){URL.revokeObjectURL(url);return;}
+      captureUrls.set(imageId,url);image.src=url;image.alt=row.note;image.hidden=false;
+      show(statusId,row.version+' · '+row.note+' · SHA-256 doğrulandı');
+    });
+  }).catch(()=>{if(captureTickets.get(imageId)===ticket)show(statusId,'Güncel doğrulanmış çekim bekleniyor. Eski görsel gösterilmez.');});
 };
+window.addEventListener('pagehide',()=>{for(const url of captureUrls.values())URL.revokeObjectURL(url);captureUrls.clear();});
 const showScreen=(side)=>{
   generations[side]++;if(urls[side]){URL.revokeObjectURL(urls[side]);delete urls[side];}
   const theme=$('compare-theme-'+side).value,view=$('compare-view-'+side).value;
   $('compare-file-'+side).value='';
   const entry=galleryEntry(theme,view);
   showEntry('compare-image-'+side,'compare-prototype-'+side,entry);
-  show('compare-caption-'+side,entry?entry.label+' · '+entry.name:'Görsel kaydı yok.');
+  show('compare-caption-'+side,entry?'Güncel çekim doğrulanıyor · '+entry.name:'Görsel kaydı yok.');
 };
 for(const side of screens){
   const select=$('compare-theme-'+side);themeSelect('compare-theme-'+side);select.value=side==='a'?'midnight':'skin-nature';
@@ -134,7 +148,7 @@ const cardFrom=()=>({format:'hayalos-design-card-v1',theme:$('theme-card-theme')
 const cardPreview=card=>{
   if(!validateThemeCard(card)){showEntry('theme-card-image','theme-card-prototype',null);show('theme-card-status','Geçersiz tasarım kartı.');return false;}
   const entry=galleryEntry(card.theme,card.view);showEntry('theme-card-image','theme-card-prototype',entry);
-  show('theme-card-status',entry.label+' · yalnız referans ve not. APK teması veya ayar paketi değildir.');
+  show('theme-card-status','Güncel çekim doğrulanıyor · yalnız not kartı, APK teması veya ayar paketi değildir.');
   return true;
 };
 $('theme-card-save').addEventListener('click',()=>{const card=cardFrom();if(cardPreview(card))save('hayalos-tasarim-karti.json',JSON.stringify(card,null,2),'application/json');});

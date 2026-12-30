@@ -52,16 +52,18 @@ test('public history shows only complete versioned public records in descending 
   const result=await publicReleaseHistory(async(url,init)=>{assert.equal(url,api+'?per_page=10');assert.equal(init.credentials,'omit');return new Response(JSON.stringify(raw));});
   assert.deepEqual(result.map(x=>x.version),[version,'4.4.0-ci.100097']);
 });
-test('20 actual reference identities, available view and paths; no invented APK screenshot for new templates',()=>{
+test('20 themes map only current capture identifiers; absent screenshots are pending',()=>{
   assert.equal(Object.keys(themeNames).length,20);
   for(const id of Object.keys(themeNames))for(const view of galleryViews(id)){
-    const e=galleryEntry(id,view);assert.ok(e);assert.ok(e.label.includes('APK')||e.label.includes('debug'));assert.ok(existsSync(new URL('./'+e.path,import.meta.url)),e.path);
+    const e=galleryEntry(id,view);assert.ok(e);assert.equal(e.type,'capture');
+    assert.match(e.file,/^tv-[a-z0-9-]+\.webp$/);assert.equal(e.path,undefined);
   }
-  assert.equal(galleryEntry('eclipse-orbit','home'),null);
-  assert.equal(galleryEntry('eclipse-orbit','prototype').type,'prototype');
+  assert.equal(galleryEntry('midnight','home').file,'tv-home.webp');
+  assert.equal(galleryEntry('eclipse-orbit','home').file,'tv-theme-eclipse-orbit.webp');
+  assert.equal(galleryEntry('eclipse-orbit','prototype'),null);
   assert.equal(galleryEntry('__proto__','home'),null);
-  assert.equal(validateThemeCard({format:'hayalos-design-card-v1',theme:'eclipse-orbit',view:'prototype',note:'Orijinal referans'}),true);
-  assert.equal(validateThemeCard({format:'hayalos-design-card-v1',theme:'eclipse-orbit',view:'home',note:'Sahte gerçek ekran'}),false);
+  assert.equal(validateThemeCard({format:'hayalos-design-card-v1',theme:'eclipse-orbit',view:'prototype',note:'Eski referans'}),false);
+  assert.equal(validateThemeCard({format:'hayalos-design-card-v1',theme:'eclipse-orbit',view:'home',note:'Güncel çekim seçimi'}),true);
 });
 test('safe native copy, explicit manual support tracking and reject injected fields',()=>{
   const pack='HAYALOS_THEME_APPEARANCE_V1\nTHEME=midnight\ntop.clock.background=-1\ndock.container.width=3';

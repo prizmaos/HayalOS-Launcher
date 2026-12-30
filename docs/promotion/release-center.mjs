@@ -1,41 +1,33 @@
 const REPO = 'https://github.com/prizmaos/HayalOS-Launcher';
 const CERT = '89ad589c3971e726de2d11501e6e68655df16c265fdde70c7f9b92d662db8a3f';
 const ABIS = ['universal','arm64-v8a','armeabi-v7a','x86','x86_64'];
-// Static allowlist: paths and provenance are never taken from an imported card.
-const HISTORY='Önceki emülatör · güncel APK değildir';
-const DEBUG='Önceki Android TV debug · #212 · görsel kabul tamamlanmadı';
-const CONCEPT='Onaylı tasarım konsepti · APK çekimi değildir';
-const PROTOTYPE='Onaylı HTML tasarım referansı · APK çekimi değildir';
-const historical=(id,name,concept=null,first=false)=>({
-  name, entries:{
-    home:{type:'image',path:(first?'assets/themes/':'assets/verified-pr37/')+id+'.webp',label:first?HISTORY:DEBUG},
-    settings:{type:'image',path:(first?'assets/themes/':'assets/verified-pr37/')+id+'-settings.webp',label:first?HISTORY:DEBUG},
-    ...(concept?{concept:{type:'image',path:'assets/designs/'+concept+'.webp',label:CONCEPT}}:{})
-  }
-});
-const design=(name,concept)=>({name,entries:{concept:{type:'image',path:'assets/designs/'+concept+'.webp',label:CONCEPT}}});
-const prototype=(name,filename)=>({name,entries:{prototype:{type:'prototype',path:'approved-html/'+filename,label:PROTOTYPE}}});
+// Current-only capture identifiers; no historical asset or HTML fallback.
+const currentTheme=(id,name)=>{
+  const prefix=id==='midnight'?'tv-':'tv-theme-'+id.replace(/^skin-/,'')+'-';
+  const file=view=>id==='midnight'?prefix+view+'.webp':view==='home'?prefix.slice(0,-1)+'.webp':prefix+view+'.webp';
+  return {name,entries:Object.fromEntries(['home','settings','hayplayer','haybook','haycast'].map(view=>[view,{type:'capture',file:file(view),label:'Güncel APK çekim kaydı · doğrulama gerekir'}]))};
+};
 const GALLERY=Object.freeze({
-  midnight:historical('midnight','HayalOS',null,true),
-  'skin-nature':historical('skin-nature','Doğa',null,true),
-  'skin-islamic':historical('skin-islamic','İslami',null,true),
-  'skin-space':historical('skin-space','Uzay',null,true),
-  'skin-aurora-glass':historical('skin-aurora-glass','Kuzey Işığı Camı','aurora-glass'),
-  'skin-obsidian-cinema':historical('skin-obsidian-cinema','Obsidyen Sinema','obsidian-cinema'),
-  'skin-solar-luxe':historical('skin-solar-luxe','Güneş Işıltısı','solar-luxe'),
-  'skin-nova-command':historical('skin-nova-command','Yıldız Komuta','nova-command'),
-  'skin-mosaic-pro':historical('skin-mosaic-pro','Mozaik','mosaic-pro'),
-  'skin-ivory-lounge':historical('skin-ivory-lounge','Fildişi Salonu','ivory-lounge'),
-  'skin-aurora-tv':historical('skin-aurora-tv','Kuzey Işığı TV','aurora-tv'),
-  'skin-gold-vista':historical('skin-gold-vista','Altın Manzara','gold-vista'),
-  'web-aurora-experience':design('Kuzey Işığı Deneyimi','web-aurora-experience'),
-  'web-signature-studio':design('İmza Stüdyosu','web-signature-studio'),
-  'eclipse-orbit':prototype('Tutulma Yörüngesi','HayalOS-Eclipse-Orbit-3D.html'),
-  'terra-atelier':prototype('Toprak Atölyesi','HayalOS-Terra-Atelier-3D.html'),
-  'gold-aurora':prototype('Altın Şafak','HayalOS-Gold-Aurora-Reference.html'),
-  'sky-cloud':prototype('Bulut Gökyüzü','HayalOS-Sky-Cloud-AndroidTV.html'),
-  'neon-circuit':prototype('Neon Devre','HayalOS-Neon-Circuit-AndroidTV.html'),
-  'grand-theater':prototype('Büyük Perde','HayalOS-Grand-Theater-AndroidTV.html')
+  "midnight":currentTheme("midnight","HayalOS"),
+  "skin-nature":currentTheme("skin-nature","Doğa"),
+  "skin-islamic":currentTheme("skin-islamic","İslami"),
+  "skin-space":currentTheme("skin-space","Uzay"),
+  "skin-aurora-glass":currentTheme("skin-aurora-glass","Kuzey Işığı Camı"),
+  "skin-obsidian-cinema":currentTheme("skin-obsidian-cinema","Obsidyen Sinema"),
+  "skin-solar-luxe":currentTheme("skin-solar-luxe","Güneş Işıltısı"),
+  "skin-nova-command":currentTheme("skin-nova-command","Yıldız Komuta"),
+  "skin-mosaic-pro":currentTheme("skin-mosaic-pro","Mozaik"),
+  "skin-ivory-lounge":currentTheme("skin-ivory-lounge","Fildişi Salonu"),
+  "skin-aurora-tv":currentTheme("skin-aurora-tv","Kuzey Işığı TV"),
+  "skin-gold-vista":currentTheme("skin-gold-vista","Altın Manzara"),
+  "web-aurora-experience":currentTheme("web-aurora-experience","Kuzey Işığı Deneyimi"),
+  "web-signature-studio":currentTheme("web-signature-studio","İmza Stüdyosu"),
+  "eclipse-orbit":currentTheme("eclipse-orbit","Tutulma Yörüngesi"),
+  "terra-atelier":currentTheme("terra-atelier","Toprak Atölyesi"),
+  "gold-aurora":currentTheme("gold-aurora","Altın Şafak"),
+  "sky-cloud":currentTheme("sky-cloud","Bulut Gökyüzü"),
+  "neon-circuit":currentTheme("neon-circuit","Neon Devre"),
+  "grand-theater":currentTheme("grand-theater","Büyük Perde")
 });
 const THEMES=Object.freeze(Object.fromEntries(Object.entries(GALLERY).map(([id,v])=>[id,v.name])));
 export function galleryViews(theme) {
