@@ -336,8 +336,7 @@ private class HayTvPlayerSession(
     var backgroundRecordPlan by mutableStateOf(true)
     var scheduleRights by mutableStateOf(false)
     var scheduleStatus by mutableStateOf(HayTvScheduledRecording.status(context))
-    var recordDuration by mutableIntStateOf(30)
-    var recordDelay by mutableIntStateOf(0)
+    var recordDuration by mutableIntStateOf(HayTvRecordingStartPolicy.MANUAL_LIMIT_MINUTES)
     var recordPlanMode by mutableStateOf("Hızlı")
     var recordTargetMode by mutableStateOf("Cihaz")
     var recordTargetUri by mutableStateOf("")
@@ -5802,6 +5801,7 @@ private fun HayTvPlayerSession.PlayerContent(
             LaunchedEffect(Unit){
                 val defaults=HayTvRecordingPlanPolicy.defaults(System.currentTimeMillis())
                 recordPlanDate=defaults.date;recordStartText=defaults.start;recordEndText=defaults.end
+                recordDuration=HayTvRecordingStartPolicy.MANUAL_LIMIT_MINUTES
             }
             LaunchedEffect(Unit){
                 while(true){HayTvScheduledRecording.reconcile(context);recordPlans=HayTvScheduledRecording.plans(context);scheduleStatus=HayTvScheduledRecording.status(context);delay(2000L)}
@@ -5813,7 +5813,7 @@ private fun HayTvPlayerSession.PlayerContent(
                     Text(scheduleStatus,fontSize=11.sp,color=playerPanelMuted())
                 }
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                    (if(canLocalTimeshift)listOf("Hızlı","Saat","EPG")else listOf("Hızlı","Saat")).forEach{mode->HayPlayerKey(null,if(mode=="Hızlı")"Şimdi kaydet" else if(mode=="Saat")"Saat / tarih" else "EPG seç",32.dp,Modifier.weight(1f),selected=recordPlanMode==mode){recordPlanMode=mode;recordPlanError=""}}
+                    (if(canLocalTimeshift)listOf("Hızlı","Saat","EPG")else listOf("Hızlı","Saat")).forEach{mode->HayPlayerKey(null,if(mode=="Hızlı")"Şimdi kaydet" else if(mode=="Saat")"Saat / tarih" else "EPG seç",32.dp,Modifier.weight(1f),selected=recordPlanMode==mode){recordPlanMode=mode;recordPlanError="";if(mode=="Hızlı")recordDuration=HayTvRecordingStartPolicy.MANUAL_LIMIT_MINUTES}}
                 }
                 when(recordPlanMode){
                     "Saat"->{
@@ -5838,10 +5838,17 @@ private fun HayTvPlayerSession.PlayerContent(
                         }
                     }
                     else->{
-                        Text("Başlangıç: hemen • gecikme yok",color=HayPurpleBright,fontWeight=FontWeight.Bold)
-                        Text("Aşağıdaki süre, başlamadan önce bekleme değil kayıt süresidir.",color=HayTextMuted,fontSize=11.sp)
-                        HayTvRecordingStartPolicy.durations.filter{it!=120}.chunked(4).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){row.forEach{m->HayPlayerKey(null,"$m dk",32.dp,Modifier.weight(1f),selected=recordDuration==m){recordDuration=m}}}}
-                        HayPlayerKey(null,"Elle durdur • en fazla 2 saat",34.dp,Modifier.fillMaxWidth(),selected=recordDuration==120){recordDuration=120}
+                        Text("Süre seçmeden kayda başla",color=HayPurpleBright,fontWeight=FontWeight.Bold)
+                        Text("Başlangıç: hemen. İstediğin anda durdur ve kaydet. Güvenlik sınırı 2 saat / 2048 MB.",color=HayTextMuted,fontSize=11.sp)
+                        val autoStop=recordDuration!=HayTvRecordingStartPolicy.MANUAL_LIMIT_MINUTES
+                        HayPlayerKey(null,if(autoStop)"Otomatik durdurma: Açık" else "Otomatik durdurma: Kapalı (isteğe bağlı)",36.dp,Modifier.fillMaxWidth(),selected=autoStop){
+                            recordDuration=if(autoStop)HayTvRecordingStartPolicy.MANUAL_LIMIT_MINUTES else 30
+                        }
+                        if(autoStop)HayTvRecordingStartPolicy.durations.filter{it!=HayTvRecordingStartPolicy.MANUAL_LIMIT_MINUTES}.chunked(4).forEach{row->
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                                row.forEach{m->HayPlayerKey(null,"$m dk sonra durdur",32.dp,Modifier.weight(1f),selected=recordDuration==m){recordDuration=m}}
+                            }
+                        }
                     }
                 }
                 if(currentChannel?.kind=="episode"){
@@ -5942,7 +5949,7 @@ private fun HayTvPlayerSession.PlayerContent(
                 recordPlanError="";recordPlanDialog=false;toolsDrawer=false;controlsVisible=true;scheduleRights=false;recordPlanProgram=null
                 recordingLimit=((end-actualStart)/1000L).toInt()
                 recordWallEnd=if(recordPlanMode=="Hızlı")0L else end
-                if(actualStart<=now+1000L)beginRecording(recordingLimit)else{recordScheduledAt=actualStart;scheduleRemaining=((actualStart-now+999L)/1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}
+                if(recordPlanMode=="Hızlı"||actualStart<=now+1000L)beginRecording(recordingLimit)else{recordScheduledAt=actualStart;scheduleRemaining=((actualStart-now+999L)/1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()}
                 recordFocusPulse++
             }
         }){Text(if(recordPlanMode=="Hızlı")"Şimdi başlat" else "Kaydı planla")}},dismissButton={HayTvTextButton(onClick={recordPlanDialog=false;recordPlanError="";scheduleRights=false;recordPlanProgram=null}){Text("Vazgeç")}})

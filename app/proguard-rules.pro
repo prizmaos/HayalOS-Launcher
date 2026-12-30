@@ -1,3 +1,11 @@
+# ART rejected HayBookPageKt (Ge.U) on Android 13 in local.100034.
+# Avoid R8's optimizer register/type rewriting across the giant Compose methods.
+# Resource/code shrinking and obfuscation remain enabled; keep critical reader classes intact.
+-dontoptimize
+-keep class com.hayalos.launcher.HayBookPageKt { *; }
+-keep class com.hayalos.launcher.HayBookPageKt$** { *; }
+-keep class com.hayalos.launcher.ComposableSingletons$HayBookPageKt** { *; }
+
 # Binary contracts outside R8's view (speech APK, Shizuku user service, native callbacks).
 -keep class com.hayalos.components.api.** { *; }
 -keep class com.hayalos.launcher.HayalShizukuUserService { *; }

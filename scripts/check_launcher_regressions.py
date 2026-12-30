@@ -9,6 +9,19 @@ def source(name):
     return (ROOT / name).read_text(encoding="utf-8")
 
 class LauncherRegressionGuards(unittest.TestCase):
+    def test_release_disables_unsafe_r8_optimization_and_keeps_haybook(self):
+        rules = (ROOT.parents[5] / "proguard-rules.pro").read_text()
+        self.assertIn("-dontoptimize", rules)
+        self.assertIn("-keep class com.hayalos.launcher.HayBookPageKt { *; }", rules)
+        self.assertIn("-keep class com.hayalos.launcher.HayBookPageKt$** { *; }", rules)
+
+    def test_instant_recording_needs_no_duration_selection(self):
+        player = source("HayTvPlayer.kt")
+        self.assertIn("var recordDuration by mutableIntStateOf(HayTvRecordingStartPolicy.MANUAL_LIMIT_MINUTES)", player)
+        self.assertIn("recordDuration=HayTvRecordingStartPolicy.MANUAL_LIMIT_MINUTES", player)
+        self.assertIn('if(recordPlanMode=="Hızlı"||actualStart<=now+1000L)beginRecording(recordingLimit)', player)
+        self.assertIn("Süre seçmeden kayda başla", player)
+
     def test_haybook_offline_story_licenses(self):
         import json
         catalog = ROOT.parents[3] / "assets/haybook/turkish_children.json"

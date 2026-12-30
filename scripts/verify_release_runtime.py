@@ -487,6 +487,14 @@ def main(argv: list[str] | None = None) -> int:
             steps_passed.append("Home + Setup")
 
             if run_core:
+                # The local.100034 release crashed when ART verified HayBookPageKt.
+                # Require a real library destination (not the home navigation label).
+                ui.wait("HayBook", tap=True)
+                ui.wait("Kitap veya yazar ara", "Dijital Kütüphane", "HAYBOOK • KİTAPLIK", "Kitaplık denetimi")
+                assert_process_alive("HayBook")
+                save_screenshot(output_dir, "haybook")
+                steps_passed.append("HayBook via main menu")
+                ui.home()
                 ui.wait("HayPlayer", tap=True)
                 ui.wait("HAYTV KAYNAK MERKEZİ", "Kaynaklar", "Oynat / duraklat")
                 assert_process_alive("HayPlayer")
