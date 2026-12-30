@@ -44,6 +44,82 @@ class ReleaseDumpTest(unittest.TestCase):
         self.assertIsNone(release_ui.is_pixel_launcher_anr(None))
 
 
+class BootReadinessRecoveryTest(unittest.TestCase):
+    def _probe(self, trees, timeout=45):
+        import subprocess
+        from xml.etree import ElementTree as ET
+        import verify_release_runtime as vrt
+        clock = [0.0]
+        seen = []
+
+        def fake_adb(args, check=True, timeout=120):
+            seen.append(tuple(args))
+            values = {
+                ("shell", "getprop", "sys.boot_completed"): "1",
+                ("shell", "getprop", "init.svc.bootanim"): "stopped",
+                ("shell", "pm", "path", "android"): "package:/system/framework/framework-res.apk",
+                ("shell", "service", "check", "activity"): "Service activity: found",
+            }
+            return subprocess.CompletedProcess(["adb", *args], 0, values.get(tuple(args), ""), "")
+
+        iterator = iter(trees)
+        last = [None]
+        def tree():
+            last[0] = next(iterator, last[0])
+            return ET.fromstring(last[0])
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        with (
+            patch.object(vrt, "adb", side_effect=fake_adb),
+            patch.object(vrt.ui, "tree", side_effect=tree),
+            patch.object(vrt.time, "monotonic", side_effect=lambda: clock[0]),
+            patch.object(vrt.time, "sleep", side_effect=sleep),
+        ):
+            try:
+                vrt.wait_for_boot(timeout_sec=timeout)
+                return True, seen, clock[0]
+            except RuntimeError:
+                return False, seen, clock[0]
+
+    def _anr(self, name):
+        return ("<hierarchy>"
+                f"<node package='android' enabled='true' text=\"{name} isn't responding\" bounds='[0,0][100,40]'/>"
+                "<node package='android' enabled='true' clickable='true' text='Wait' bounds='[20,60][120,100]'/>"
+                "<node package='android' enabled='true' clickable='true' text='Close app' bounds='[20,110][120,150]'/>"
+                "</hierarchy>")
+
+    def test_pixel_anr_recovery_requires_new_stable_samples(self):
+        clean = "<hierarchy><node package='com.google.android.apps.nexuslauncher' text='Home'/></hierarchy>"
+        pixel = self._anr("Pixel Launcher")
+        ok, seen, elapsed = self._probe([clean, pixel, pixel, pixel, clean])
+        self.assertTrue(ok)
+        taps = [args for args in seen if args[:3] == ("shell", "input", "tap")]
+        self.assertEqual(taps, [("shell", "input", "tap", "70", "80")] * 2 +
+                         [("shell", "input", "tap", "70", "130")])
+        self.assertGreaterEqual(elapsed, 24)
+
+    def test_other_anr_is_never_tapped_or_considered_ready(self):
+        for name in ("HayalOS", "System UI"):
+            ok, seen, _ = self._probe([self._anr(name)], timeout=18)
+            self.assertFalse(ok)
+            self.assertFalse(any(args[:3] == ("shell", "input", "tap") for args in seen))
+
+    def test_separate_pixel_label_does_not_authorize_other_anr(self):
+        other = self._anr("System UI").replace("</hierarchy>",
+            "<node package='android' text='Pixel Launcher'/></hierarchy>")
+        ok, seen, _ = self._probe([other], timeout=18)
+        self.assertFalse(ok)
+        self.assertFalse(any(args[:3] == ("shell", "input", "tap") for args in seen))
+
+    def test_persistent_pixel_anr_is_bounded_and_fails(self):
+        ok, seen, _ = self._probe([self._anr("Pixel Launcher")], timeout=45)
+        self.assertFalse(ok)
+        taps = [args for args in seen if args[:3] == ("shell", "input", "tap")]
+        self.assertEqual(len(taps), 5)
+
+
 class VerifiedNavigationTest(unittest.TestCase):
     def test_retries_missed_tap_only_while_origin_is_visible(self):
         from verify_release_runtime import open_haycast_for_picker

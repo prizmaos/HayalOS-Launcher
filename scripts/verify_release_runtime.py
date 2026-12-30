@@ -144,11 +144,14 @@ def boot_ui_ready(root) -> bool:
 def wait_for_boot(timeout_sec: int = 180) -> None:
     # sys.boot_completed is necessary but not sufficient on a cold boot.
     # Require a continuously responsive framework and a fresh UI without an
-    # Android ANR before installing/launching the app. Never dismiss a modal.
+    # Android ANR before installing/launching the app. Only recover the
+    # known unrelated stock launcher ANR on this disposable CI emulator.
+    # Other app/system modals remain untouched and cannot count as ready.
     deadline = time.monotonic() + timeout_sec
     healthy_since = None
     healthy_samples = 0
     configured = False
+    stock_anr_recoveries = 0
     while time.monotonic() < deadline:
         healthy = False
         try:
@@ -168,7 +171,31 @@ def wait_for_boot(timeout_sec: int = 180) -> None:
                         for setting in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
                             adb(["shell", "settings", "put", "global", setting, "0"], check=False, timeout=15)
                         configured = True
-                    healthy = boot_ui_ready(ui.tree())
+                    root = ui.tree()
+                    healthy = boot_ui_ready(root)
+                    # The API-33 Pixel Launcher sometimes ANRs before HayalOS
+                    # is installed. Acknowledge exactly its named Android ANR
+                    # dialog; use Wait twice, then Close app. Do not accept the
+                    # dialog's UI snapshot, even if the tap succeeds.
+                    if not healthy and stock_anr_recoveries < 5 and root is not None:
+                        named_stock_anr = any(
+                            n.get("package") == "android"
+                            and "pixel launcher" in text
+                            and any(marker in text for marker in
+                                    ("isn't responding", "is not responding", "yanıt vermiyor"))
+                            for n in root.iter("node")
+                            for text in [" ".join((n.get("text", ""), n.get("content-desc", ""))).casefold()]
+                        )
+                        if named_stock_anr:
+                            close_stock = stock_anr_recoveries >= 2
+                            point = ui.is_pixel_launcher_anr(root, close=close_stock)
+                            if point is None and close_stock:
+                                point = ui.is_pixel_launcher_anr(root)
+                            if point is not None:
+                                stock_anr_recoveries += 1
+                                print(f"::warning::Recovering pre-install stock Pixel Launcher ANR ({stock_anr_recoveries}/5); readiness not yet established.", flush=True)
+                                adb(["shell", "input", "tap", str(point[0]), str(point[1])],
+                                    check=False, timeout=15)
         except (subprocess.TimeoutExpired, subprocess.CalledProcessError):
             healthy = False
         now = time.monotonic()
