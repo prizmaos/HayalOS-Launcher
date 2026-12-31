@@ -24,8 +24,10 @@ require(localReleaseCodeProperty == null || (localReleaseCode != null && localRe
     "hayalLocalReleaseCode must be a valid positive Android versionCode and cannot override a CI build"
 }
 val hayalSigningReady = listOf("HAYALOS_KEYSTORE_PATH", "HAYALOS_STORE_PASSWORD", "HAYALOS_KEY_ALIAS", "HAYALOS_KEY_PASSWORD").all { !System.getenv(it).isNullOrBlank() }
-val googleDriveAndroidClientId = System.getenv("HAYALOS_GOOGLE_DRIVE_OAUTH_CLIENT_ID")
-    ?: providers.gradleProperty("HAYALOS_GOOGLE_DRIVE_OAUTH_CLIENT_ID").orNull.orEmpty()
+// Android OAuth client IDs are public application identifiers; never embed client secrets.
+val googleDriveAndroidClientId = System.getenv("HAYALOS_GOOGLE_DRIVE_OAUTH_CLIENT_ID")?.trim()?.takeIf { it.isNotEmpty() }
+    ?: providers.gradleProperty("HAYALOS_GOOGLE_DRIVE_OAUTH_CLIENT_ID").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    ?: "552759614476-8956r82ca9hmfgi68ua54h552bsp3glv.apps.googleusercontent.com"
 val googleCastReceiverId = System.getenv("HAYALOS_GOOGLE_CAST_RECEIVER_ID")
     ?: providers.gradleProperty("HAYALOS_GOOGLE_CAST_RECEIVER_ID").orNull.orEmpty()
 
