@@ -38,7 +38,7 @@ internal object HayTvReadyStreamPolicy {
     fun failureRecord(url: String, now: Long) = "$now:" + digest(url)
 
     /** Reuse only a still-present URL that actually played, and forget old observations. */
-    fun order(urls: List<String>, success: String?, now: Long, failure: String? = null): List<String> {
+    fun order(urls: List<String>, success: String?, now: Long, failure: String? = null, preferCatalogOrder: Boolean = false): List<String> {
         val clean = clean(urls)
         fun match(record: String?, ttl: Long): String? {
             val at = record?.substringBefore(':')?.toLongOrNull() ?: return null
@@ -46,7 +46,10 @@ internal object HayTvReadyStreamPolicy {
             val hash = record.substringAfter(':')
             return clean.firstOrNull { digest(it) == hash }
         }
-        val preferred = match(success, SUCCESS_TTL_MS)
+        // An explicit high-quality preference tries the publisher-directory's
+        // existing order first (a hint, not a measured resolution guarantee).
+        // A recent playback failure still defers that URL, never removing it.
+        val preferred = if (preferCatalogOrder) null else match(success, SUCCESS_TTL_MS)
         val failed = match(failure, FAILURE_TTL_MS)
         val ranked = listOfNotNull(preferred) + clean.filterNot { it == preferred }
         // Never discard the only usable provider URL; defer a recent failure instead.

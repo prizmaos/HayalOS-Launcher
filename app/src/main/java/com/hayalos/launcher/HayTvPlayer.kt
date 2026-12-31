@@ -1197,11 +1197,13 @@ private fun HayTvPlayerSession.PlayerContent(
     }
     val playableEntry = if (needsPortalResolution) resolvedPortalEntry else currentChannel
     val readyDirectoryEntry = playableEntry?.sourceId in setOf("hayalos-builtin-nexus-tr", "hayalos-builtin-radio-tr")
-    val playbackUrls = remember(entryPlaybackKey, playableEntry?.streamUrl, playableEntry?.alternateUrls, readyDirectoryEntry) {
+    val preferReadyTvCatalogOrder = playableEntry?.sourceId == "hayalos-builtin-nexus-tr" && highestVideoQuality
+    val playbackUrls = remember(entryPlaybackKey, playableEntry?.streamUrl, playableEntry?.alternateUrls, readyDirectoryEntry, preferReadyTvCatalogOrder) {
         val urls = (listOfNotNull(playableEntry?.streamUrl?.takeIf { it.isNotBlank() }) + if(historyProfile=="CHILD")emptyList()else playableEntry?.alternateUrls.orEmpty()).distinct()
         if (readyDirectoryEntry) HayTvReadyStreamPolicy.order(urls,
             prefs.getString(HayTvReadyStreamPolicy.preferenceKey(entryPlaybackKey), null), System.currentTimeMillis(),
-            prefs.getString(HayTvReadyStreamPolicy.failureKey(entryPlaybackKey), null))
+            prefs.getString(HayTvReadyStreamPolicy.failureKey(entryPlaybackKey), null),
+            preferCatalogOrder = preferReadyTvCatalogOrder)
         else urls
     }
     var alternateIndex by remember(entryPlaybackKey, playbackUrls) { mutableIntStateOf(0) }

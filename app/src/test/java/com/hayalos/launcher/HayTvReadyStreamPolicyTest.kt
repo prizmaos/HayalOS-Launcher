@@ -27,6 +27,18 @@ class HayTvReadyStreamPolicyTest {
         assertEquals(listOf(first), HayTvReadyStreamPolicy.order(listOf(first), success, now, failed))
         assertFalse(failed.contains(first))
     }
+    @Test fun highestQualityKeepsProviderCatalogOrderWithoutRemovingFallbacks() {
+        val high = "https://one.example.com/master.m3u8"
+        val low = "https://two.example.com/480p.m3u8"
+        val urls = listOf(high, low)
+        val now = 1_000_000_000L
+        val success = HayTvReadyStreamPolicy.successRecord(low, now)
+        assertEquals(listOf(low, high), HayTvReadyStreamPolicy.order(urls, success, now))
+        assertEquals(urls, HayTvReadyStreamPolicy.order(urls, success, now, preferCatalogOrder = true))
+        val failed = HayTvReadyStreamPolicy.failureRecord(high, now)
+        assertEquals(listOf(low, high), HayTvReadyStreamPolicy.order(urls, success, now, failed, preferCatalogOrder = true))
+        assertEquals(listOf(high), HayTvReadyStreamPolicy.order(listOf(high), success, now, failed, preferCatalogOrder = true))
+    }
     @Test fun onlyRecentSuccessfulExistingLinkGetsPriority() {
         val first = "https://one.example.com/live.m3u8"
         val second = "https://two.example.com/live.m3u8"
