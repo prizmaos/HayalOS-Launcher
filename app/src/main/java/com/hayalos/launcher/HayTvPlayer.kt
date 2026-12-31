@@ -5417,7 +5417,7 @@ private fun HayTvPlayerSession.PlayerContent(
             )
         }
         if (sourceListDialog) HayTvAlertDialog(
-            onDismissRequest = { sourceListDialog = false }, containerColor = HayPanel,
+            utilitySurface = true, onDismissRequest = { sourceListDialog = false }, containerColor = HayPanel,
             title = { Text("Kaynak seç", color = Color.White) },
             text = {
                 LaunchedEffect(Unit) { withFrameNanos { }; runCatching { sourceListFocusRequester.requestFocus() } }
@@ -5425,7 +5425,8 @@ private fun HayTvPlayerSession.PlayerContent(
                     modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (!sourceOwner) Text("Bu profilde yalnızca mevcut kaynak seçilebilir. Kaynak yönetimi ana profile özeldir.", color = HayTextMuted)
+                    Text("Kayıtlı kaynaklar",color=HayTvUtilityAccent,fontSize=14.sp,fontWeight=FontWeight.Bold)
+                    if (!sourceOwner) Text("Bu profilde yalnızca mevcut kaynak seçilebilir. Kaynak yönetimi ana profile özeldir.", color = HayTvUtilityMuted)
                     if (sources.isEmpty()) Text("Henüz kayıtlı kaynak yok.", color = HayTextMuted)
                     if (loading) CircularProgressIndicator(color = HayPurple)
                     if (sourceError.isNotBlank()) Text(sourceError, color = Color(0xFFFF9A9A))
@@ -5634,7 +5635,7 @@ private fun HayTvPlayerSession.PlayerContent(
             HayTvAlertDialog(onDismissRequest = { portalTestReport = null }, title = { Text("Portal bağlantı teşhisi") }, text = { Text(report) }, confirmButton = { HayTvTextButton(onClick = { portalTestReport = null }) { Text("Kapat") } })
         }
         if (sourceDialog && sourceOwner) HayTvAlertDialog(
-            onDismissRequest = { sourceDialog = false }, containerColor = HayPanel,
+            utilitySurface = true, onDismissRequest = { sourceDialog = false }, containerColor = HayPanel,
             modifier = Modifier.fillMaxWidth(.92f),
             title = { Text("Kaynak ekle", color = Color.White) },
             text = {
@@ -5643,12 +5644,14 @@ private fun HayTvPlayerSession.PlayerContent(
                     Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Kaynağını tanımla ve bağlantı bilgilerini gir. Alanlar dar ekranda kesilmeden kaydırılabilir.", color = HayTextMuted, fontSize = 12.sp)
+                    Text("Kaynağını tanımla ve bağlantı bilgilerini gir.", color = HayTvUtilityMuted, fontSize = 12.sp)
+                    Text("Kaynak bilgileri",color=HayTvUtilityAccent,fontSize=14.sp,fontWeight=FontWeight.Bold)
                     HayalGatedTextField(
                         value = sourceName, onValueChange = { sourceName = it },
                         modifier = Modifier.fillMaxWidth().focusRequester(sourceFormFocusRequester), label = { Text("Kaynak adı") }, singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedLabelColor = HayPurpleBright, unfocusedLabelColor = HayTextMuted, cursorColor = HayPurpleBright)
                     )
+                    Text("Kaynak türü",color=HayTvUtilityAccent,fontSize=14.sp,fontWeight=FontWeight.Bold)
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("m3u" to "M3U", "xtream" to "Xtream", "url" to "Tekil URL", "hls" to "HLS", "dash" to "DASH", "rtsp" to "RTSP", "json" to "JSON", "txt" to "TXT", "archive" to "ZIP", "file" to "Dosya", "stremio" to "Stremio", "stalker" to "Stalker / MAC", "enigma2" to "Enigma2", "tvheadend" to "TVHeadend", "nexus" to "Nexus")
                             .forEach { (value, label) ->
@@ -5686,6 +5689,8 @@ private fun HayTvPlayerSession.PlayerContent(
                         HayTvPortalProfileFields(sourcePortalProfile, { sourcePortalProfile = it }, isTelevisionDevice, keyboardController)
                         HayTvTextButton(onClick = { testPortal(IptvSource(id = editingSourceId.ifBlank { "portal-test" }, name = sourceName, type = "stalker", address = sourceUrl.trim(), username = sourceUsername.trim(), epgUrl = epgAddress.trim(), portalModel = sourcePortalProfile.model, portalSerial = sourcePortalProfile.serial, portalDeviceId = sourcePortalProfile.deviceId, portalTimeZone = sourcePortalProfile.zone)) }, enabled = !loading && sourceUrl.isNotBlank() && sourceUsername.isNotBlank()) { Text("Portal bağlantısını test et") }
                     }
+                    HorizontalDivider(color=Color(0xFF405367))
+                    Text("Program rehberi (isteğe bağlı)",color=HayTvUtilityAccent,fontSize=14.sp,fontWeight=FontWeight.Bold)
                     HayalGatedTextField(value = epgAddress, onValueChange = { epgAddress = it }, modifier = Modifier.fillMaxWidth(), label = { Text("EPG / XMLTV adresi (isteğe bağlı)") }, singleLine = true)
                     if (loading) CircularProgressIndicator(color = HayPurple)
                     if (sourceError.isNotBlank()) Text(sourceError, color = Color(0xFFFF9A9A), fontSize = 12.sp)
@@ -5795,7 +5800,7 @@ private fun HayTvPlayerSession.PlayerContent(
         }
 
         HayTvUiSection {
-        if(recordVodDialog)HayTvAlertDialog(onDismissRequest={recordVodDialog=false},title={Text("Film / dizi kaydı")},text={
+        if(recordVodDialog)HayTvAlertDialog(utilitySurface=true,onDismissRequest={recordVodDialog=false},title={Text("Film / dizi kaydı")},text={
             Column(Modifier.heightIn(max=340.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
                 Text(currentChannel?.name.orEmpty())
                 if(currentChannel?.kind=="episode"){
@@ -5812,7 +5817,7 @@ private fun HayTvPlayerSession.PlayerContent(
             recordingMeta=HayRecordingMeta(currentChannel?.kind.orEmpty(),selectedSeries?.name.orEmpty(),recordSeason,recordEpisode,recordYear,recordDate)
             recordVodDialog=false;beginRecording(7200);recordFocusPulse++
         }){Text("Kaydet")}},dismissButton={HayTvTextButton(onClick={recordVodDialog=false}){Text("Vazgeç")}})
-        if(recordPlanDialog)HayTvAlertDialog(onDismissRequest={recordPlanDialog=false;recordPlanError="";scheduleRights=false;recordPlanProgram=null},title={Text("Kayıt merkezi • "+(currentChannel?.name.orEmpty()))},text={
+        if(recordPlanDialog)HayTvAlertDialog(utilitySurface=true,onDismissRequest={recordPlanDialog=false;recordPlanError="";scheduleRights=false;recordPlanProgram=null},title={Text("Kayıt merkezi • "+(currentChannel?.name.orEmpty()))},text={
             LaunchedEffect(Unit){
                 val defaults=HayTvRecordingPlanPolicy.defaults(System.currentTimeMillis())
                 recordPlanDate=defaults.date;recordStartText=defaults.start;recordEndText=defaults.end
@@ -5822,11 +5827,12 @@ private fun HayTvPlayerSession.PlayerContent(
                 while(true){HayTvScheduledRecording.reconcile(context);recordPlans=HayTvScheduledRecording.plans(context);scheduleStatus=HayTvScheduledRecording.status(context);delay(2000L)}
             }
             Column(Modifier.heightIn(max=440.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(9.dp)){
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(LocalTheme.current.panelFill).padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF24364A)).padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                     Text(if(recordingActive)"Kayıt sürüyor" else "Kayıt hazır",fontWeight=FontWeight.Bold,color=playerPanelInk())
                     Text(currentChannel?.name.orEmpty(),fontSize=13.sp,color=playerPanelMuted())
                     Text(scheduleStatus,fontSize=11.sp,color=playerPanelMuted())
                 }
+                Text("1 · Kayıt zamanı",color=HayTvUtilityAccent,fontSize=14.sp,fontWeight=FontWeight.Bold)
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                     (if(canLocalTimeshift)listOf("Hızlı","Saat","EPG")else listOf("Hızlı","Saat")).forEach{mode->HayPlayerKey(null,if(mode=="Hızlı")"Şimdi kaydet" else if(mode=="Saat")"Saat / tarih" else "EPG seç",32.dp,Modifier.weight(1f),selected=recordPlanMode==mode){recordPlanMode=mode;recordPlanError="";if(mode=="Hızlı")recordDuration=HayTvRecordingStartPolicy.MANUAL_LIMIT_MINUTES}}
                 }
@@ -5871,11 +5877,12 @@ private fun HayTvPlayerSession.PlayerContent(
                     HayalGatedTextField(recordSeason,{recordSeason=it.take(20)},label={Text("Sezon")},singleLine=true,modifier=Modifier.fillMaxWidth())
                     HayalGatedTextField(recordEpisode,{recordEpisode=it.take(160)},label={Text("Bölüm adı / numarası")},singleLine=true,modifier=Modifier.fillMaxWidth())
                 }
-                Text("Kayıt yeri",color=HayTextMuted)
+                HorizontalDivider(color=Color(0xFF405367))
+                Text("2 · Kayıt hedefi",color=HayTvUtilityAccent,fontSize=14.sp,fontWeight=FontWeight.Bold)
                 listOf(listOf("Cihaz","USB"),listOf("Bulut","Bulut klasörü"),listOf("Sunucu")).forEach{targets->
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
                         targets.forEach{target->
-                            HayPlayerKey(null,if(target=="Bulut")"Google Drive API" else target,34.dp,Modifier.weight(1f),
+                            HayPlayerKey(null,when(target){"Bulut"->"Google Drive";"Bulut klasörü"->"Diğer bulut servisleri";else->target},34.dp,Modifier.weight(1f),
                                 selected=recordTargetMode==target,enabled=target !in setOf("Bulut klasörü","Sunucu")||canManageHayTvSources(context)){
                                 if(webDavDraftTarget.isNotBlank()){HayTvWebDavRecording.forget(context,webDavDraftTarget);webDavDraftTarget=""}
                                 recordTargetMode=target;recordTargetUri="";recordTargetError=""
@@ -5905,9 +5912,11 @@ private fun HayTvPlayerSession.PlayerContent(
                         if(recordTargetMode=="Bulut")recordingActions.chooseDrive() else runCatching{recordingActions.pickTarget()}.onFailure{recordTargetError="Android klasör seçici açılamadı."}
                     }
                     if(recordTargetMode=="Bulut"&&recordTargetUri.startsWith(HayTvDriveRecording.PREFIX))Text("Hesap: "+recordTargetUri.removePrefix(HayTvDriveRecording.PREFIX),fontSize=11.sp,color=HayTextMuted)
-                    Text("Kayıt önce cihazda hazırlanır; bitince hedefe aktarılır. Bulut klasörü, Android yazılabilir klasör sağlayıcısı sunuyorsa Drive, OneDrive, Dropbox veya ağ depolamasını kullanabilir. Yerel kopya korunur.",fontSize=11.sp,color=HayTextMuted)
+                    Text("Kayıt önce cihazda hazırlanır; bitince hedefe aktarılır. Google Drive doğrudan hesap bağlantısıdır. Diğer bulut servisleri, Android yazılabilir klasör sağlayıcısı sunuyorsa OneDrive, Dropbox veya ağ klasörlerini kullanır. Yerel kopya korunur.",fontSize=11.sp,color=HayTextMuted)
                 }
                 if(recordTargetError.isNotBlank())Text(recordTargetError,color=Color(0xFFFFA099),fontSize=11.sp)
+                HorizontalDivider(color=Color(0xFF405367))
+                Text("3 · Kayıt koşulları",color=HayTvUtilityAccent,fontSize=14.sp,fontWeight=FontWeight.Bold)
                 if(recordPlanMode!="Hızlı")HayPlayerKey(null,if(backgroundRecordPlan)"Arka plan kaydı: Açık" else "Arka plan kaydı: Kapalı",36.dp,Modifier.fillMaxWidth(),selected=backgroundRecordPlan){backgroundRecordPlan=!backgroundRecordPlan}
                 HayPlayerKey(null,if(scheduleRights)"Kayıt hakkım var ✓" else "Kayıt hakkım olduğunu onaylıyorum",36.dp,Modifier.fillMaxWidth(),selected=scheduleRights){scheduleRights=!scheduleRights}
                 Text(if(HayTvRecordingStartPolicy.background(recordPlanMode,backgroundRecordPlan))"En fazla 20 plan, aynı anda 4 arka plan kaydı. Android uyku, ağ ve pil kısıtları başlangıcı geciktirebilir." else if(recordPlanMode=="Hızlı")"Kayıt hemen başlar; Player açık ve aynı içerik seçiliyken sürer." else "Seçilen saatte başlar; Player açık ve aynı içerik seçili olmalıdır.",fontSize=11.sp,color=HayTextMuted)
@@ -5968,14 +5977,15 @@ private fun HayTvPlayerSession.PlayerContent(
                 recordFocusPulse++
             }
         }){Text(if(recordPlanMode=="Hızlı")"Şimdi başlat" else "Kaydı planla")}},dismissButton={HayTvTextButton(onClick={recordPlanDialog=false;recordPlanError="";scheduleRights=false;recordPlanProgram=null}){Text("Vazgeç")}})
-        if (recordingsDialog&&sourceOwner) HayTvAlertDialog(onDismissRequest = { recordingsDialog = false }, title = { Text("Kayıtlarım") }, text = {
+        if (recordingsDialog&&sourceOwner) HayTvAlertDialog(utilitySurface=true,onDismissRequest = { recordingsDialog = false }, title = { Text("Kayıtlarım") }, text = {
             LaunchedEffect(recordings.size,recordingDelete){if(recordings.isNotEmpty()&&recordingDelete==null){withFrameNanos{};runCatching{recordListFocus.requestFocus()}}}
             LaunchedEffect(Unit){
                 while(true){HayTvScheduledRecording.reconcile(context);val next=HayTvScheduledRecording.status(context);val plans=HayTvScheduledRecording.plans(context);if(next!=scheduleStatus||plans!=recordPlans){scheduleStatus=next;recordPlans=plans;recordingRevision++};driveUploadStatuses=recordings.associate{it.id to HayTvDriveRecording.status(context,it.id)};delay(2000L)}
             }
             LazyColumn(Modifier.heightIn(max = 360.dp).focusGroup(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 item {
-                    Text(scheduleStatus,fontSize=12.sp,color=HayTextMuted)
+                    Text("Planlı ve devam eden kayıtlar",color=HayTvUtilityAccent,fontSize=15.sp,fontWeight=FontWeight.Bold)
+                    Text(scheduleStatus,fontSize=12.sp,color=HayTvUtilityMuted)
                     if(incompleteRecordings>0&&!recordingActive&&!recordingFinishing&&!HayTvScheduledRecording.active(context))Text("$incompleteRecordings tamamlanmamış yerel kayıt klasörü korunuyor; tamamlanmış kayıt olarak aktarılmıyor.",fontSize=11.sp,color=HayTextMuted)
                     HayTvForegroundRecordingPanel(localRecordTitle,recordScheduledAt,recordWallEnd,recordingActive,recordingPaused,recordingFinishing,
                         if(recordScheduledAt>0L)scheduleRemaining else recordingElapsed,{cancelForegroundPlan()},{toggleRecordingPause()},{finishRecording()})
@@ -5990,7 +6000,7 @@ private fun HayTvPlayerSession.PlayerContent(
                         recordPlans=HayTvScheduledRecording.plans(context);scheduleStatus=HayTvScheduledRecording.status(context);requested
                     }
                 }
-                item { Text("Kayıtları ZIP olarak yedekleyebilir veya Google Drive hesabına aktarabilirsin.",fontSize=11.sp);if(recordExportStatus.isNotBlank())Text(recordExportStatus,fontSize=11.sp);HayPlayerKey(Icons.Rounded.Storage,"Tüm kayıtları yedekle",36.dp,Modifier.fillMaxWidth(),enabled=recordings.isNotEmpty()&&!recordDeletionRunning&&!recordExportRunning){if(canManageHayTvSources(context)){recordExportIds=recordings.map{it.id}.toSet();recordingActions.export("HayalOS-kayitlar.zip")}} }
+                item { HorizontalDivider(color=Color(0xFF405367)); Text("Tamamlanan kayıtlar",color=HayTvUtilityAccent,fontSize=15.sp,fontWeight=FontWeight.Bold); Text("Kayıtları ZIP olarak yedekleyebilir veya Google Drive hesabına aktarabilirsin.",fontSize=11.sp);if(recordExportStatus.isNotBlank())Text(recordExportStatus,fontSize=11.sp);HayPlayerKey(Icons.Rounded.Storage,"Tüm kayıtları yedekle",36.dp,Modifier.fillMaxWidth(),enabled=recordings.isNotEmpty()&&!recordDeletionRunning&&!recordExportRunning){if(canManageHayTvSources(context)){recordExportIds=recordings.map{it.id}.toSet();recordingActions.export("HayalOS-kayitlar.zip")}} }
                 if (recordings.isEmpty()) item { Text("Henüz tamamlanmış kayıt yok.") }
                 itemsIndexed(recordings, key = { _,record -> record.id }) { index,record ->
                     if(index==0||recordings[index-1].meta.kind!=record.meta.kind||recordings[index-1].meta.series!=record.meta.series||recordings[index-1].meta.season!=record.meta.season)Text(when(record.meta.kind){"episode"->"Diziler / "+record.meta.series+" / Sezon "+record.meta.season;"movie"->"Filmler";else->"TV kayıtları"},color=HayPurpleBright,fontSize=12.sp,fontWeight=FontWeight.Bold)
@@ -6003,8 +6013,10 @@ private fun HayTvPlayerSession.PlayerContent(
                             allEntries = allEntries.filterNot { it.sourceId == "haytv-recording" && it.id == record.id } + entry
                             recordingsDialog = false; openEntry(entry)
                         }
-                        HayPlayerKey(Icons.Rounded.Storage,"Yedekle",38.dp,Modifier.widthIn(min=78.dp),enabled=!recordDeletionRunning&&!recordExportRunning){if(canManageHayTvSources(context)){recordExportIds=setOf(record.id);recordingActions.export("HayalOS-"+record.id+".zip")}}
-                        HayPlayerKey(Icons.Rounded.Delete,"Sil",38.dp,Modifier.widthIn(min=74.dp),enabled=!recordDeletionRunning&&!recordExportRunning&&!recordingActive&&!recordingFinishing){if(canManageHayTvSources(context))recordingDelete=record}
+                    }
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        HayPlayerKey(Icons.Rounded.Storage,"Yedekle",34.dp,Modifier.weight(1f),enabled=!recordDeletionRunning&&!recordExportRunning){if(canManageHayTvSources(context)){recordExportIds=setOf(record.id);recordingActions.export("HayalOS-"+record.id+".zip")}}
+                        HayPlayerKey(Icons.Rounded.Delete,"Sil",34.dp,Modifier.weight(1f),enabled=!recordDeletionRunning&&!recordExportRunning&&!recordingActive&&!recordingFinishing){if(canManageHayTvSources(context))recordingDelete=record}
                     }
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
                         HayPlayerKey(Icons.Rounded.Storage,"Drive’a aktar",32.dp,Modifier.weight(1f),enabled=!driveSelectionBusy&&!recordDeletionRunning&&!recordExportRunning){if(canManageHayTvSources(context))recordingActions.chooseDrive(record.id)}
@@ -6013,11 +6025,12 @@ private fun HayTvPlayerSession.PlayerContent(
                     if(HayTvDriveRecording.pendingTarget(context,record.id)!=null){
                         HayPlayerKey(null,"Son hedefe yeniden dene",32.dp,Modifier.fillMaxWidth(),enabled=!driveSelectionBusy&&!recordDeletionRunning&&!recordExportRunning){recordingActions.retryTarget(record.id)}
                     }
-                    Text(driveUploadStatuses[record.id].orEmpty(),fontSize=10.sp,color=HayTextMuted,modifier=Modifier.fillMaxWidth())
+                    if(!driveUploadStatuses[record.id].isNullOrBlank())Text(driveUploadStatuses[record.id].orEmpty(),fontSize=11.sp,color=HayTvUtilityMuted,modifier=Modifier.fillMaxWidth())
+                    HorizontalDivider(color=Color(0xFF405367),modifier=Modifier.padding(vertical=5.dp))
                 }
             }
         }, confirmButton = { HayTvTextButton(onClick = { recordingsDialog = false }) { Text("Kapat") } })
-        recordingDelete?.takeIf{sourceOwner}?.let { record -> HayTvAlertDialog(onDismissRequest = { recordingDelete = null }, title = { Text("Kayıt silinsin mi?") }, text = { Text(record.title) }, confirmButton = {
+        recordingDelete?.takeIf{sourceOwner}?.let { record -> HayTvAlertDialog(utilitySurface=true,onDismissRequest = { recordingDelete = null }, title = { Text("Kayıt silinsin mi?") }, text = { Text(record.title) }, confirmButton = {
             LaunchedEffect(record.id){withFrameNanos{};runCatching{recordDeleteFocus.requestFocus()}}
             HayTvTextButton(modifier=Modifier.focusRequester(recordDeleteFocus),enabled=!recordDeletionRunning&&!recordExportRunning,onClick = {
                 recordingDelete=null
@@ -7237,7 +7250,7 @@ private fun HayTvPlayerSession.PlayerContent(
 
         HayTvUiSection {
         if (settingsDialog) HayTvDialog(
-            onDismissRequest = {
+            utilitySurface = true, onDismissRequest = {
                 settingsDialog = false
                 keyCaptureAction = null
                 remoteTestMode=false
@@ -8558,7 +8571,7 @@ private val LocalApprovedPlayerLayout = compositionLocalOf<HayTvApprovedPlayerLa
 private val LocalPlayerVisualStyle = compositionLocalOf { "classic" }
 private val LocalReferenceContentMode = compositionLocalOf { "live" }
 @Composable private fun htmlPlayerTheme():Boolean=PremiumHomeLayout.forWindow(LocalTheme.current.id,1280f,720f).htmlReference
-@Composable private fun playerAccent(): Color = if(htmlPlayerTheme())LocalTheme.current.hues.a else when (LocalApprovedPlayerLayout.current) {
+@Composable private fun playerAccent(): Color = if(LocalHayTvUtilitySurface.current)HayTvUtilityAccent else if(htmlPlayerTheme())LocalTheme.current.hues.a else when (LocalApprovedPlayerLayout.current) {
     HayTvApprovedPlayerLayout.NOVA -> Color(0xFFEBC58C)
     HayTvApprovedPlayerLayout.MOSAIC -> Color(0xFF9CED42)
     HayTvApprovedPlayerLayout.IVORY -> Color(0xFF780D2C)
@@ -8577,9 +8590,9 @@ private val LocalReferenceContentMode = compositionLocalOf { "live" }
     }
 }
 @Composable private fun playerPanelInk(): Color =
-    if(htmlPlayerTheme())homeInk(LocalTheme.current) else if (LocalApprovedPlayerLayout.current == HayTvApprovedPlayerLayout.IVORY) Color(0xFF2E261B) else Color.White
+    if(LocalHayTvUtilitySurface.current)HayTvUtilityInk else if(htmlPlayerTheme())homeInk(LocalTheme.current) else if (LocalApprovedPlayerLayout.current == HayTvApprovedPlayerLayout.IVORY) Color(0xFF2E261B) else Color.White
 @Composable private fun playerPanelMuted(): Color =
-    if(htmlPlayerTheme())homeMuted(LocalTheme.current) else if (LocalApprovedPlayerLayout.current == HayTvApprovedPlayerLayout.IVORY) Color(0xFF665A4D) else HayTextMuted
+    if(LocalHayTvUtilitySurface.current)HayTvUtilityMuted else if(htmlPlayerTheme())homeMuted(LocalTheme.current) else if (LocalApprovedPlayerLayout.current == HayTvApprovedPlayerLayout.IVORY) Color(0xFF665A4D) else HayTextMuted
 @Composable private fun hayPlayerGlassBrush(selected: Boolean = false): Brush = Brush.verticalGradient(
     if(htmlPlayerTheme()) listOf(if(selected)androidx.compose.ui.graphics.lerp(LocalTheme.current.panelFill,LocalTheme.current.hues.a,.24f) else LocalTheme.current.panelFill,LocalTheme.current.panelFill) else when (LocalApprovedPlayerLayout.current) {
         HayTvApprovedPlayerLayout.NOVA -> if (selected) listOf(Color(0xEF57472E), Color(0xEA2E2B28)) else listOf(Color(0xEC17293F), Color(0xEC0A1728))
@@ -8599,7 +8612,7 @@ private val LocalReferenceContentMode = compositionLocalOf { "live" }
     }
 )
 @Composable private fun hayPlayerPanelBrush(): Brush = Brush.linearGradient(
-    if(htmlPlayerTheme()) listOf(LocalTheme.current.panelFill,LocalTheme.current.hues.b) else when (LocalApprovedPlayerLayout.current) {
+    if(LocalHayTvUtilitySurface.current)listOf(HayTvUtilityPanel,Color(0xFF0D1724)) else if(htmlPlayerTheme()) listOf(LocalTheme.current.panelFill,LocalTheme.current.hues.b) else when (LocalApprovedPlayerLayout.current) {
         HayTvApprovedPlayerLayout.NOVA -> listOf(Color(0xF513263C), Color(0xFA080F1E))
         HayTvApprovedPlayerLayout.MOSAIC -> listOf(Color(0xF5182F24), Color(0xFA0B2017))
         HayTvApprovedPlayerLayout.IVORY -> listOf(Color(0xFBFFF8EC), Color(0xFBEDDFCA))
@@ -8617,7 +8630,7 @@ private val LocalReferenceContentMode = compositionLocalOf { "live" }
     }
 )
 @Composable private fun hayPlayerKeyBrush(selected: Boolean): Brush = Brush.verticalGradient(
-    if(htmlPlayerTheme()) listOf(if(selected)androidx.compose.ui.graphics.lerp(LocalTheme.current.panelFill,LocalTheme.current.hues.a,.24f) else LocalTheme.current.panelFill,LocalTheme.current.panelFill) else when (LocalApprovedPlayerLayout.current) {
+    if(LocalHayTvUtilitySurface.current)if(selected)listOf(Color(0xFF59482F),Color(0xFF352A20))else listOf(Color(0xFF26384B),Color(0xFF182331)) else if(htmlPlayerTheme()) listOf(if(selected)androidx.compose.ui.graphics.lerp(LocalTheme.current.panelFill,LocalTheme.current.hues.a,.24f) else LocalTheme.current.panelFill,LocalTheme.current.panelFill) else when (LocalApprovedPlayerLayout.current) {
         HayTvApprovedPlayerLayout.NOVA -> if (selected) listOf(Color(0xFF594B32), Color(0xFF332B21)) else listOf(Color(0xFF23405D), Color(0xFF111E30))
         HayTvApprovedPlayerLayout.MOSAIC -> if (selected) listOf(Color(0xFF2C592D), Color(0xFF153D1F)) else listOf(Color(0xFF244339), Color(0xFF122B21))
         HayTvApprovedPlayerLayout.IVORY -> if (selected) listOf(Color(0xFFF2D9D7), Color(0xFFE7BBB9)) else listOf(Color(0xFFFDF7E9), Color(0xFFF0DFC4))

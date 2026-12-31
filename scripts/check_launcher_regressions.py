@@ -9,6 +9,33 @@ def source(name):
     return (ROOT / name).read_text(encoding="utf-8")
 
 class LauncherRegressionGuards(unittest.TestCase):
+    def test_player_utility_panels_are_contrast_safe_and_preserve_target_keys(self):
+        import re
+        nav = source("HayTvRemoteNavigation.kt")
+        player = source("HayTvPlayer.kt")
+        center = source("HayTvSourceCenter.kt")
+        def rgb(name):
+            match = re.search(r"internal val " + name + r" = Color\(0xFF([A-Fa-f0-9]{6})\)", nav)
+            self.assertIsNotNone(match, name)
+            return match.group(1)
+        def lum(hex_color):
+            values = [int(hex_color[i:i+2], 16) / 255 for i in (0, 2, 4)]
+            values = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in values]
+            return sum(v * w for v, w in zip(values, (0.2126, 0.7152, 0.0722)))
+        backgrounds = (rgb("HayTvUtilityPanel"), "0D1724", "26384B", "59482F", "352A20", "3B4A5D")
+        for foreground in (rgb("HayTvUtilityInk"), rgb("HayTvUtilityMuted"), rgb("HayTvUtilityAccent")):
+            for background in backgrounds:
+                lighter, darker = sorted((lum(foreground), lum(background)), reverse=True)
+                self.assertGreaterEqual((lighter + 0.05) / (darker + 0.05), 4.5, (foreground, background))
+        self.assertIn("darkColorScheme(", nav)
+        self.assertIn("LocalContentColor provides HayTvUtilityInk", nav)
+        self.assertGreaterEqual(player.count("utilitySurface=true") + player.count("utilitySurface = true"), 7)
+        self.assertIn("HayTvDialog(utilitySurface = true", center)
+        self.assertIn('"Bulut klasörü"->"Diğer bulut servisleri"', player)
+        self.assertIn('recordTargetMode in setOf("USB","Bulut klasörü")', player)
+        self.assertIn("Kayıt hedefi", player)
+        self.assertIn("Tamamlanan kayıtlar", player)
+
     def test_release_disables_unsafe_r8_optimization_and_keeps_haybook(self):
         rules = (ROOT.parents[5] / "proguard-rules.pro").read_text()
         self.assertIn("-dontoptimize", rules)

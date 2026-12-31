@@ -18,6 +18,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
@@ -32,6 +34,35 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+
+// Unify utility surfaces with the video's dark shell. The launcher may be light;
+ // its ambient Material colors must never make a Player form unreadable.
+internal val LocalHayTvUtilitySurface = compositionLocalOf { false }
+internal val HayTvUtilityPanel = Color(0xFF182331)
+internal val HayTvUtilityInk = Color(0xFFF2F6FC)
+internal val HayTvUtilityMuted = Color(0xFFB7C5D6)
+internal val HayTvUtilityAccent = Color(0xFFF0CC93)
+private val HayTvUtilityScheme = darkColorScheme(
+    primary = HayTvUtilityAccent, onPrimary = Color(0xFF281E10),
+    primaryContainer = Color(0xFF4F3D25), onPrimaryContainer = Color(0xFFF7E2BF),
+    secondary = Color(0xFF91D6DD), onSecondary = Color(0xFF0C2930),
+    secondaryContainer = Color(0xFF23454D), onSecondaryContainer = Color(0xFFE0F7FA),
+    background = Color(0xFF0B111B), onBackground = HayTvUtilityInk,
+    surface = HayTvUtilityPanel, onSurface = HayTvUtilityInk,
+    surfaceVariant = Color(0xFF253448), onSurfaceVariant = HayTvUtilityMuted,
+    surfaceContainerHigh = HayTvUtilityPanel, outline = Color(0xFF8194A9),
+    error = Color(0xFFFFB4AB), onError = Color(0xFF690600)
+)
+
+@Composable
+private fun HayTvUtilityTheme(enabled: Boolean, content: @Composable () -> Unit) {
+    if (!enabled) { content(); return }
+    MaterialTheme(colorScheme = HayTvUtilityScheme) {
+        CompositionLocalProvider(LocalHayTvUtilitySurface provides true, LocalContentColor provides HayTvUtilityInk) {
+            content()
+        }
+    }
+}
 
 /** Shared remote routing; no accessibility permission needed inside HayTv's own dialogs. */
 internal object HayTvRemoteNavigation {
@@ -125,18 +156,21 @@ internal fun HayTvAlertDialog(
     text: (@Composable () -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     properties: DialogProperties = DialogProperties(),
-    dialogId: String = ""
+    dialogId: String = "",
+    utilitySurface: Boolean = false
 ) {
     val resolvedId = dialogId.ifBlank { "haytv_alert_${Integer.toHexString(currentCompositeKeyHash)}" }
     HayalDialogFocusGuard(dialogId = resolvedId)
     CompositionLocalProvider(LocalFocusSection provides resolvedId) {
+        HayTvUtilityTheme(utilitySurface) {
         AlertDialog(onDismissRequest = onDismissRequest, modifier = modifier.hayTvGamepadDialogKeys(),
             confirmButton = {
                 RegisterHayTvDialogWindow()
                 confirmButton()
             },
             dismissButton = dismissButton, icon = icon, title = title, text = text,
-            containerColor = containerColor, properties = properties)
+            containerColor = if (utilitySurface) HayTvUtilityPanel else containerColor, properties = properties)
+        }
     }
 }
 
@@ -147,12 +181,25 @@ internal fun HayTvDialog(
     dialogId: String = "",
     content: @Composable () -> Unit
 ) {
+    HayTvDialog(onDismissRequest, properties, dialogId, false, content)
+}
+
+@Composable
+internal fun HayTvDialog(
+    onDismissRequest: () -> Unit,
+    properties: DialogProperties = DialogProperties(),
+    dialogId: String = "",
+    utilitySurface: Boolean,
+    content: @Composable () -> Unit
+) {
     val resolvedId = dialogId.ifBlank { "haytv_dialog_${Integer.toHexString(currentCompositeKeyHash)}" }
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
         HayalDialogFocusGuard(dialogId = resolvedId)
         RegisterHayTvDialogWindow()
         CompositionLocalProvider(LocalFocusSection provides resolvedId) {
-            Box(Modifier.hayTvGamepadDialogKeys()) { content() }
+            HayTvUtilityTheme(utilitySurface) {
+                Box(Modifier.hayTvGamepadDialogKeys()) { content() }
+            }
         }
     }
 }

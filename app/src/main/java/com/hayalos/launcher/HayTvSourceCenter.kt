@@ -25,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -170,15 +169,14 @@ internal fun HayTvSourceCenter(
             runCatching { IptvVault.loadForWrite(context) }.exceptionOrNull()?.message.orEmpty()
         }
     }
-    val theme = LocalTheme.current
     // Keep high-contrast white controls on the video-style dark surface, even in light launcher themes.
-    val muted = Color(0xFFCDD3DD)
-    val accent = lerp(homeFocus(theme), Color.White, if (theme.light) .55f else .12f)
-    val background = lerp(Color(0xFF080A12), theme.panelFill, .16f)
-    val panel = lerp(background, theme.panelFill, .22f)
-    val selection = lerp(panel, homeFocus(theme), .30f)
-    val line = lerp(panel, accent, .22f)
-    val iconPanel = lerp(panel, accent, .16f)
+    val muted = HayTvUtilityMuted
+    val accent = HayTvUtilityAccent
+    val background = Color(0xFF0B111B)
+    val panel = HayTvUtilityPanel
+    val selection = Color(0xFF3B4A5D)
+    val line = Color(0xFF8194A9)
+    val iconPanel = Color(0xFF26384B)
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = Color.White, unfocusedTextColor = Color.White,
         focusedBorderColor = accent, unfocusedBorderColor = line,
@@ -187,7 +185,7 @@ internal fun HayTvSourceCenter(
         cursorColor = accent
     )
 
-    HayTvDialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    HayTvDialog(utilitySurface = true, onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         LaunchedEffect(Unit) { kotlinx.coroutines.delay(120); runCatching { firstSectionFocusRequester.requestFocus() } }
         Surface(Modifier.fillMaxSize(), color = background) {
             Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(selection, background, background)))) {
@@ -515,7 +513,7 @@ internal fun HayTvSourceCenter(
         }
         val result = probes[source] ?: history.firstOrNull()?.let { it.result to it.checkedAt }
         HayTvAlertDialog(
-            onDismissRequest = { reportSource = null },
+            utilitySurface = true, onDismissRequest = { reportSource = null },
             containerColor = panel,
             icon = { Icon(Icons.Rounded.Info, null, tint = accent) },
             title = { Text("Kaynak raporu", color = Color.White) },
@@ -604,7 +602,7 @@ internal fun HayTvSourceCenter(
     }
 
     pending?.let { item ->
-        HayTvAlertDialog(onDismissRequest = { pending = null }, containerColor = panel,
+        HayTvAlertDialog(utilitySurface = true, onDismissRequest = { pending = null }, containerColor = panel,
             icon = { Icon(Icons.Rounded.GppMaybe, null, tint = Color(0xFFFFC66D)) },
             title = { Text("Kişisel kaynak ekleme ve kullanım izni", color = Color.White, fontWeight = FontWeight.Bold) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -635,7 +633,7 @@ internal fun HayTvSourceCenter(
             }
         }
         val url = if (section == "Dosya") selectedFileUri else address.trim()
-        HayTvAlertDialog(onDismissRequest = { customConsent = false }, containerColor = panel,
+        HayTvAlertDialog(utilitySurface = true, onDismissRequest = { customConsent = false }, containerColor = panel,
             icon = { Icon(Icons.Rounded.GppMaybe, null, tint = Color(0xFFFFC66D)) },
             title = { Text("Kaynak eklemeden önce", color = Color.White) },
             text = { Text("Bu kaynağın yayınlarını kullanma ve izleme hakkına sahip olduğunu onaylamalısın. Üçüncü taraf M3U/JSON dosyaları veya hesaplar telif ihlali içerebilir. HayalOS kaynak sağlayıcısı değildir; izinsiz yayınları doğrulayamaz. Kendi eklediğin kaynakları hukuka uygun kullanmakla sorumlusun; bu durum HayalOS’un kanuni yükümlülüklerini kaldırmaz. Yalnızca yetkili olduğun kaynaklarla devam et.", color = Color(0xFFD5D0E3), fontSize = 12.sp) },
