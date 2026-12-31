@@ -15,6 +15,22 @@ class LauncherRegressionGuards(unittest.TestCase):
         self.assertIn("-keep class com.hayalos.launcher.HayBookPageKt { *; }", rules)
         self.assertIn("-keep class com.hayalos.launcher.HayBookPageKt$** { *; }", rules)
 
+    def test_cold_start_advanced_prefs_are_created_before_workers_and_first_composition(self):
+        main = source("MainActivity.kt")
+        on_create = main.split("override fun onCreate(savedInstanceState: Bundle?)", 1)[1]
+        on_create = on_create.split("override fun onDestroy()", 1)[0]
+        # The Compose-backed shared singleton must be published before either
+        # startup IO or the first composition can obtain it. A snapshot cannot
+        # safely read an instance first created in a concurrent newer snapshot.
+        initialization = "val advanced = AdvancedPrefs.get(applicationContext)"
+        self.assertIn(initialization, on_create)
+        self.assertLess(on_create.index(initialization), on_create.index("lifecycleScope.launch(Dispatchers.IO)"))
+        self.assertLess(on_create.index(initialization), on_create.index("setContent { HayalApp("))
+        self.assertIn("radioAlarmSignal.intValue, advanced)", on_create)
+        app = main.split("fun HayalApp(", 1)[1]
+        self.assertIn("advanced: AdvancedPrefs", app.split(") {", 1)[0])
+        self.assertNotIn("remember { AdvancedPrefs.get(ctx) }", app)
+
     def test_instant_recording_needs_no_duration_selection(self):
         player = source("HayTvPlayer.kt")
         self.assertIn("var recordDuration by mutableIntStateOf(HayTvRecordingStartPolicy.MANUAL_LIMIT_MINUTES)", player)

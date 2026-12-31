@@ -267,11 +267,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val activityStarted=SystemClock.elapsedRealtime()
         super.onCreate(savedInstanceState)
+        runCatching { HayalDiagnostics.installCrashHandler(applicationContext) }
+        // AdvancedPrefs is process-shared Compose state. Initialize it on the
+        // main thread outside composition before startup IO or any UI snapshot
+        // can observe the singleton (including the catalog worker's owner check).
+        val advanced = AdvancedPrefs.get(applicationContext)
         startupDrawCapture=HayalStartupHistory.begin(applicationContext,activityStarted){sample->
             lifecycleScope.launch(Dispatchers.IO){runCatching{HayalStartupHistory.record(applicationContext,sample)}}
         }
         HayalPhysicalKeys.load(this)
-        runCatching { HayalDiagnostics.installCrashHandler(applicationContext) }
         val safeModeAtBoot = runCatching { HayalDiagnostics.isSafeModeActive(applicationContext) }.getOrDefault(false)
         val initialPerfPrefs = getSharedPreferences("hayalos_v2", Context.MODE_PRIVATE)
         val initialProfile = HayalPerformancePolicy.resolveProfile(
@@ -302,7 +306,7 @@ class MainActivity : ComponentActivity() {
         handleIncomingMediaIntent(intent)
         runCatching { HayRadioAlarm.restore(this) }
         if (HayRadioAlarm.consumeClick(this,intent)) radioAlarmSignal.intValue++
-        setContent { HayalApp(homeSignal.intValue, updateSignal.intValue, incomingMediaSignal.intValue, incomingMediaUrl.value,radioAlarmSignal.intValue) }
+        setContent { HayalApp(homeSignal.intValue, updateSignal.intValue, incomingMediaSignal.intValue, incomingMediaUrl.value,radioAlarmSignal.intValue, advanced) }
         startupDrawCapture?.attach(findViewById<android.view.View>(android.R.id.content))
         // İlk kurulum izinleri, otomatik sistem pencereleriyle kesilmez; açıklamalı sihirbazdan kullanıcı seçer.
     }
@@ -421,14 +425,13 @@ internal fun dispatchPhoneRemoteKey(context: Context, keyCode: Int) {
 }
 
 @Composable
-fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incomingMediaUrl: String, radioAlarmSignal: Int = 0) {
+fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incomingMediaUrl: String, radioAlarmSignal: Int, advanced: AdvancedPrefs) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("hayalos_v2", Context.MODE_PRIVATE) }
     val settingsRepository = remember { HayalSettingsRepository(ctx) }
     val cfg = remember { Cfg(prefs, settingsRepository) }
     val store = remember { Store(prefs, ctx) }
     DisposableEffect(store) { onDispose { HayTvPhoneRemote.updateLayoutOwnerMode(false); store.close() } }
-    val advanced = remember { AdvancedPrefs.get(ctx) }
     SideEffect {
         HayTvPhoneRemote.updateLayoutOwnerMode(advanced.profile == HayalProfile.MAIN && !store.guestMode && HayalSections.enabled(ctx, "cast"))
     }
