@@ -334,6 +334,28 @@ class LauncherRegressionGuards(unittest.TestCase):
         self.assertIn("CatalogTrustPolicy.verifies(choice.key,manifestBytes,signature)", updater)
         self.assertIn("CatalogTrustPolicy.validData(it,entry)", updater)
 
+
+    def test_recent_initial_view_and_verified_stop_are_distinct(self):
+        recent = source("Pages.kt").split("fun RecentAppsPage(",1)[1].split("fun SearchPage(",1)[0]
+        policy = source("RecentAppPolicy.kt")
+        self.assertIn('RecentAppPolicy.initialTab(runningApps.size, recentApps.size)', recent)
+        self.assertIn('RecentAppPolicy.isVisibleProcess(', recent)
+        self.assertIn('RecentAppPolicy.canAutoStop(', recent)
+        self.assertIn('openManualStop(app)', recent)
+        self.assertIn('manualReturned', recent)
+        self.assertIn('hasVerifiedProcess', recent)
+        self.assertIn('isVisibleProcess', policy)
+        self.assertIn('evidence == AppRuntimeEvidence.PROTECTED', policy)
+
+    def test_remote_double_press_uses_keyevent_time(self):
+        main = source("MainActivity.kt")
+        policy = source("LauncherMenuRoutingPolicy.kt")
+        self.assertIn('LauncherMenuRoutingPolicy.isDoublePress(', main)
+        self.assertIn('event.eventTime', main)
+        self.assertIn('native.eventTime', main)
+        self.assertIn('pressedAt >= previousAt', policy)
+        self.assertNotIn('lastMenuTapAt = SystemClock.elapsedRealtime()', main)
+
     def test_menu_back_and_dock_context_routing(self):
         main = source("MainActivity.kt")
         dock = source("Widgets.kt")

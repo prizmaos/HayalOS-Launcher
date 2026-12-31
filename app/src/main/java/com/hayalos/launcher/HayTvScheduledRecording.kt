@@ -162,40 +162,39 @@ class HayTvScheduledRecordingWorker(ctx:Context,params:WorkerParameters):Corouti
             val meta=HayRecordingMeta(entry.kind,j.optString("series"),j.optString("season"),j.optString("episode",entry.name),j.optString("year",entry.releaseYear),j.optString("date",entry.releaseDate),j.optString("channel",entry.name))
             val title=inputData.getString("title").orEmpty().ifBlank{entry.name}
             val control=HayTvRecordingControl()
-            coroutineScope{
-                val timer=launch{delay(remaining);control.stopRequested=true}
-                try{
-                    if(direct)HayTvRecordings.saveDirect(ctx,url,source,title,meta,control,recordId)
-                    else HayTvLocalTimeshift(ctx,url,source,maxWindowSeconds=limit,maxBytes=2L*1024*1024*1024,recordingTitle=title,recordingControl=control,recordingMeta=meta,vod=vod,recordingId=recordId).record{}
+            var partial=false
+            try{
+                coroutineScope{
+                    val timer=launch{delay(remaining);control.stopRequested=true}
+                    try{
+                        if(direct)HayTvRecordings.saveDirect(ctx,url,source,title,meta,control,recordId)
+                        else HayTvLocalTimeshift(ctx,url,source,maxWindowSeconds=limit,maxBytes=2L*1024*1024*1024,recordingTitle=title,recordingControl=control,recordingMeta=meta,vod=vod,recordingId=recordId).record{}
+                    }
+                    finally{control.stopRequested=true;timer.cancel()}
                 }
-                finally{control.stopRequested=true;timer.cancel()}
+            }catch(cancel:CancellationException){throw cancel}
+            catch(error:Exception){
+                // A network error can leave a genuinely finalized partial HLS
+                // recording. Never upload an empty or unfinished snapshot.
+                if(runCatching{HayTvRecordingStorage.completedFiles(ctx,recordId)}.isFailure)throw error
+                partial=true
             }
-            require(HayTvRecordings.list(ctx).any{it.id==recordId}){"Kaydedilebilen yayın bölümü bulunamadı."}
+            HayTvRecordingStorage.completedFiles(ctx,recordId)
             if(!HayTvScheduledRecording.owns(ctx,plan)){message="Kayıt sonlandırıldı; yerel kopya korundu.";return@withContext Result.failure()}
             val target=inputData.getString("target").orEmpty()
+            val completion=if(partial)"Kısmi kayıt korundu" else "Kayıt tamamlandı"
             if(target.isNotBlank()){
-                HayTvScheduledRecording.update(ctx,plan,"Kayıt tamamlandı; hedefe aktarılıyor.","transferring")
-                try{HayTvRecordingStorage.copyToTree(ctx,target,recordId)}
-                catch(cancel:CancellationException){throw cancel}
+                HayTvScheduledRecording.update(ctx,plan,"$completion; hedef aktarım isteği hazırlanıyor.","transferring")
+                try{
+                    val queued=HayTvDriveRecording.enqueueTarget(ctx,target,recordId)
+                    message=if(queued)"$completion; hedef aktarımı sırada. Kayıtlarım'dan doğrula."
+                        else "$completion; önceki aktarım sürüyor. Kayıtlarım'dan doğrula."
+                }catch(cancel:CancellationException){throw cancel}
                 catch(_:Exception){
-                    if(target.startsWith(HayTvDriveRecording.PREFIX)){
-                        val account=target.removePrefix(HayTvDriveRecording.PREFIX)
-                        return@withContext runCatching{HayTvDriveRecording.enqueue(ctx,account,recordId)}
-                            .fold(
-                                onSuccess={
-                                    message="Kayıt tamamlandı; Drive aktarımı yeniden denenecek."
-                                    Result.success()
-                                },
-                                onFailure={
-                                    message="Kayıt tamamlandı; Drive kuyruğuna eklenemedi. Yerel kayıt korundu."
-                                    Result.failure()
-                                }
-                            )
-                    }
-                    message="Hedefe aktarım başarısız; yerel kayıt korundu.";return@withContext Result.failure()
+                    message="$completion; hedefe aktarım sıraya alınamadı. Yerel kayıt korundu."
+                    return@withContext Result.failure()
                 }
-            }
-            message="Kayıt tamamlandı • "+(inputData.getString("targetLabel")?:"Cihaz")
+            }else message="$completion • Cihaz"
             Result.success()
         }catch(cancel:CancellationException){message="Kayıt işi durduruldu; varsa kaydedilen bölümler korunur.";throw cancel}
         catch(e:Exception){message="Kayıt durdu: "+(e.message?.takeIf{!it.contains("http",true)}?.take(140)?:"Yayın veya cihaz hatası");Result.failure()}

@@ -1444,17 +1444,30 @@ private fun HayTvPlayerSession.PlayerContent(
     LaunchedEffect(recordingActive, entryPlaybackKey, providerPlaybackUrl, archiveSelection, mayPlaySelectedEntry, entryPlaybackKey in lockedChannelKeys) {
         if (!recordingActive) return@LaunchedEffect
         if (!canRecord || !mayPlaySelectedEntry || entryPlaybackKey in lockedChannelKeys || currentChannel == null) { recordingActive = false; return@LaunchedEffect }
+        val capturedId=localRecordId
+        val capturedTarget=localRecordTarget
         try {
             if(canVodRecord&&HayTvRecordings.directExtension(providerPlaybackUrl)!=null){
-                HayTvRecordings.saveDirect(context,providerPlaybackUrl,localTimeshiftSource,localRecordTitle.ifBlank{currentChannel.name},recordingMeta,recordControl,localRecordId)
+                HayTvRecordings.saveDirect(context,providerPlaybackUrl,localTimeshiftSource,localRecordTitle.ifBlank{currentChannel.name},recordingMeta,recordControl,capturedId)
             }else HayTvLocalTimeshift(context, providerPlaybackUrl, localTimeshiftSource,
-                maxWindowSeconds = recordingLimit, maxBytes = 2L * 1024 * 1024 * 1024, recordingTitle = localRecordTitle.ifBlank{currentChannel.name}, recordingControl = recordControl, recordingMeta=recordingMeta,vod=canVodRecord,recordingId=localRecordId).record { }
-            if(localRecordTarget.startsWith(HayTvDriveRecording.PREFIX)){
-                HayTvDriveRecording.enqueue(context,localRecordTarget.removePrefix(HayTvDriveRecording.PREFIX),localRecordId)
-            }else if(localRecordTarget.isNotBlank()) HayTvRecordingStorage.copyToTree(context,localRecordTarget,localRecordId)
+                maxWindowSeconds = recordingLimit, maxBytes = 2L * 1024 * 1024 * 1024, recordingTitle = localRecordTitle.ifBlank{currentChannel.name}, recordingControl = recordControl, recordingMeta=recordingMeta,vod=canVodRecord,recordingId=capturedId).record { }
         } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
         catch (_: Exception) { android.widget.Toast.makeText(context, "Kayıt durdu. Varsa tamamlanan bölümler Kayıtlarım bölümünde saklandı.", android.widget.Toast.LENGTH_LONG).show() }
-        finally { recordingActive = false; recordingPaused = false; recordingFinishing = false; recordingRevision += 1 }
+        finally {
+            // The HLS recorder may finalize a valid partial snapshot even
+            // after ON_STOP/content switch. Only enqueue its explicitly chosen
+            // target after the local manifest and actual media are verified.
+            // NonCancellable covers only the bounded local WorkManager handoff,
+            // never a cloud transfer or stream download.
+            if(capturedTarget.isNotBlank())withContext(kotlinx.coroutines.NonCancellable+Dispatchers.IO){
+                if(runCatching{HayTvRecordingStorage.completedFiles(context,capturedId)}.isSuccess){
+                    runCatching{HayTvDriveRecording.enqueueTarget(context,capturedTarget,capturedId)}
+                        .onFailure{if(HayTvDriveRecording.status(context,capturedId).isBlank())
+                            HayTvDriveRecording.status(context,capturedId,"Hedef aktarımı sıraya alınamadı; yerel kayıt korundu.")}
+                }
+            }
+            recordingActive = false; recordingPaused = false; recordingFinishing = false; recordingRevision += 1
+        }
     }
     LaunchedEffect(localTimeshiftEnabled, entryPlaybackKey, providerPlaybackUrl, archiveSelection, mayPlaySelectedEntry) {
         if (!localTimeshiftEnabled || !canLocalTimeshift || !mayPlaySelectedEntry) { localTimeshiftUrl = null; return@LaunchedEffect }
@@ -5994,9 +6007,13 @@ private fun HayTvPlayerSession.PlayerContent(
                         HayPlayerKey(Icons.Rounded.Delete,"Sil",38.dp,Modifier.widthIn(min=74.dp),enabled=!recordDeletionRunning&&!recordExportRunning&&!recordingActive&&!recordingFinishing){if(canManageHayTvSources(context))recordingDelete=record}
                     }
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                        HayPlayerKey(Icons.Rounded.Storage,"Drive’a aktar / yeniden dene",32.dp,Modifier.weight(1f),enabled=!driveSelectionBusy&&!recordDeletionRunning&&!recordExportRunning){if(canManageHayTvSources(context))recordingActions.chooseDrive(record.id)}
-                        Text(driveUploadStatuses[record.id].orEmpty(),fontSize=10.sp,color=HayTextMuted,modifier=Modifier.weight(1f))
+                        HayPlayerKey(Icons.Rounded.Storage,"Drive’a aktar",32.dp,Modifier.weight(1f),enabled=!driveSelectionBusy&&!recordDeletionRunning&&!recordExportRunning){if(canManageHayTvSources(context))recordingActions.chooseDrive(record.id)}
+                        HayPlayerKey(Icons.Rounded.FolderOpen,"Klasöre aktar",32.dp,Modifier.weight(1f),enabled=!driveSelectionBusy&&!recordDeletionRunning&&!recordExportRunning){if(canManageHayTvSources(context))recordingActions.chooseFolder(record.id)}
                     }
+                    if(HayTvDriveRecording.pendingTarget(context,record.id)!=null){
+                        HayPlayerKey(null,"Son hedefe yeniden dene",32.dp,Modifier.fillMaxWidth(),enabled=!driveSelectionBusy&&!recordDeletionRunning&&!recordExportRunning){recordingActions.retryTarget(record.id)}
+                    }
+                    Text(driveUploadStatuses[record.id].orEmpty(),fontSize=10.sp,color=HayTextMuted,modifier=Modifier.fillMaxWidth())
                 }
             }
         }, confirmButton = { HayTvTextButton(onClick = { recordingsDialog = false }) { Text("Kapat") } })
@@ -8040,13 +8057,17 @@ private fun HayTvPlayerSession.PlayerContent(
 
 // Keep ActivityResult registration and the per-request state outside PlayerContent's
 // large method. ART has rejected register types in the old monolithic DEX method.
-private class PlayerRecordingActions(private val choose:(String)->Unit,val pickTarget:()->Unit,val export:(String)->Unit){
+private class PlayerRecordingActions(
+    private val choose:(String)->Unit,val pickTarget:()->Unit,val export:(String)->Unit,
+    val retryTarget:(String)->Unit,val chooseFolder:(String)->Unit
+){
     fun chooseDrive(retryId:String="")=choose(retryId)
 }
 @Composable
 private fun HayTvPlayerSession.rememberPlayerRecordingActions(scope:kotlinx.coroutines.CoroutineScope):PlayerRecordingActions {
     var driveRecordAccount by remember { mutableStateOf("") }
     var driveRetryId by remember { mutableStateOf("") }
+    var folderRetryId by remember { mutableStateOf("") }
     fun driveSelectionError(message:String){
         if(driveRetryId.isNotBlank())recordExportStatus=message
         else if(recordPlanDialog&&recordTargetMode=="Bulut"){recordTargetUri="";recordTargetError=message}
@@ -8055,10 +8076,18 @@ private fun HayTvPlayerSession.rememberPlayerRecordingActions(scope:kotlinx.coro
     fun finishDriveSelection(account:String){
         if(driveRetryId.isNotBlank()){
             val id=driveRetryId
-            runCatching{HayTvDriveRecording.enqueue(context,account,id)}
-                .onSuccess{recordExportStatus="Google Drive aktarımı sıraya alındı.";driveUploadStatuses=driveUploadStatuses+(id to HayTvDriveRecording.status(context,id))}
-                .onFailure{recordExportStatus="Google Drive aktarımı başlatılamadı."}
             driveRetryId=""
+            scope.launch{
+                try{
+                    if(!canManageHayTvSources(context))return@launch
+                    val queued=HayTvDriveRecording.enqueue(context,account,id)
+                    recordExportStatus=if(queued)"Google Drive aktarımı sıraya alındı." else "Bu kayıt için önceki aktarım sürüyor; yeni hedefe başlanmadı."
+                    driveUploadStatuses=driveUploadStatuses+(id to HayTvDriveRecording.status(context,id))
+                }catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
+                catch(_:Exception){recordExportStatus="Google Drive aktarımı sıraya alınamadı; yerel kayıt korundu."}
+                finally{driveSelectionBusy=false;driveRecordAccount=""}
+            }
+            return
         }else if(recordPlanDialog&&recordTargetMode=="Bulut"){
             recordTargetUri=HayTvDriveRecording.PREFIX+account;recordTargetError=""
         }
@@ -8099,8 +8128,28 @@ private fun HayTvPlayerSession.rememberPlayerRecordingActions(scope:kotlinx.coro
             recordDrivePicker.launch(android.accounts.AccountManager.newChooseAccountIntent(null,null,arrayOf("com.google"),null,null,null,null))
         }.onFailure{driveSelectionError("Google hesap seçici bu cihazda açılamadı.")}
     }
+    fun queueSelectedTarget(id:String,address:String){
+        if(!canManageHayTvSources(context)){driveSelectionBusy=false;return}
+        scope.launch{
+            try{
+                if(!canManageHayTvSources(context))return@launch
+                val queued=HayTvDriveRecording.enqueueTarget(context,address,id)
+                recordExportStatus=if(queued)"Hedef aktarımı sıraya alındı." else "Bu kayıt için önceki aktarım sürüyor; yeni hedefe başlanmadı."
+                driveUploadStatuses=driveUploadStatuses+(id to HayTvDriveRecording.status(context,id))
+            }catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
+            catch(_:Exception){recordExportStatus="Hedef aktarımı sıraya alınamadı; yerel kayıt korundu."}
+            finally{driveSelectionBusy=false}
+        }
+    }
     val recordTargetPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){uri->
-        if(uri!=null&&recordPlanDialog&&recordTargetMode in setOf("USB","Bulut klasörü")&&(recordTargetMode!="Bulut klasörü"||canManageHayTvSources(context))){
+        if(folderRetryId.isNotBlank()){
+            val id=folderRetryId;folderRetryId=""
+            if(uri!=null&&canManageHayTvSources(context)){
+                val result=runCatching{HayalSafTarget.persist(context,uri)}
+                if(result.isSuccess)queueSelectedTarget(id,result.getOrThrow().toString())
+                else{driveSelectionBusy=false;recordExportStatus="Klasör için kalıcı yazma izni alınamadı."}
+            }else{driveSelectionBusy=false;recordExportStatus="Hedef klasör seçilmedi."}
+        }else if(uri!=null&&recordPlanDialog&&recordTargetMode in setOf("USB","Bulut klasörü")&&(recordTargetMode!="Bulut klasörü"||canManageHayTvSources(context))){
             val result=runCatching{HayalSafTarget.persist(context,uri)}
             if(result.isSuccess){recordTargetUri=result.getOrThrow().toString();recordTargetError=""}
             else{recordTargetUri="";recordTargetError="Klasör için kalıcı yazma izni alınamadı."}
@@ -8117,7 +8166,27 @@ private fun HayTvPlayerSession.rememberPlayerRecordingActions(scope:kotlinx.coro
             }finally{recordExportRunning=false;recordExportIds=emptySet()}
         }
     }
-    return PlayerRecordingActions({chooseRecordingDrive(it)},{recordTargetPicker.launch(null)},{recordExportFile.launch(it)})
+    return PlayerRecordingActions(
+        {chooseRecordingDrive(it)},
+        {recordTargetPicker.launch(null)},
+        {recordExportFile.launch(it)},
+        {id->
+            if(!driveSelectionBusy&&canManageHayTvSources(context)){
+                val target=HayTvDriveRecording.pendingTarget(context,id)
+                if(target==null)recordExportStatus="Önce bir kayıt hedefi seç."
+                else if(target.startsWith(HayTvDriveRecording.PREFIX))chooseRecordingDrive(id)
+                else{driveSelectionBusy=true;queueSelectedTarget(id,target)}
+            }
+        },
+        {id->
+            if(!driveSelectionBusy&&canManageHayTvSources(context)){
+                folderRetryId=id;driveSelectionBusy=true
+                runCatching{recordTargetPicker.launch(null)}.onFailure{
+                    folderRetryId="";driveSelectionBusy=false;recordExportStatus="Android klasör seçici açılamadı."
+                }
+            }
+        }
+    )
 }
 
 internal fun canManageHayTvSources(context:android.content.Context):Boolean =

@@ -51,4 +51,36 @@ class RecentAppPolicyTest {
         assertTrue(RecentAppPolicy.matches("Radyo","com.demo.app","demo.app"))
         assertFalse(RecentAppPolicy.matches("Radyo","com.demo.app","film"))
     }
+
+    @Test fun initialSwitcherUsesRealProcessesThenHistoryThenInstalledList() {
+        val p=RecentAppPolicy
+        assertEquals("running",p.initialTab(2,3))
+        assertEquals("recent",p.initialTab(0,3))
+        assertEquals("all",p.initialTab(0,0))
+    }
+
+    @Test fun protectedObservedProcessesRemainVisibleButCannotBeStopped() {
+        val p=RecentAppPolicy
+        assertTrue(p.isVisibleProcess(AppRuntimeEvidence.PROTECTED,true,false,true))
+        assertTrue(p.isVisibleProcess(AppRuntimeEvidence.PROCESS_ACTIVE,true,false,true))
+        assertFalse(p.isVisibleProcess(AppRuntimeEvidence.PROTECTED,false,false,true))
+        assertFalse(p.isVisibleProcess(AppRuntimeEvidence.PROTECTED,true,true,true))
+        assertFalse(p.isVisibleProcess(AppRuntimeEvidence.PROTECTED,true,false,false))
+        assertFalse(p.isVisibleProcess(AppRuntimeEvidence.PROTECTED,true,null,true))
+        assertFalse(p.isVisibleProcess(AppRuntimeEvidence.NOTIFICATION_OR_MEDIA,true,false,true))
+        assertFalse(p.canStopSingle(AppRuntimeEvidence.PROTECTED))
+        assertFalse(p.canAutoStop(AppRuntimeEvidence.PROTECTED,true,mapOf("com.demo.app" to setOf(1)),"com.demo.app"))
+    }
+
+    @Test fun autoStopRequiresPermissionAndActualVerifiedPidNotLimitedProcessFallback() {
+        val p=RecentAppPolicy
+        val pkg="com.demo.app"
+        val active=AppRuntimeEvidence.PROCESS_ACTIVE
+        assertFalse(p.canAutoStop(active,false,mapOf(pkg to setOf(42)),pkg))
+        assertFalse(p.canAutoStop(active,true,null,pkg))
+        assertFalse(p.canAutoStop(active,true,mapOf("com.demo.other" to setOf(42)),pkg))
+        assertFalse(p.canAutoStop(active,true,mapOf(pkg to setOf(0)),pkg))
+        assertTrue(p.canAutoStop(active,true,mapOf(pkg to setOf(42)),pkg))
+        assertFalse(p.canAutoStop(AppRuntimeEvidence.NOT_STOPPED_UNCONFIRMED,true,mapOf(pkg to setOf(42)),pkg))
+    }
 }

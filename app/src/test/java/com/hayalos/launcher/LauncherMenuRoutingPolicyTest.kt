@@ -102,4 +102,13 @@ class LauncherMenuRoutingPolicyTest {
             )
         )
     }
+
+    @Test fun doublePressUsesMonotonicPhysicalKeyTimestamps() {
+        val p = LauncherMenuRoutingPolicy
+        assertTrue(p.isDoublePress(previousAt = 1000L, pressedAt = 1250L, windowMs = 300L))
+        assertTrue(p.isDoublePress(previousAt = 1000L, pressedAt = 1300L, windowMs = 300L))
+        assertFalse(p.isDoublePress(previousAt = 1000L, pressedAt = 1301L, windowMs = 300L))
+        assertFalse(p.isDoublePress(previousAt = 1000L, pressedAt = 999L, windowMs = 300L))
+        assertFalse(p.isDoublePress(previousAt = 0L, pressedAt = 250L, windowMs = 300L))
+    }
 }
