@@ -12,6 +12,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -46,11 +48,17 @@ internal object HayTvDriveRecording {
 
     fun granted(result:AuthorizationResult):Boolean = !result.accessToken.isNullOrBlank() && SCOPE in result.grantedScopes
 
+    private class DriveAuthorizationRequired : IllegalStateException("Google Drive hesabını tekrar yetkilendir.")
+    private class DriveUnauthorized : IOException("Google Drive oturumu yenilenmeli.")
+
     private fun token(ctx:Context,account:String):String{
         val result=Tasks.await(Identity.getAuthorizationClient(ctx).authorize(authorization(account)),30,TimeUnit.SECONDS)
-        require(!result.hasResolution()){"Google Drive hesabını tekrar yetkilendir."}
-        require(granted(result)){"Google Drive dosya izni verilmedi."}
+        if(result.hasResolution()||!granted(result))throw DriveAuthorizationRequired()
         return result.accessToken!!
+    }
+    private suspend fun <T> authorized(ctx:Context,account:String,action:suspend(String)->T):T{
+        try{return action(token(ctx,account))}
+        catch(_:DriveUnauthorized){return try{action(token(ctx,account))}catch(_:DriveUnauthorized){throw DriveAuthorizationRequired()}}
     }
 
     private fun retryableHttp(code:Int)=code==408||code==429||code in 500..599
@@ -61,6 +69,7 @@ internal object HayTvDriveRecording {
         val url="https://www.googleapis.com/drive/v3/files".toHttpUrl().newBuilder()
             .addQueryParameter("q",q).addQueryParameter("fields","files(id)").addQueryParameter("pageSize","100").build()
         client.newCall(Request.Builder().url(url).header("Authorization","Bearer "+access).build()).execute().use{response->
+            if(response.code==401)throw DriveUnauthorized()
             if(retryableHttp(response.code))throw IOException("Drive klasör sorgusu geçici olarak başarısız.")
             check(response.isSuccessful){"Drive klasörü sorgulanamadı ("+response.code+")."}
             val files=JSONObject(response.body?.string().orEmpty()).optJSONArray("files")
@@ -69,6 +78,7 @@ internal object HayTvDriveRecording {
         }
         val metadata=JSONObject().put("name",name).put("mimeType","application/vnd.google-apps.folder").put("parents",org.json.JSONArray().put(parent))
         return client.newCall(request("https://www.googleapis.com/drive/v3/files?fields=id",access).post(metadata.toString().toRequestBody(jsonType)).build()).execute().use{response->
+            if(response.code==401)throw DriveUnauthorized()
             if(retryableHttp(response.code))throw IOException("Drive klasörü geçici olarak oluşturulamadı.")
             check(response.isSuccessful){"Drive klasörü oluşturulamadı ("+response.code+")."}
             JSONObject(response.body?.string().orEmpty()).getString("id")
@@ -87,6 +97,7 @@ internal object HayTvDriveRecording {
         val url="https://www.googleapis.com/drive/v3/files".toHttpUrl().newBuilder().addQueryParameter("q",query)
             .addQueryParameter("fields","files(id,size,md5Checksum)").addQueryParameter("pageSize","100").build()
         return client.newCall(Request.Builder().url(url).header("Authorization","Bearer "+access).build()).execute().use{r->
+            if(r.code==401)throw DriveUnauthorized()
             if(retryableHttp(r.code))throw IOException("Drive geçici olarak erişilemiyor.")
             check(r.isSuccessful){"Drive dosya kontrolü başarısız ("+r.code+")."}
             val files=JSONObject(r.body?.string().orEmpty()).optJSONArray("files")?:return@use false
@@ -116,6 +127,8 @@ internal object HayTvDriveRecording {
     internal fun isValidResumableUrl(rawUrl: String): Boolean = runCatching {
         val url = rawUrl.toHttpUrl()
         url.isHttps && url.host in setOf("www.googleapis.com", "upload.googleapis.com") &&
+            url.port==443 && url.encodedPath=="/upload/drive/v3/files" &&
+            !url.queryParameter("upload_id").isNullOrBlank() && url.fragment==null &&
             url.username.isEmpty() && url.password.isEmpty()
     }.getOrDefault(false)
 
@@ -126,9 +139,6 @@ internal object HayTvDriveRecording {
         code == 401 && hasRefresher && !alreadyRetried
 
     private const val SESSION_TTL_MS = 24L * 60L * 60L * 1000L
-
-    private fun sessionKey(parent: String, fileName: String, total: Long, md5: String): String =
-        "session_${(parent + "|" + fileName + "|" + total + "|" + md5).hashCode().toUInt().toString(16)}"
 
     private fun readSavedSession(ctx: Context?, key: String, nowMs: Long = System.currentTimeMillis()): String? {
         ctx ?: return null
@@ -155,6 +165,7 @@ internal object HayTvDriveRecording {
     private suspend fun upload(
         ctx: Context?,
         access: String,
+        account: String,
         parent: String,
         file: File,
         refreshAccess: (() -> String)? = null,
@@ -162,10 +173,13 @@ internal object HayTvDriveRecording {
     ) {
         var currentAccess = access
         var retriedAuth = false
-        val md5 = digest(file)
         val total = file.length()
-        val sKey = sessionKey(parent, file.name, total, md5)
+        val modified = file.lastModified()
+        val md5 = digest(file)
+        require(file.length()==total&&file.lastModified()==modified){"Yerel kayıt dosyası değişti."}
+        val sKey = HayTvRecordingTransferPolicy.sessionKey(account,parent,file.name,total,md5)
         if (alreadyUploaded(currentAccess, parent, file, md5)) {
+            require(file.length()==total&&file.lastModified()==modified){"Yerel kayıt dosyası değişti."}
             clearSession(ctx, sKey)
             onProgress(total)
             return
@@ -200,6 +214,7 @@ internal object HayTvDriveRecording {
                     retriedAuth = true
                     continue
                 }
+                if (code==401)throw DriveAuthorizationRequired()
                 if (retryableHttp(code)) throw IOException("Drive geçici olarak erişilemiyor.")
                 check(ok) { "Drive aktarımı başlatılamadı ($code)." }
                 created = headerLocation ?: error("Drive aktarım adresi yok.")
@@ -233,8 +248,9 @@ internal object HayTvDriveRecording {
                 }
                 when {
                     progress.code in 200..299 -> {
-                        clearSession(ctx, sKey)
                         verifyComplete(progress, total, md5)
+                        require(file.length()==total&&file.lastModified()==modified){"Yerel kayıt dosyası değişti."}
+                        clearSession(ctx, sKey)
                         onProgress(total)
                         return
                     }
@@ -255,7 +271,7 @@ internal object HayTvDriveRecording {
                             probe = true
                             continue
                         }
-                        throw IOException("Google Drive oturumu yenilenmeli; yeniden denenecek.")
+                        throw DriveAuthorizationRequired()
                     }
                     retryableHttp(progress.code) -> {
                         failures++
@@ -272,28 +288,29 @@ internal object HayTvDriveRecording {
         }
     }
     suspend fun copy(ctx:Context,account:String,id:String)=withContext(Dispatchers.IO){
-        require(account.isNotBlank()&&account.length<=320)
+        require(HayTvRecordingTransferPolicy.target(PREFIX+account)==HayTvRecordingTransferPolicy.Target.DRIVE)
         val local=HayTvRecordingStorage.find(ctx,id)?:error("Yerel kayıt bulunamadı.")
-        require(File(local,"title.txt").isFile){"Kayıt tamamlanmadı."}
+        val files=HayTvRecordingStorage.completedFiles(ctx,id)
         val parts=local.relativeTo(HayTvRecordingStorage.root(ctx)).invariantSeparatorsPath.split("/")
-        var access=token(ctx,account)
-        var dest=folder(access,"root","HayalOS Kayıtlar")
-        for(part in parts){coroutineContext.ensureActive();dest=folder(access,dest,part)}
-        // Individual files stay together, including the relative HLS playlist.
-        val files=local.listFiles().orEmpty().filter{it.isFile}.sortedBy{it.name=="title.txt"}
+        var dest=authorized(ctx,account){access->folder(access,"root","HayalOS Kayıtlar")}
+        for(part in parts){
+            coroutineContext.ensureActive()
+            val parent=dest
+            dest=authorized(ctx,account){access->folder(access,parent,part)}
+        }
         val totalBytes=files.sumOf{it.length()}.coerceAtLeast(1L)
         var completedBytes=0L
         var lastPercent=-1
         files.forEachIndexed{index,file->
             coroutineContext.ensureActive()
-            access=token(ctx,account)
-            upload(ctx,access,dest,file,refreshAccess = { token(ctx, account) }){accepted->
-                // Server-confirmed offsets, not bytes merely written to the socket.
-                // 100% is reserved for the worker's verified completion message.
-                val percent=(((completedBytes+accepted).toDouble()/totalBytes)*100).toInt().coerceIn(0,99)
-                if(percent!=lastPercent){
-                    status(ctx,id,"Google Drive aktarılıyor: %"+percent+" · "+(index+1)+"/"+files.size+" dosya")
-                    lastPercent=percent
+            authorized(ctx,account){access->
+                upload(ctx,access,account,dest,file,refreshAccess = { token(ctx,account) }){accepted->
+                    // Server-confirmed offsets, not bytes merely written to the socket.
+                    val percent=(((completedBytes+accepted).toDouble()/totalBytes)*100).toInt().coerceIn(0,99)
+                    if(percent!=lastPercent){
+                        status(ctx,id,"Google Drive aktarılıyor: %"+percent+" · "+(index+1)+"/"+files.size+" dosya")
+                        lastPercent=percent
+                    }
                 }
             }
             completedBytes+=file.length()
@@ -304,43 +321,82 @@ internal object HayTvDriveRecording {
     fun status(ctx:Context,id:String):String=prefs(ctx).getString(id,"").orEmpty()
     fun status(ctx:Context,id:String,value:String){prefs(ctx).edit().putString(id,value).apply()}
 
-    fun enqueue(ctx:Context,account:String,id:String){
-        require(account.isNotBlank()&&account.length<=320&&HayTvRecordingStorage.validId(id))
-        val request=OneTimeWorkRequestBuilder<HayTvDriveUploadWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS)
-            .setInputData(workDataOf("account" to account,"recordId" to id)).build()
-        status(ctx,id,"Google Drive aktarımı sırada.")
-        WorkManager.getInstance(ctx).enqueueUniqueWork("haytv-drive-"+id,ExistingWorkPolicy.KEEP,request)
+    private val queueLock=Mutex()
+    fun pendingTarget(ctx:Context,id:String):String?=
+        prefs(ctx).getString("target:"+id,null)?.takeIf{HayTvRecordingTransferPolicy.target(it)!=null}
+    fun clearPendingTarget(ctx:Context,id:String){prefs(ctx).edit().remove("target:"+id).apply()}
+
+    /** Existing unique-work identity is retained so older queued Drive jobs
+     * cannot race a newly selected destination for the same recording. */
+    suspend fun enqueue(ctx:Context,account:String,id:String):Boolean=enqueueTarget(ctx,PREFIX+account,id)
+    suspend fun enqueueTarget(ctx:Context,target:String,id:String):Boolean=withContext(Dispatchers.IO){
+        val kind=HayTvRecordingTransferPolicy.target(target)?:error("Kayıt hedefi geçersiz.")
+        require(HayTvRecordingStorage.validId(id))
+        HayTvRecordingStorage.completedFiles(ctx,id)
+        queueLock.withLock {
+            val manager=WorkManager.getInstance(ctx)
+            val name="haytv-drive-"+id
+            val active=manager.getWorkInfosForUniqueWork(name).get(8,TimeUnit.SECONDS).any{!it.state.isFinished}
+            if(active)return@withLock false
+            val request=OneTimeWorkRequestBuilder<HayTvDriveUploadWorker>()
+                .setConstraints(Constraints.Builder().apply{
+                    if(kind!=HayTvRecordingTransferPolicy.Target.DOCUMENT)setRequiredNetworkType(NetworkType.CONNECTED)
+                }.build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS)
+                .setInputData(workDataOf("target" to target,"recordId" to id)).build()
+            // A target reference survives process death; WebDAV passwords stay
+            // in their existing Android Keystore encrypted credential store.
+            val submitted=kind.label+" aktarım isteği hazırlanıyor."
+            check(prefs(ctx).edit().putString("target:"+id,target).putString(id,submitted).commit())
+            try{
+                manager.enqueueUniqueWork(name,ExistingWorkPolicy.KEEP,request).result.get(10,TimeUnit.SECONDS)
+                if(status(ctx,id)==submitted)status(ctx,id,kind.label+" aktarımı sırada.")
+                true
+            }catch(error:Exception){
+                status(ctx,id,"Aktarım isteği doğrulanamadı. Yerel kayıt korundu; Kayıtlarım'dan yeniden dene.")
+                throw error
+            }
+        }
     }
+
 }
 
-/** Upload only a completed local recording after explicit account authorization. */
+/** Transfers only a finished local recording to its explicitly selected
+ * destination. Legacy work input ("account") remains compatible. */
 class HayTvDriveUploadWorker(ctx:Context,params:WorkerParameters):CoroutineWorker(ctx,params){
     override suspend fun doWork():Result {
         val ctx=applicationContext
         val recordId=inputData.getString("recordId").orEmpty()
         val account=inputData.getString("account").orEmpty()
-        if(!HayTvRecordingStorage.validId(recordId)||account.isBlank())return Result.failure()
+        val target=inputData.getString("target")?:HayTvDriveRecording.PREFIX+account
+        val kind=HayTvRecordingTransferPolicy.target(target)?:return Result.failure()
+        if(!HayTvRecordingStorage.validId(recordId))return Result.failure()
         return try {
+            HayTvRecordingStorage.completedFiles(ctx,recordId)
             val nm=ctx.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel("haytv_drive","HayPlayer bulut kayıtları",NotificationManager.IMPORTANCE_LOW))
             val note=Notification.Builder(ctx,"haytv_drive").setSmallIcon(android.R.drawable.stat_sys_upload)
-                .setContentTitle("HayPlayer • Google Drive").setContentText("Kayıt buluta aktarılıyor").setOngoing(true).build()
+                .setContentTitle("HayPlayer • "+kind.label).setContentText("Kayıt hedefe aktarılıyor").setOngoing(true).build()
             val notificationId=10000+(id.hashCode() and 0x3fffffff)
             setForeground(if(Build.VERSION.SDK_INT>=29)ForegroundInfo(notificationId,note,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)else ForegroundInfo(notificationId,note))
-            HayTvDriveRecording.status(ctx,recordId,"Google Drive aktarılıyor…")
-            HayTvDriveRecording.copy(ctx,account,recordId)
-            HayTvDriveRecording.status(ctx,recordId,"Google Drive aktarımı doğrulandı.")
+            HayTvDriveRecording.status(ctx,recordId,kind.label+" aktarılıyor…")
+            HayTvRecordingStorage.copyToTree(ctx,target,recordId)
+            HayTvDriveRecording.clearPendingTarget(ctx,recordId)
+            HayTvDriveRecording.status(ctx,recordId,kind.label+" aktarımı doğrulandı.")
             Result.success()
         }catch(cancel:CancellationException){
             HayTvDriveRecording.status(ctx,recordId,"Aktarım kesildi; yerel kayıt korundu.");throw cancel
         }catch(io:IOException){
             val retry=runAttemptCount<3
-            HayTvDriveRecording.status(ctx,recordId,if(retry)"Ağ hatası; yeniden denenecek." else "Aktarım başarısız; Drive'a aktar düğmesiyle tekrar dene.")
+            HayTvDriveRecording.status(ctx,recordId,if(retry)"Ağ veya hedef hatası; yeniden denenecek." else "Aktarım başarısız; Kayıtlarım'dan yeniden dene.")
             if(retry)Result.retry() else Result.failure()
         }catch(error:Exception){
-            HayTvDriveRecording.status(ctx,recordId,"Drive aktarımı başarısız. Hesabı yeniden yetkilendir; yerel kayıt korundu.")
+            val message=when(kind){
+                HayTvRecordingTransferPolicy.Target.DRIVE->"Drive aktarımı başarısız. Hesabı yeniden yetkilendir veya OAuth yapılandırmasını kontrol et."
+                HayTvRecordingTransferPolicy.Target.DOCUMENT->"Hedef klasör aktarımı başarısız. Android yazma iznini ve hedefteki eksik kopyayı kontrol et."
+                HayTvRecordingTransferPolicy.Target.WEBDAV->"Sunucu aktarımı başarısız. HTTPS adresini, yetkiyi ve hedefteki eksik kopyayı kontrol et."
+            }
+            HayTvDriveRecording.status(ctx,recordId,message+" Yerel kayıt korundu.")
             Result.failure()
         }
     }

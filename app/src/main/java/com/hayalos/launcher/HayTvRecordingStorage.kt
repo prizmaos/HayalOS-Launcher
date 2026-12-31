@@ -30,11 +30,9 @@ internal object HayTvRecordingStorage {
         "m3u8"->"application/vnd.apple.mpegurl";"ts"->"video/mp2t";"mp4"->"video/mp4";"mkv"->"video/x-matroska"
         "mov"->"video/quicktime";"webm"->"video/webm";"json"->"application/json";else->"text/plain"
     }
-    private fun completedFiles(local:File):List<File>{
-        require(File(local,"title.txt").isFile){"Kayıt tamamlanmadı."}
-        val all=local.listFiles()?:error("Yerel kayıt okunamadı.")
-        require(all.size in 1..HayalSafVerification.MAX_CHILDREN&&all.all{it.isFile&&it.canonicalFile.parentFile==local.canonicalFile})
-        return all.sortedWith(compareBy<File>{it.name=="title.txt"}.thenBy{it.extension=="m3u8"}.thenBy{it.name})
+    fun completedFiles(context:Context,id:String):List<File>{
+        val local=find(context,id)?:error("Yerel kayıt bulunamadı.")
+        return HayTvRecordingTransferPolicy.completedFiles(root(context),local)
     }
     suspend fun copyToTree(ctx:Context,address:String,id:String)=withContext(Dispatchers.IO){
         if(address.isBlank())return@withContext
@@ -48,7 +46,7 @@ internal object HayTvRecordingStorage {
         }
         val target=HayalSafTarget.open(ctx,address)
         val local=find(ctx,id)?:error("Yerel kayıt bulunamadı.")
-        val files=completedFiles(local)
+        val files=completedFiles(ctx,id)
         require(local.canonicalFile.toPath().startsWith(root(ctx).canonicalFile.toPath()))
         val parts=local.relativeTo(root(ctx)).invariantSeparatorsPath.split("/")
         var dest=target.directory(target.root,"HayalOS Kayıtlar")

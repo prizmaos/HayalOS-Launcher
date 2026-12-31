@@ -17,6 +17,12 @@ import okhttp3.MediaType.Companion.toMediaType
 import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
+import java.io.IOException
+import java.io.ByteArrayOutputStream
+import java.io.ByteArrayInputStream
+import javax.xml.parsers.DocumentBuilderFactory
+import org.xml.sax.InputSource
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.UUID
@@ -96,33 +102,88 @@ internal object HayTvWebDavRecording {
             total+=n;require(total<=limit){"Sunucu dosya boyutu eşleşmedi."};md.update(buffer,0,n)}
         return total to md.digest()
     }
+    private fun transient(code:Int)=code==408||code==429||code in 500..599
+    private fun requireResponse(code:Int,legal:Boolean,message:String){
+        if(transient(code))throw IOException(message+" (geçici HTTP "+code+").")
+        require(legal){message+" (HTTP "+code+")."}
+    }
+
+    /** Depth:0 verifies that a 405 MKCOL response refers to a collection.
+     * Never follow redirects, external entities or arbitrary server URLs. */
+    private fun verifiedCollection(response:okhttp3.Response):Boolean{
+        if(response.code!=207)return false
+        val body=response.body?:return false
+        val limit=64*1024
+        if(body.contentLength()>limit)return false
+        val data=body.byteStream().use{input->
+            val output=ByteArrayOutputStream();val buffer=ByteArray(4096)
+            while(true){val n=input.read(buffer);if(n<0)break
+                if(n==0||output.size()+n>limit)return false
+                output.write(buffer,0,n)}
+            output.toByteArray()
+        }
+        val xml=data.toString(Charsets.UTF_8)
+        if(xml.contains("<!DOCTYPE",ignoreCase=true)||xml.contains("<!ENTITY",ignoreCase=true))return false
+        return runCatching{
+            val factory=DocumentBuilderFactory.newInstance().apply{
+                isNamespaceAware=true;isExpandEntityReferences=false
+            }
+            val parser=factory.newDocumentBuilder().apply{
+                setEntityResolver{_,_->InputSource(java.io.StringReader(""))}
+            }
+            val document=parser.parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
+            val responses=document.getElementsByTagNameNS("DAV:","response")
+            if(responses.length!=1)return@runCatching false
+            val row=responses.item(0) as org.w3c.dom.Element
+            val states=row.getElementsByTagNameNS("DAV:","propstat")
+            (0 until states.length).any{index->
+                val state=states.item(index) as org.w3c.dom.Element
+                val status=state.getElementsByTagNameNS("DAV:","status").item(0)?.textContent.orEmpty()
+                Regex("^HTTP/[0-9.]+ 200(?: .*)?$").matches(status.trim())&&
+                    state.getElementsByTagNameNS("DAV:","collection").length==1
+            }
+        }.getOrDefault(false)
+    }
+
     suspend fun copy(ctx:Context,address:String,id:String)=withContext(Dispatchers.IO){
         val config=read(ctx,address)
         val base=endpoint(config.getString("url"))?:error("WebDAV hedefi geçersiz.")
-        val local=HayTvRecordingStorage.find(ctx,id)?:error("Yerel kayıt bulunamadı.")
-        require(File(local,"title.txt").isFile){"Yerel kayıt tamamlanmadı."}
-        val files=local.listFiles().orEmpty().filter{it.isFile}.sortedWith(compareBy<File>{it.name=="title.txt"}.thenBy{it.extension=="m3u8"})
-        require(files.isNotEmpty()&&files.size<=20000)
+        val files=HayTvRecordingStorage.completedFiles(ctx,id)
         val directory=child(base,id)
         fun request(url:HttpUrl)=Request.Builder().url(url).apply{
             if(config.getString("user").isNotBlank())header("Authorization",Credentials.basic(config.getString("user"),config.getString("pass"),Charsets.UTF_8))
         }
-        http.newCall(request(directory).method("MKCOL",null).header("If-None-Match","*").build()).execute().use{
-            require(it.code==201){"WebDAV kayıt klasörü oluşturulamadı (HTTP ${it.code})."}
+        val existing=http.newCall(request(directory).method("MKCOL",null).header("If-None-Match","*").build()).execute().use{
+            requireResponse(it.code,it.code in setOf(201,405,412),"WebDAV kayıt klasörü oluşturulamadı")
+            it.code!=201
+        }
+        if(existing){
+            val prop="""<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>"""
+            http.newCall(request(directory).header("Depth","0").method("PROPFIND",prop.toRequestBody("application/xml".toMediaType())).build()).execute().use{
+                requireResponse(it.code,verifiedCollection(it),"WebDAV mevcut kayıt klasörü doğrulanamadı")
+            }
         }
         for(file in files){
             coroutineContext.ensureActive()
-            require(file.canonicalFile.parentFile==local.canonicalFile&&file.length()>=0)
-            val size=file.length();val expected=file.inputStream().use{digest(it,size)}
+            val size=file.length();val modified=file.lastModified()
+            val expected=file.inputStream().use{digest(it,size)}
             val remote=child(directory,file.name)
-            http.newCall(request(remote).put(file.asRequestBody(mime(file))).header("If-None-Match","*").build()).execute().use{
-                require(it.code in 200..299){"WebDAV yazma başarısız (HTTP ${it.code})."}
-            }
-            http.newCall(request(remote).get().build()).execute().use{
-                require(it.isSuccessful){"Sunucu dosyası geri okunamadı."}
+            suspend fun verifyExisting():Boolean= http.newCall(request(remote).get().build()).execute().use{
+                if(it.code==404)return@use false
+                requireResponse(it.code,it.isSuccessful,"Sunucu dosyası geri okunamadı")
                 val actual=it.body?.byteStream()?.use{stream->digest(stream,size)}?:error("Sunucu dosyası boş.")
-                require(actual.first==expected.first&&actual.second.contentEquals(expected.second)){"WebDAV dosya doğrulaması başarısız."}
+                require(actual.first==expected.first&&actual.second.contentEquals(expected.second)){"Hedefte farklı kayıt dosyası var; üzerine yazılmadı."}
+                true
             }
+            // A retry may find already uploaded verified bytes. Skip them;
+            // never overwrite a different existing file or silently accept it.
+            if(!verifyExisting()){
+                http.newCall(request(remote).put(file.asRequestBody(mime(file))).header("If-None-Match","*").build()).execute().use{
+                    requireResponse(it.code,it.isSuccessful||it.code==412,"WebDAV yazma başarısız")
+                }
+                require(verifyExisting()){"Sunucu dosyası doğrulanamadı."}
+            }
+            require(file.length()==size&&file.lastModified()==modified){"Yerel kayıt değişti."}
         }
         // Never remove the local recording or a partial remote directory on upload failure.
         forget(ctx,address)
