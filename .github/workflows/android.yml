@@ -357,7 +357,13 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
           disable-animations: true
           emulator-boot-timeout: 600
-          script: python3 scripts/verify_release_runtime.py --suite core --apk "release-apks/HayalOS-4.4.0-ci.${HAYALOS_RELEASE_RUN}.apk" --output-dir "$RUNNER_TEMP/release-runtime" --mapping release-mapping/mapping.txt
+          script: |
+            set -eu
+            mkdir -p "$RUNNER_TEMP/release-runtime"
+            timeout 2400s adb logcat -v time > "$RUNNER_TEMP/release-runtime/live-logcat-diagnostic.txt" 2>&1 &
+            diag_pid=$!
+            trap 'kill "$diag_pid" 2>/dev/null || true; wait "$diag_pid" 2>/dev/null || true' EXIT
+            python3 scripts/verify_release_runtime.py --suite core --apk "release-apks/HayalOS-4.4.0-ci.${HAYALOS_RELEASE_RUN}.apk" --output-dir "$RUNNER_TEMP/release-runtime" --mapping release-mapping/mapping.txt
 
       - name: Test edilen APK özetini doğrula
         id: proof
@@ -365,6 +371,18 @@ jobs:
           digest=$(cat "$RUNNER_TEMP/release-runtime/tested.sha256")
           [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Preserve emulator host failure evidence
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-runtime"
+          {
+            date -u
+            free -m
+            df -h "$HOME"
+            timeout 10s adb devices -l || true
+            sudo dmesg --color=never | tail -n 180 || true
+          } > "$RUNNER_TEMP/release-runtime/host-diagnostics.txt" 2>&1
 
       - name: Upload Android 13 runtime logcat and screenshots
         if: always()

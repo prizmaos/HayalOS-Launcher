@@ -492,6 +492,7 @@ def main(argv: list[str] | None = None) -> int:
         raise RuntimeError("Kurulu uygulamanın verilerine dokunulmadı. Boş emülatör gerekli.")
     logcat_text = ""
     failure_message = ""
+    logcat_error = ""
     stage_failures: list[str] = []
     steps_passed: list[str] = []
     run_core = args.suite in ("all", "core")
@@ -516,12 +517,14 @@ def main(argv: list[str] | None = None) -> int:
             if run_core:
                 # The local.100034 release crashed when ART verified HayBookPageKt.
                 # Require a real library destination (not the home navigation label).
+                print("[stage] HayBook via main menu", flush=True)
                 ui.wait("HayBook", tap=True)
                 ui.wait("Kitap veya yazar ara", "Dijital Kütüphane", "HAYBOOK • KİTAPLIK", "Kitaplık denetimi")
                 assert_process_alive("HayBook")
                 save_screenshot(output_dir, "haybook")
                 steps_passed.append("HayBook via main menu")
                 ui.home()
+                print("[stage] HayPlayer via main menu", flush=True)
                 ui.wait("HayPlayer", tap=True)
                 ui.wait("HAYTV KAYNAK MERKEZİ", "Kaynaklar", "Oynat / duraklat")
                 assert_process_alive("HayPlayer")
@@ -572,17 +575,30 @@ def main(argv: list[str] | None = None) -> int:
                 raise RuntimeError("; ".join(stage_failures))
         except Exception as exc:  # noqa: BLE001
             failure_message = str(exc)
+            print(f"[failed] {failure_message}", flush=True)
+            (output_dir / "failed-stages.txt").write_text(
+                "Başarılı: " + ", ".join(steps_passed) + "\nHatalar: " + failure_message + "\n",
+                encoding="utf-8",
+            )
             try:
                 save_screenshot(output_dir, "failure")
             except Exception as capture_error:
                 print(capture_error, flush=True)
         finally:
-            logcat_proc = adb(["logcat", "-d", "-v", "time"], check=False, timeout=60)
-            logcat_text = logcat_proc.stdout
+            try:
+                logcat_proc = adb(["logcat", "-d", "-v", "time"], check=False, timeout=60)
+                logcat_text = logcat_proc.stdout
+                if logcat_proc.returncode or not logcat_text.strip():
+                    logcat_error = f"Logcat okunamadı (exit {logcat_proc.returncode}): {logcat_proc.stderr}"
+            except (subprocess.TimeoutExpired, OSError) as exc:
+                # Preserve partial bytes and the original failed stage even when adb dies.
+                partial = getattr(exc, "stdout", None) or ""
+                logcat_text = partial.decode("utf-8", errors="replace") if isinstance(partial, bytes) else partial
+                logcat_error = f"Logcat okunamadı: {exc}"
             logcat_path.write_text(logcat_text, encoding="utf-8", errors="replace")
 
-    if logcat_proc.returncode or not logcat_text.strip():
-        raise RuntimeError("Logcat okunamadı")
+    if logcat_error:
+        failure_message = "; ".join(filter(None, (failure_message, logcat_error)))
     if failure_message:
         (output_dir / "failed-stages.txt").write_text("Başarılı: " + ", ".join(steps_passed) + "\nHatalar: " + failure_message + "\n", encoding="utf-8")
         print(f"::error::Release runtime test failed: {failure_message}", flush=True)
@@ -614,3 +630,4 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
