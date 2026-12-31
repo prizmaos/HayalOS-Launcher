@@ -15,6 +15,11 @@ object LauncherMenuRoutingPolicy {
     fun normalizedMenuCode(keyCode:Int):Int =
         if(keyCode==KeyEvent.KEYCODE_APP_SWITCH)keyCode else KeyEvent.KEYCODE_MENU
 
+    /** Compare physical KeyEvent uptime timestamps, not delayed UI dispatch. */
+    fun isDoublePress(previousAt: Long, pressedAt: Long, windowMs: Long): Boolean =
+        previousAt > 0L && pressedAt >= previousAt && windowMs > 0L &&
+            pressedAt - previousAt <= windowMs
+
     fun shouldInterceptMenuAtActivity(
         page: String,
         overlayOpen: Boolean,

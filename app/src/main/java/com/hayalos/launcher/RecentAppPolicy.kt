@@ -18,6 +18,27 @@ internal object RecentAppPolicy {
     fun canStopSingle(evidence: AppRuntimeEvidence): Boolean = evidence == AppRuntimeEvidence.PROCESS_ACTIVE ||
         evidence == AppRuntimeEvidence.NOTIFICATION_OR_MEDIA || evidence == AppRuntimeEvidence.NOT_STOPPED_UNCONFIRMED
 
+
+    /** Keep evidence labels separate: a protected installed process is still
+     * visible evidence, but can never become a launcher-managed stop target. */
+    fun isVisibleProcess(evidence: AppRuntimeEvidence, observed: Boolean,
+                         stopped: Boolean?, enabled: Boolean?): Boolean =
+        observed && stopped == false && enabled == true &&
+            (evidence == AppRuntimeEvidence.PROCESS_ACTIVE || evidence == AppRuntimeEvidence.PROTECTED)
+
+    /** Standard Android visibility is limited. The first useful view is
+     * actual observed processes, then separately labeled history, then apps. */
+    fun initialTab(observedCount: Int, recentCount: Int): String = when {
+        observedCount > 0 -> "running"
+        recentCount > 0 -> "recent"
+        else -> "all"
+    }
+
+    fun canAutoStop(evidence: AppRuntimeEvidence, bridgeGranted: Boolean,
+                    verifiedSnapshot: Map<String, Set<Int>>?, pkg: String): Boolean =
+        evidence == AppRuntimeEvidence.PROCESS_ACTIVE && bridgeGranted &&
+            observedTarget(verifiedSnapshot, pkg) == Observation.OBSERVED
+
     /** Snapshot only confirmed processes; filter again immediately before executing. */
     fun batchTargets(candidateIds: List<String>, evidence: Map<String, AppRuntimeEvidence>, selected: Set<String> = emptySet()): List<String> =
         candidateIds.distinct().filter { (selected.isEmpty() || it in selected) && evidence[it] == AppRuntimeEvidence.PROCESS_ACTIVE }.take(100)

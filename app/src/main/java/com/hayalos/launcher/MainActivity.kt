@@ -1203,16 +1203,16 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
         if(!LauncherMenuRoutingPolicy.shouldInterceptMenuAtActivity(page = page, overlayOpen = overlayActive, capturingKey = capturingKey, keyCode = event.keyCode)) false
         else {
             if(event.action==android.view.KeyEvent.ACTION_DOWN && event.repeatCount==0 && !event.isCanceled){
-                val now=SystemClock.elapsedRealtime()
+                val now=event.eventTime.takeIf { it > 0L } ?: SystemClock.uptimeMillis()
                 when{
-                    renaming!=null -> renaming=null
-                    noteEdit -> noteEdit=false
-                    quick -> quick=false
-                    launchFailure!=null -> launchFailure=null
-                    sheet!=null -> sheet=null
+                    renaming!=null -> { renaming=null; lastMenuTapAt=0L }
+                    noteEdit -> { noteEdit=false; lastMenuTapAt=0L }
+                    quick -> { quick=false; lastMenuTapAt=0L }
+                    launchFailure!=null -> { launchFailure=null; lastMenuTapAt=0L }
+                    sheet!=null -> { sheet=null; lastMenuTapAt=0L }
                     appSwitch -> {if(page!="recent"){recentReturnPage=page;page="recent"};lastMenuTapAt=0L}
                     isMenu -> {
-                        if(lastMenuTapAt > 0L && now - lastMenuTapAt <= advanced.remoteMenuDoublePressMs()) {
+                        if(page == "apps" && LauncherMenuRoutingPolicy.isDoublePress(lastMenuTapAt, now, advanced.remoteMenuDoublePressMs())) {
                             recentReturnPage = if(page == "apps") "home" else page
                             page = "recent"
                             lastMenuTapAt = 0L
@@ -1236,7 +1236,7 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
                         }
                     }
                     page=="home" -> {appsTab="Tümü";page="apps";lastMenuTapAt=now}
-                    page=="apps" && lastMenuTapAt>0L && now-lastMenuTapAt<=advanced.remoteMenuDoublePressMs() -> {recentReturnPage="home";page="recent";lastMenuTapAt=0L}
+                    page=="apps" && LauncherMenuRoutingPolicy.isDoublePress(lastMenuTapAt, now, advanced.remoteMenuDoublePressMs()) -> {recentReturnPage="home";page="recent";lastMenuTapAt=0L}
                     page=="apps" -> {page="home";lastMenuTapAt=0L}
                     page=="recent" -> {page=recentReturnPage.ifBlank{"home"};lastMenuTapAt=0L}
                     else -> {recentReturnPage=page;appsTab="Tümü";page="apps";lastMenuTapAt=now}
@@ -1320,26 +1320,26 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
                 if (miniMediaAction != null) {
                     if(e.type == KeyEventType.KeyDown && native.repeatCount == 0 && !native.isCanceled) HayRadioMini.command(miniMediaAction)
                     true
-                } else if (e.type == KeyEventType.KeyDown && native.repeatCount == 0 && page != "keytest" &&
+                } else if (e.type == KeyEventType.KeyDown && native.repeatCount == 0 && !native.isCanceled && page != "keytest" &&
                     (isPhysicalMenuKey || isPhysicalAppSwitchKey)) {
+                    val pressedAt = native.eventTime.takeIf { it > 0L } ?: SystemClock.uptimeMillis()
                     when {
                         isPhysicalAppSwitchKey -> {
                             if (page != "recent") { recentReturnPage = page; page = "recent" }
                             lastMenuTapAt = 0L
                         }
-                        renaming != null -> renaming = null
-                        noteEdit -> noteEdit = false
-                        quick -> quick = false
-                        launchFailure != null -> launchFailure = null
-                        sheet != null -> sheet = null
+                        renaming != null -> { renaming = null; lastMenuTapAt = 0L }
+                        noteEdit -> { noteEdit = false; lastMenuTapAt = 0L }
+                        quick -> { quick = false; lastMenuTapAt = 0L }
+                        launchFailure != null -> { launchFailure = null; lastMenuTapAt = 0L }
+                        sheet != null -> { sheet = null; lastMenuTapAt = 0L }
                         page == "home" -> {
                             appsTab = "Tümü"
                             page = "apps"
-                            lastMenuTapAt = SystemClock.elapsedRealtime()
+                            lastMenuTapAt = pressedAt
                         }
                         page == "apps" -> {
-                            val now = SystemClock.elapsedRealtime()
-                            if (lastMenuTapAt > 0L && now - lastMenuTapAt <= advanced.remoteMenuDoublePressMs()) {
+                            if (LauncherMenuRoutingPolicy.isDoublePress(lastMenuTapAt, pressedAt, advanced.remoteMenuDoublePressMs())) {
                                 recentReturnPage = "home"
                                 page = "recent"
                                 lastMenuTapAt = 0L
@@ -1348,7 +1348,8 @@ fun HayalApp(homeSignal: Int, updateSignal: Int, incomingMediaSignal: Int, incom
                                 lastMenuTapAt = 0L
                             }
                         }
-                        // MENU ana ekranda uygulama çekmecesini, çift basışta çalışan uygulamaları açar.
+                        page == "recent" -> { page = recentReturnPage.ifBlank { "home" }; lastMenuTapAt = 0L }
+                        // MENU ana ekranda uygulama çekmecesini, çift basışta uygulama geçişini açar.
                         // Diğer sayfalarda tuşun yerel davranışı korunur.
                         else -> return@onPreviewKeyEvent false
                     }

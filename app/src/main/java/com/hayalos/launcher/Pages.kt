@@ -1155,6 +1155,7 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
     val packageKeys=managedApps.map{it.pkg}.distinct().sorted()
     var usage by remember { mutableStateOf<Map<String,Long>>(emptyMap()) }
     var access by remember { mutableStateOf(false) }
+    var usageLoaded by remember { mutableStateOf(false) }
     var closeTarget by remember { mutableStateOf<TvApp?>(null) }
     var toolsTarget by remember { mutableStateOf<TvApp?>(null) }
     var restartTarget by remember { mutableStateOf<TvApp?>(null) }
@@ -1172,6 +1173,8 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
     var operationBusy by remember { mutableStateOf(false) }
     var lastOperation by remember { mutableStateOf("") }
     var pendingManualTarget by remember { mutableStateOf<Pair<String,String>?>(null) }
+    var manualLeftScreen by remember { mutableStateOf(false) }
+    var manualReturned by remember { mutableStateOf(false) }
     androidx.compose.runtime.DisposableEffect(Unit){onDispose{preparedPackage?.folder?.deleteRecursively()}}
     val packagePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         if(uri!=null&&managementNow()&&!packageBusy){
@@ -1210,12 +1213,18 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
     val escapePrefs=remember(ctx){ctx.getSharedPreferences("hayalos_remote_escape",Context.MODE_PRIVATE)}
     var longBackHome by remember{mutableStateOf(escapePrefs.getBoolean("longBackHome",true))}
     androidx.compose.runtime.DisposableEffect(lifecycle){
-        val observer=androidx.lifecycle.LifecycleEventObserver{_,event->if(event==androidx.lifecycle.Lifecycle.Event.ON_RESUME)revision++}
+        val observer=androidx.lifecycle.LifecycleEventObserver { _,event ->
+            if(event==androidx.lifecycle.Lifecycle.Event.ON_PAUSE && pendingManualTarget!=null) manualLeftScreen=true
+            if(event==androidx.lifecycle.Lifecycle.Event.ON_RESUME){
+                revision++
+                if(manualLeftScreen && pendingManualTarget!=null) manualReturned=true
+            }
+        }
         lifecycle.lifecycle.addObserver(observer)
         onDispose{lifecycle.lifecycle.removeObserver(observer)}
     }
     LaunchedEffect(revision,managementAllowed){
-        if(!managementAllowed){usage=emptyMap();usageDuration=emptyMap();access=false}
+        if(!managementAllowed){usage=emptyMap();usageDuration=emptyMap();access=false;usageLoaded=true}
         else {
             val result=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){
                 runCatching{
@@ -1228,7 +1237,7 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
                     Triple(allowed, lastUsed, totalFg)
                 }.getOrDefault(Triple(false, emptyMap(), emptyMap()))
             }
-            access=result.first;usage=result.second;usageDuration=result.third
+            access=result.first;usage=result.second;usageDuration=result.third;usageLoaded=true
         }
     }
     var runningPackages by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -1239,14 +1248,15 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
     var freezeTarget by remember { mutableStateOf<Pair<TvApp,Boolean>?>(null) }
     var appStates by remember { mutableStateOf<Map<String,Boolean>>(emptyMap()) }
     var notifActivePackages by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var activeTab by rememberSaveable { mutableStateOf("running") }
+    var activeTab by rememberSaveable { mutableStateOf("auto") }
     var closeAllDialog by remember { mutableStateOf(false) }
     var batchSnapshot by remember { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(managementAllowed) {
         if (!managementAllowed) {
             closeTarget=null;toolsTarget=null;restartTarget=null;freezeTarget=null;closeAllDialog=false
             multiSelect=false;selectedPackages=emptySet();batchSnapshot=emptyList();exportTarget=null;bridgeHelp=false
-            pendingManualTarget=null;lastOperation="";preparedPackage?.folder?.deleteRecursively();preparedPackage=null;showUsageReport=false
+            pendingManualTarget=null;manualLeftScreen=false;manualReturned=false
+            lastOperation="";preparedPackage?.folder?.deleteRecursively();preparedPackage=null;showUsageReport=false
         }
     }
 
@@ -1307,16 +1317,28 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
         )
     }
 
-    // Only real process evidence, never notifications, belongs in the process list.
+    // Process evidence and protection are independent. A preinstalled
+    // protected app with an actual process stays visible but not stoppable.
+    // Notification/usage evidence never becomes process evidence.
     fun lastUsed(pkg: String) = maxOf(store.last[pkg] ?: 0L, usage[pkg] ?: 0L)
     val runningApps = allCandidateApps.filter {
-        it.pkg !in stoppedPackages.orEmpty() && evidenceMap[it.pkg] == AppRuntimeEvidence.PROCESS_ACTIVE
+        it.pkg !in stoppedPackages.orEmpty() && RecentAppPolicy.isVisibleProcess(
+            evidenceMap[it.pkg] ?: AppRuntimeEvidence.UNKNOWN,
+            it.pkg in runningPackages, stoppedFlags[it.pkg], appStates[it.pkg])
     }.sortedByDescending { lastUsed(it.pkg) }
     val notificationApps = allCandidateApps.filter { it.pkg in notifActivePackages && evidenceMap[it.pkg] != AppRuntimeEvidence.STOPPED && evidenceMap[it.pkg] != AppRuntimeEvidence.DISABLED }
     val stoppedApps = allCandidateApps.filter { it.pkg in stoppedPackages.orEmpty() || appStates[it.pkg] == false }
     val unknownApps = allCandidateApps.filter { evidenceMap[it.pkg] in setOf(AppRuntimeEvidence.NOT_STOPPED_UNCONFIRMED, AppRuntimeEvidence.UNKNOWN) }
     val recentApps = allCandidateApps.filter { lastUsed(it.pkg) > 0L }.sortedByDescending { lastUsed(it.pkg) }
-    val tabApps = when (activeTab) {
+    val initialTab = RecentAppPolicy.initialTab(runningApps.size, recentApps.size)
+    // Select a useful honest default once; never override a manually chosen
+    // process/history/installed tab, and never treat history as alive.
+    val resolvedTab = if (activeTab == "auto") initialTab else activeTab
+    LaunchedEffect(stoppedPackages != null,usageLoaded,activeTab,initialTab,managementAllowed) {
+        if (managementAllowed && stoppedPackages != null && usageLoaded && activeTab == "auto")
+            activeTab = initialTab
+    }
+    val tabApps = when (resolvedTab) {
         "running" -> runningApps
         "notification" -> notificationApps
         "stopped" -> stoppedApps
@@ -1330,18 +1352,36 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
         RecentAppPolicy.Sort.USAGE.name -> filteredApps.sortedWith(compareByDescending<TvApp> { usageDuration[it.pkg] ?: 0L }.thenBy { it.label.lowercase(TrLocale) })
         else -> filteredApps.sortedWith(compareByDescending<TvApp> { lastUsed(it.pkg) }.thenBy { it.label.lowercase(TrLocale) })
     }
-    val visibleProcessIds = runningApps.filter { RecentAppPolicy.matches(it.label, it.pkg, query) }.map { it.pkg }
+    fun hasVerifiedProcess(pkg:String):Boolean = RecentAppPolicy.canAutoStop(
+        evidenceMap[pkg] ?: AppRuntimeEvidence.UNKNOWN,
+        bridgeReady, privilegedPids, pkg)
+    val visibleProcessIds = displayList.filter {
+        hasVerifiedProcess(it.pkg)
+    }.map { it.pkg }
     val eligibleBatch = RecentAppPolicy.batchTargets(visibleProcessIds, evidenceMap)
     val unconfirmedCount = unknownApps.size
-    LaunchedEffect(displayList, evidenceMap) {
+    LaunchedEffect(displayList,evidenceMap,eligibleBatch) {
         selectedPackages = selectedPackages.intersect(displayList.map { it.pkg }.toSet()).intersect(eligibleBatch.toSet())
+        if(eligibleBatch.isEmpty())multiSelect=false
     }
-    LaunchedEffect(stoppedFlags, pendingManualTarget) {
-        pendingManualTarget?.let { (pkg, label) ->
-            if (stoppedFlags[pkg] == true) {
-                lastOperation = "$label • Android durdurulduğunu doğruladı."
-                pendingManualTarget = null
-            }
+    // Verify only after the user actually leaves for Android settings and
+    // returns. Merely opening app info is never a successful stop.
+    LaunchedEffect(manualReturned,pendingManualTarget,managementAllowed) {
+        val target = pendingManualTarget
+        if (!manualReturned || target == null || !managementNow()) return@LaunchedEffect
+        val stopped = withContext(Dispatchers.IO) {
+            runCatching {
+                ctx.packageManager.getApplicationInfo(target.first,0).flags and
+                    android.content.pm.ApplicationInfo.FLAG_STOPPED != 0
+            }.getOrNull()
+        }
+        if (managementNow() && pendingManualTarget == target) {
+            lastOperation = if (stopped == true)
+                "${target.second} • Android durdurulduğunu doğruladı."
+                else "${target.second} • Bu dönüşte Android durdurmayı doğrulamadı."
+            pendingManualTarget = null
+            manualLeftScreen=false;manualReturned=false
+            revision++
         }
     }
 
@@ -1384,30 +1424,49 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
         RecentAppPolicy.canStopSingle(evidenceMap[app.pkg] ?: AppRuntimeEvidence.UNKNOWN) &&
         !isProtectedSystemApp(ctx,app.pkg)
 
-    fun appDetails(app: TvApp) {
+    fun openManualStop(app: TvApp) {
         if (!mayStop(app)) {
             lastOperation = "Uygulama korumalı, devre dışı, durdurulmuş veya durumu doğrulanamıyor."
             return
         }
-        if (HayalShizukuAccess.permissionGranted() && evidenceMap[app.pkg]==AppRuntimeEvidence.PROCESS_ACTIVE) {
+        // Set pending evidence before opening Settings, so ON_PAUSE/ON_RESUME
+        // belongs to this deliberate one-package manual stop request.
+        pendingManualTarget=app.pkg to app.label
+        manualLeftScreen=false;manualReturned=false
+        if (openAppInfo(app.pkg)) {
+            lastOperation = "${app.label} • Android ayarları açıldı. Zorla durdur ve sistemden onayla."
+        } else {
+            pendingManualTarget=null
+            lastOperation = "${app.label} • Android uygulama ayarı açılamadı."
+        }
+    }
+
+    fun appDetails(app: TvApp, automatic:Boolean) {
+        if (!mayStop(app)) {
+            lastOperation = "Uygulama korumalı, devre dışı, durdurulmuş veya durumu doğrulanamıyor."
+            return
+        }
+        if (automatic) {
+            if (!HayalShizukuAccess.permissionGranted() || !hasVerifiedProcess(app.pkg)) {
+                lastOperation = "${app.label} • Yetki veya süreç artık doğrulanamıyor. Durdurma ayarını kullanabilirsin."
+                return
+            }
             operationBusy = true
             lastOperation = "${app.label} • Güncel süreç doğrulanıyor…"
             scope.launch {
                 try {
                     val result = withContext(Dispatchers.IO) { HayalShizukuAccess.forceStopObservedBatch(ctx,listOf(app.pkg))[app.pkg] }
-                    if(managementNow())lastOperation = "${app.label} • "+(result?.label?:"İşlem doğrulanamadı.")
+                    if(managementNow())lastOperation = "${app.label} • "+(result?.label?:"İşlem doğrulanamadı.")+
+                        (if(result !in setOf(HayalShizukuAccess.ObservedStop.STOPPED,HayalShizukuAccess.ObservedStop.ALREADY_STOPPED)) " Android ayarını elle açabilirsin." else "")
                 } finally { operationBusy = false; revision++ }
             }
-        } else if (openAppInfo(app.pkg)) {
-            pendingManualTarget = app.pkg to app.label
-            lastOperation = "${app.label} • Android ayarları açıldı. Zorla durdur ve onayla; sonuç dönünce kontrol edilir."
-        }
+        } else openManualStop(app)
     }
 
     if(showUsageReport&&managementAllowed)AppUsageReportDialog(ui,managedApps){showUsageReport=false}
     CompositionLocalProvider(LocalFocusSection provides "recent") {
         Column(Modifier.fillMaxSize().background(homeBackgroundBrush(theme)).padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PageHeader("Açık pencereler ve uygulamalar", if (!managementAllowed) "Kişisel geçmiş ve yönetim korumalı" else "${runningApps.size} süreç görüldü • ${recentApps.size} son kullanım", onBack)
+            PageHeader("Uygulama geçişi ve yönetimi", if (!managementAllowed) "Kişisel geçmiş ve yönetim korumalı" else "${runningApps.size} süreç görüldü • ${recentApps.size} son kullanım", onBack)
 
             if (managementAllowed) {
                 val tabs = listOf(
@@ -1420,11 +1479,11 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
                 )
                 LazyRow(Modifier.fillMaxWidth().focusGroup().testTag("recent-tabs"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(tabs, key = { it.first }) { (id, label, icon) ->
-                        GlassButton(label, icon, Modifier.heightIn(min=44.dp), selected = activeTab == id, focusKey = "tab_$id", enabled = !operationBusy) { activeTab = id }
+                        GlassButton(label, icon, Modifier.heightIn(min=44.dp), selected = resolvedTab == id, focusKey = "tab_$id", enabled = !operationBusy) { activeTab = id }
                     }
                 }
                 LazyRow(Modifier.fillMaxWidth().focusGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item { GlassButton("Sistem pencereleri", Icons.Rounded.Dashboard, enabled = !operationBusy) { systemRecents() } }
+                    item { GlassButton("Android açık pencereler", Icons.Rounded.Dashboard, enabled = !operationBusy) { systemRecents() } }
                     item { GlassButton("Kullanım raporu",Icons.Rounded.Info,enabled=!operationBusy){if(managementNow())showUsageReport=true} }
                     item { GlassButton("Ara", Icons.Rounded.Search, selected = searchOpen, enabled = !operationBusy) { searchOpen = !searchOpen;if(searchOpen)toolsExpanded=false else query="" } }
                     item { GlassButton("Sırala • "+(RecentAppPolicy.Sort.entries.firstOrNull { it.name==sort }?:RecentAppPolicy.Sort.LAST_USED).label, Icons.Rounded.SwapVert, enabled = !operationBusy) {
@@ -1433,7 +1492,7 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
                     } }
                     item { GlassButton(if (grid) "Liste" else "Izgara", Icons.Rounded.Apps, enabled = !operationBusy) { grid = !grid } }
                     item { GlassButton(if(multiSelect)"Seçimi bitir" else "Çoklu seç",Icons.Rounded.Check,selected=multiSelect,enabled=!operationBusy&&eligibleBatch.isNotEmpty()) { multiSelect=!multiSelect;if(!multiSelect)selectedPackages=emptySet() } }
-                    item { GlassButton(if(selectedPackages.isEmpty())"Süreçleri durdur (${eligibleBatch.size})" else "Seçileni durdur (${selectedPackages.size})", Icons.Rounded.Stop,
+                    item { GlassButton(if(selectedPackages.isEmpty())"Doğrulanmış durdur (${eligibleBatch.size})" else "Seçileni durdur (${selectedPackages.size})", Icons.Rounded.Stop,
                         enabled = eligibleBatch.isNotEmpty()&&!operationBusy) {
                         batchSnapshot = RecentAppPolicy.batchTargets(visibleProcessIds,evidenceMap,selectedPackages)
                         closeAllDialog = true
@@ -1449,7 +1508,8 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
                 }
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(hayalSurfaceBrush(theme))
                     .border(1.dp,hayalOutline(theme),RoundedCornerShape(10.dp)).padding(horizontal=8.dp,vertical=5.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
-                    Text("${if(privilegedPids!=null)"Shizuku UID doğrulamalı süreç görünümü" else "Sınırlı Android süreç görünümü"} • ${if(access)"Kullanım erişimi açık" else "Kullanım erişimi kapalı"}",color=homeInk(theme),fontSize=11.sp,fontWeight=FontWeight.SemiBold)
+                    Text("${if(privilegedPids!=null)"Shizuku UID doğrulamalı süreç görünümü" else if(bridgeReady)"Shizuku yetkisi var; süreç kaydı doğrulanamadı" else "Sınırlı Android süreç görünümü"} • ${if(access)"Kullanım erişimi açık" else "Kullanım erişimi kapalı"}",color=homeInk(theme),fontSize=11.sp,fontWeight=FontWeight.SemiBold)
+                    if(privilegedPids==null)Text("Son kullanım/Tümü: aç veya Android'de durdur. Gerçek süreç yetkisi: Araçlar > Shizuku. Pencereler Android'e aittir.",color=homeMuted(theme),fontSize=10.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
                     Text("RAM %"+bridgeStats.ramPct+" • "+bridgeStats.ramText+" | "+bridgeStats.storageText+" | "+bridgeStats.net,color=homeMuted(theme),fontSize=10.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                     if(lastOperation.isNotBlank()) Text(lastOperation,color=homeInk(theme),fontSize=11.sp,maxLines=3,overflow=TextOverflow.Ellipsis)
                 }
@@ -1496,32 +1556,37 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
                                 !managementAllowed -> "Çocuk ve misafir profilinde geçmiş ve yönetim gizlidir. Ana kullanıcıya geçerek açabilirsin."
                                 stoppedPackages == null -> "Uygulama durumları kontrol ediliyor…"
                                 query.isNotBlank() -> "Aramana uygun uygulama bulunamadı."
-                                activeTab == "running" -> "Görülebilen süreç bulunamadı. Bu, diğer uygulamaların kapalı olduğunun kanıtı değildir."
+                                resolvedTab == "running" -> "Görülebilen süreç bulunamadı. Bu, diğer uygulamaların kapalı olduğunun kanıtı değildir."
                                 else -> "Bu kategoride gösterilecek uygulama yok."
                             },
                             color = homeMuted(theme)
                         )
-                        if (managementAllowed && stoppedPackages != null && activeTab == "running" && recentApps.isNotEmpty()) {
-                            GlassButton("Son Kullanılanları Göster (${recentApps.size})", Icons.Rounded.Apps) { activeTab = "recent" }
+                        if (managementAllowed && stoppedPackages != null && query.isBlank() && resolvedTab != "all") {
+                            if (recentApps.isNotEmpty() && resolvedTab != "recent")
+                                GlassButton("Son kullanımı göster (${recentApps.size})", Icons.Rounded.Apps) { activeTab = "recent" }
+                            GlassButton("Tüm uygulamaları göster (${allCandidateApps.size})", Icons.Rounded.Apps) { activeTab = "all" }
+                            GlassButton("Android açık pencereler", Icons.Rounded.Dashboard) { systemRecents() }
+                            if(privilegedPids==null)GlassButton("Süreç yetkisi rehberi",Icons.Rounded.Security) { bridgeHelp=true }
                         }
                     }
                 }
             } else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val columns = if (!grid || maxWidth < 420.dp) 1 else if (maxWidth >= 900.dp) 4 else if (maxWidth >= 620.dp) 3 else 2
-                val recentGridState = rememberHayalLazyGridState("recent_grid_${grid}_$activeTab", displayList.size, displayList.map { it.pkg })
+                val recentGridState = rememberHayalLazyGridState("recent_grid_${grid}_$resolvedTab", displayList.size, displayList.map { it.pkg })
                 LazyVerticalGrid(GridCells.Fixed(columns), state = recentGridState, modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp)) {
                     items(displayList.size, key = { displayList[it].pkg }) { idx ->
                         val app = displayList[idx]
                         val evidence = evidenceMap[app.pkg] ?: AppRuntimeEvidence.UNKNOWN
                         val isProtected = evidence == AppRuntimeEvidence.PROTECTED
-                        val isConfirmedActive = evidence == AppRuntimeEvidence.PROCESS_ACTIVE
+                        val isConfirmedActive = RecentAppPolicy.isVisibleProcess(evidence, app.pkg in runningPackages, stoppedFlags[app.pkg], appStates[app.pkg])
+                        val autoStopAvailable = hasVerifiedProcess(app.pkg)
                         val stopAvailable = RecentAppPolicy.canStopSingle(evidence) && !operationBusy
                         val lastTs = maxOf(store.last[app.pkg] ?: 0L, usage[app.pkg] ?: 0L)
                         val durationMs = usageDuration[app.pkg] ?: 0L
                         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(hayalSurfaceBrush(theme)).border(1.dp, hayalOutline(theme), RoundedCornerShape(12.dp)).padding(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             FocusBox(Modifier.fillMaxWidth().height(if (grid) 86.dp else 62.dp), RoundedCornerShape(8.dp), bareSurface = true, scaleOnFocus = false, focusKey = "recent_app", contentId = app.pkg, focusIndex = idx, onLongClick = { if(managementNow()&&!operationBusy) toolsTarget=app }, onClick = {
                                 if(!managementNow()||operationBusy)return@FocusBox
-                                if(multiSelect){if(isConfirmedActive)selectedPackages=if(app.pkg in selectedPackages)selectedPackages-app.pkg else selectedPackages+app.pkg}else if(appStates[app.pkg]!=false)ui.open(app)
+                                if(multiSelect){if(autoStopAvailable)selectedPackages=if(app.pkg in selectedPackages)selectedPackages-app.pkg else selectedPackages+app.pkg}else if(appStates[app.pkg]!=false)ui.open(app)
                             }) {
                                 Row(Modifier.fillMaxSize().padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Image(app.icon, app.label, Modifier.size(44.dp))
@@ -1531,6 +1596,7 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
                                         if(appStates[app.pkg]==false)Text("Donduruldu / devre dışı",color=homeMuted(theme),fontSize=9.sp)
                                         Text(
                                             when {
+                                                isProtected && isConfirmedActive -> "Süreç görüldü • korumalı"
                                                 isProtected -> evidence.label
                                                 isConfirmedActive -> evidence.label
                                                 lastTs > 0L -> "Son kullanım: ${date.format(Date(lastTs))} • ${evidence.label}"
@@ -1547,7 +1613,7 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 GlassButton("Aç", Icons.Rounded.PlayArrow, Modifier.weight(1f), focusKey = "recent_open", contentId = "${app.pkg}_open", focusIndex = idx, enabled=appStates[app.pkg]!=false&&!operationBusy) { if(managementNow())ui.open(app) }
                                 GlassButton("Bilgi", Icons.Rounded.Info, Modifier.weight(0.9f), focusKey = "recent_info", contentId = "${app.pkg}_info", focusIndex = idx, enabled=!operationBusy) { if(managementNow())toolsTarget=app }
-                                if (stopAvailable) GlassButton(if(bridgeReady&&isConfirmedActive)"Durdur" else "Durdurma ayarı", Icons.Rounded.Stop, Modifier.weight(1f), focusKey = "recent_close", contentId = "${app.pkg}_close", focusIndex = idx) { if(managementNow())closeTarget = app }
+                                if (stopAvailable) GlassButton(if(autoStopAvailable)"Durdur" else "Durdurma ayarı", Icons.Rounded.Stop, Modifier.weight(1f), focusKey = "recent_close", contentId = "${app.pkg}_close", focusIndex = idx) { if(managementNow())closeTarget = app }
                                 if(!isProtected&&bridgeReady&&appStates[app.pkg]!=null&&!operationBusy)GlassButton(if(appStates[app.pkg]==false)"Etkinleştir" else "Dondur",Icons.Rounded.Settings,Modifier.weight(1f)){freezeTarget=app to (appStates[app.pkg]==false)}
                             }
                         }
@@ -1556,17 +1622,22 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
             }
         }
         closeTarget?.let { app ->
-            val observedStop=bridgeReady&&evidenceMap[app.pkg]==AppRuntimeEvidence.PROCESS_ACTIVE
+            val observedStop=hasVerifiedProcess(app.pkg)
             HayalDialogFocusGuard("recent_close_${app.pkg}")
             AlertDialog(
                 onDismissRequest = { closeTarget = null },
                 title = { Text(app.label) },
-                text = { Text(if(observedStop)"Zorla durdurma kaydedilmemiş verileri kaybettirebilir. Önce süreç UID/PID ile yeniden gözlenir; artık görünmüyorsa işlem yapılmaz." else "Süreç doğrulanmadı veya otomatik yetki yok. Android Uygulama Bilgileri açılır; Zorla Durdur tuşunu ve sistem onayını sen kullanırsın.") },
+                text = {
+                    Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Text(if(observedStop)"Zorla durdurma kaydedilmemiş verileri kaybettirebilir. Önce süreç UID/PID ile yeniden gözlenir; artık görünmüyorsa işlem yapılmaz." else "Süreç doğrulanmadı veya otomatik yetki yok. Android Uygulama Bilgileri açılır; Zorla Durdur tuşunu ve sistem onayını sen kullanırsın.")
+                        if(observedStop)TextButton(onClick={closeTarget=null;openManualStop(app)}) { Text("Android ayarını aç (elle)") }
+                    }
+                },
                 confirmButton = {
                     TextButton(onClick = {
                         val target = app
                         closeTarget = null
-                        appDetails(target)
+                        appDetails(target, observedStop)
                         revision++
                     }) { Text(if(observedStop)"Onayla ve durdur" else "Android ayarını aç") }
                 },
@@ -1651,7 +1722,7 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
                             .recoverCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://play.google.com/store/apps/details?id="+id)))}
                             .onFailure{Toast.makeText(ctx,"Google Play açılamadı.",Toast.LENGTH_SHORT).show()}
                     }){Text("Google Play’de ara")}
-                    if(bridgeReady&&evidenceMap[app.pkg]==AppRuntimeEvidence.PROCESS_ACTIVE&&!operationBusy)TextButton(onClick={toolsTarget=null;restartTarget=app}){Text("Uygulamayı yeniden başlat")}
+                    if(hasVerifiedProcess(app.pkg)&&!operationBusy)TextButton(onClick={toolsTarget=null;restartTarget=app}){Text("Uygulamayı yeniden başlat")}
                     TextButton(enabled=files.isNotEmpty()&&!exporting,onClick={
                         val split=files.size>1;exportTarget=app.pkg to split;toolsTarget=null
                         runCatching{if(split)splitsExport.launch(app.pkg+".zip")else apkExport.launch(app.pkg+".apk")}.onFailure{exportTarget=null;Toast.makeText(ctx,"Dosya seçici açılamadı.",Toast.LENGTH_SHORT).show()}
@@ -1665,7 +1736,7 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
         }
         restartTarget?.takeIf { managementAllowed }?.let{app->
             AlertDialog(onDismissRequest={restartTarget=null},title={Text("Yeniden başlat")},text={Text(app.label+" önce güncel süreç UID/PID ile doğrulanıp durdurulacak, ardından yeniden açılacak. Kaydedilmemiş veriler kaybolabilir.")},
-                confirmButton={TextButton(onClick={restartTarget=null;if(!mayStop(app)||evidenceMap[app.pkg]!=AppRuntimeEvidence.PROCESS_ACTIVE||!HayalShizukuAccess.permissionGranted())return@TextButton;operationBusy=true;scope.launch{
+                confirmButton={TextButton(onClick={restartTarget=null;if(!mayStop(app)||!HayalShizukuAccess.permissionGranted()||!hasVerifiedProcess(app.pkg))return@TextButton;operationBusy=true;scope.launch{
                     try {
                         val stopped=withContext(Dispatchers.IO){HayalShizukuAccess.forceStopObservedBatch(ctx,listOf(app.pkg))[app.pkg]}
                         if(stopped in setOf(HayalShizukuAccess.ObservedStop.STOPPED,HayalShizukuAccess.ObservedStop.ALREADY_STOPPED) && managementNow()){if(!launchPkg(ctx,app.pkg))Toast.makeText(ctx,"Durduruldu ancak uygulama yeniden açılamadı.",Toast.LENGTH_LONG).show()}
@@ -1677,7 +1748,7 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
             AlertDialog(onDismissRequest={freezeTarget=null},title={Text(if(enable)"Uygulamayı etkinleştir" else "Uygulamayı dondur")},text={Text(app.label+" • "+(if(enable)"Uygulama tekrar açılabilir." else "Uygulama devre dışı kalır; veri silinmez. Tümü sekmesinden tekrar etkinleştirilebilir."))},confirmButton={TextButton(onClick={freezeTarget=null;if(!managementNow()||operationBusy||isProtectedSystemApp(ctx,app.pkg)||!HayalShizukuAccess.permissionGranted())return@TextButton;operationBusy=true;scope.launch{val ok=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){HayalShizukuAccess.setPackageEnabled(ctx,app.pkg,enable)};Toast.makeText(ctx,if(ok)"İşlem doğrulandı." else "İşlem başarısız veya sistem tarafından engellendi.",Toast.LENGTH_LONG).show();operationBusy=false;revision++}}){Text("Onayla")}},dismissButton={TextButton(onClick={freezeTarget=null}){Text("Vazgeç")}})
         }
         if (closeAllDialog && managementAllowed) {
-            val ids = RecentAppPolicy.batchTargets(batchSnapshot,evidenceMap)
+            val ids = RecentAppPolicy.batchTargets(batchSnapshot.filter(::hasVerifiedProcess),evidenceMap)
             val closable = ids.mapNotNull { pkg -> allCandidateApps.firstOrNull { it.pkg==pkg } }
             val shizukuReady = HayalShizukuAccess.permissionGranted()
             HayalDialogFocusGuard("close_all_dialog")
@@ -1689,15 +1760,15 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
                         Text(when {
                             closable.isEmpty() -> "Durdurulabilecek süreç kalmadı."
                             shizukuReady -> "${closable.size} uygulama için zorla durdurma onayı. Kaydedilmemiş veriler kaybolabilir; korumalı hedefler işlem sırasında tekrar denetlenir."
-                            else -> "Otomatik toplu durdurma yalnız yetkili Shizuku ile yapılır. İstersen ilk hedefin Android ayarını açıp sistemden elle durdur."
+                            else -> "Otomatik toplu durdurma yalnız yetkili ve süreçleri doğrulanmış Shizuku ile yapılır. Android ayarından uygulamaları tek tek durdurabilirsin."
                         })
                         closable.forEach { Text("• "+it.label,fontSize=12.sp) }
                     }
                 },
-                confirmButton = { TextButton(enabled=closable.isNotEmpty()&&!operationBusy,onClick={
+                confirmButton = { TextButton(enabled=closable.isNotEmpty()&&shizukuReady&&!operationBusy,onClick={
                     closeAllDialog=false;batchSnapshot=emptyList()
                     if(!managementNow())return@TextButton
-                    val targets=closable.filter { !isProtectedSystemApp(ctx,it.pkg) && evidenceMap[it.pkg]==AppRuntimeEvidence.PROCESS_ACTIVE }
+                    val targets=closable.filter { !isProtectedSystemApp(ctx,it.pkg) && hasVerifiedProcess(it.pkg) }
                     if(targets.isEmpty()){lastOperation="Durdurulabilecek süreç kalmadı.";return@TextButton}
                     if(shizukuReady&&HayalShizukuAccess.permissionGranted()) {
                         operationBusy=true
@@ -1714,10 +1785,9 @@ fun RecentAppsPage(ui: UiCtx, onBack: () -> Unit) {
                             } finally {operationBusy=false;revision++}
                         }
                     } else {
-                        val first=targets.first()
-                        if(openAppInfo(first.pkg)){pendingManualTarget=first.pkg to first.label;lastOperation="${first.label} • Android ayarını açtın; elle durdur. Toplu işlem yapılmadı."}
+                        lastOperation="Shizuku yetkisi artık doğrulanamıyor. Toplu işlem yapılmadı."
                     }
-                }) { Text(if(shizukuReady)"Onayla ve sırayla durdur" else "İlkini Android'de aç") } },
+                }) { Text("Onayla ve sırayla durdur") } },
                 dismissButton = { TextButton(onClick={closeAllDialog=false;batchSnapshot=emptyList()}) { Text("Vazgeç") } }
             )
         }
