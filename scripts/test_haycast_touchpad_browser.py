@@ -1,6 +1,6 @@
 """Real Chromium, local mock TV: tuned swipe requests and page-owned transfer navigation guard."""
 from pathlib import Path
-import base64,json,os,threading
+import base64,hashlib,json,os,threading
 from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
 from playwright.sync_api import sync_playwright
 
@@ -8,23 +8,47 @@ root=Path("haycast-pwa").resolve()
 requests=[]
 started=threading.Event()
 release=threading.Event()
+# Mirror the real TV transfer API contract, including exact bytes and SHA-256.
+transfer_id="7"*32
+expected_data=b"abc"
+expected_hash=hashlib.sha256(expected_data).hexdigest()
+received_data=bytearray()
+completed=threading.Event()
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self,*args,**kwargs):super().__init__(*args,directory=str(root),**kwargs)
     def log_message(self,*args):pass
-    def reply(self,obj):
-        data=json.dumps(obj).encode();self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(data)));self.end_headers();self.wfile.write(data)
+    def reply(self,obj,code=200):
+        data=json.dumps(obj).encode();self.send_response(code);self.send_header("Content-Type","application/json");self.send_header("Content-Length",str(len(data)));self.end_headers();self.wfile.write(data)
     def do_GET(self):
         path=self.path.split("?")[0]
         if path=="/pairing-status":return self.reply({"approved":True,"connected":True,"scopes":["remote","apps","media"],"token":"mock-token"})
         if path=="/status":return self.reply({"title":"Test TV","playing":False,"page":"home","volumePercent":50,"controlsLocked":False})
         if path=="/installed-apps":return self.reply({"items":[]})
-        if path=="/transfer/status":return self.reply({"active":[],"completed":[]})
+        if path=="/transfer/status":return self.reply({"ok":True,"active":[],"completed":[]})
         return super().do_GET()
     def do_POST(self):
         path=self.path.split("?")[0];body=json.loads(self.rfile.read(int(self.headers.get("Content-Length",0))) or b"{}");requests.append((path,body))
         if path=="/transfer/start":
-            started.set();release.wait(5);return self.reply({"id":"test-transfer","offset":0})
-        if path=="/transfer/chunk":return self.reply({"received":body["offset"]+len(base64.b64decode(body["data"]))})
+            if (body.get("name")!="guard-test.txt" or body.get("size")!=len(expected_data)
+                or body.get("sha256")!=expected_hash or body.get("resumeId") not in ("",transfer_id)):
+                return self.reply({"ok":False,"error":"invalid mock start"},400)
+            started.set()
+            if not release.wait(5):return self.reply({"ok":False,"error":"mock release timeout"},504)
+            return self.reply({"ok":True,"id":transfer_id,"offset":len(received_data),"integrity":True})
+        if path=="/transfer/chunk":
+            try:chunk=base64.b64decode(body.get("data",""),validate=True)
+            except (ValueError,TypeError):return self.reply({"ok":False,"error":"invalid mock chunk"},400)
+            if (body.get("id")!=transfer_id or body.get("offset")!=len(received_data)
+                or not chunk or len(received_data)+len(chunk)>len(expected_data)):
+                return self.reply({"ok":False,"error":"invalid mock chunk offset"},400)
+            received_data.extend(chunk)
+            return self.reply({"ok":True,"received":len(received_data),"total":len(expected_data)})
+        if path=="/transfer/complete":
+            if (body.get("id")!=transfer_id or bytes(received_data)!=expected_data
+                or hashlib.sha256(received_data).hexdigest()!=expected_hash):
+                return self.reply({"ok":False,"error":"mock content verification failed"},400)
+            completed.set()
+            return self.reply({"ok":True,"name":"guard-test.txt","bytes":len(received_data)})
         return self.reply({"ok":True})
 server=ThreadingHTTPServer(("127.0.0.1",0),Handler);threading.Thread(target=server.serve_forever,daemon=True).start()
 try:
@@ -88,6 +112,9 @@ try:
         release.set()
         page.wait_for_function("document.getElementById('fileProgress').value===100")
         page.wait_for_function("!(()=>{const e=new Event('beforeunload',{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented})()")
+        assert completed.is_set() and bytes(received_data)==expected_data
+        assert [path for path,_ in requests if path.startswith("/transfer/")]==["/transfer/start","/transfer/chunk","/transfer/complete"]
+        assert "bütünlük doğrulandı" in page.locator("#dialogStatus").inner_text()
         assert not errors,errors
         print("Actual Chromium mock TV: saved touchpad settings control real swipe JSON; disabled two-finger tap sends nothing; clipboard requires manual send and protects changed draft; active upload guards navigation and completed upload releases it.")
         browser.close()
