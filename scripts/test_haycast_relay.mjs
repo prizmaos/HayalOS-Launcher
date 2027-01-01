@@ -237,6 +237,21 @@ for(const style of ['orbit','mosaic','frost','flat','glass','3d']){
 assert.deepEqual(shell.children.map(node=>node.selector),defaultGroups);
 assert.equal(split.firstElementChild,numbers);
 assert.equal(shell.dataset.premiumLayout,undefined);
+// The real shell also includes a direct child for the authorized alternate-route notice.
+// It must stay fixed, but it must not block theme/group reordering.
+assert.match(pwaHtml, /id="routeFallbackNotice"/);
+const routeNoticeNode={selector:'#routeFallbackNotice',hidden:true};
+groupNodes.push(routeNoticeNode);shell.children.push(routeNoticeNode);
+for(const style of ['nova-command','mosaic-pro','ivory-lounge']){
+ routeNoticeNode.hidden=style!=='mosaic-pro';
+ assert.equal(vm.runInContext('reorderRemoteGroups(document.querySelector(),'+JSON.stringify(style)+')',layoutContext),true,style+' route notice must not prevent reordering');
+ assert.deepEqual(shell.children.map(node=>node.selector),[...expectedOrders[style],'#routeFallbackNotice']);
+ assert.equal(shell.children.at(-1),routeNoticeNode);
+ assert.equal(routeNoticeNode.hidden,style!=='mosaic-pro');
+}
+assert.equal(vm.runInContext('reorderRemoteGroups(document.querySelector(),"classic")',layoutContext),true);
+assert.deepEqual(shell.children.map(node=>node.selector),[...defaultGroups,'#routeFallbackNotice']);
+shell.children.pop();groupNodes.pop();
 console.log('HayCast nine main group orders preserve the original nodes; browser checks the relocated controls.');
 
 // Execute the actual PWA download code with a mock TV; check bytes, progress,

@@ -1,6 +1,6 @@
-# HayCast PWA — v114 kaynak paketi
+# HayCast PWA — v115 kaynak paketi
 
-Bu klasör HayCast telefon, tablet ve masaüstü web istemcisidir. PWA HTML ve service worker sürümü v114; Android içindeki dört asset ve röle Worker içine gömülü kopyalar byte eşitliği ile denetlenir. Bu kaynak sürümü canlı dağıtım veya fiziksel cihaz kabulü değildir.
+Bu klasör HayCast telefon, tablet ve masaüstü web istemcisidir. PWA HTML ve service worker sürümü v115; Android içindeki dört asset ve röle Worker içine gömülü kopyalar byte eşitliği ile denetlenir. Bu kaynak sürümü canlı dağıtım veya fiziksel cihaz kabulü değildir.
 
 ## Şu an çalışan istemci akışları
 
@@ -21,7 +21,7 @@ PWA service worker ve kurulum deneyimi güvenli bağlam (HTTPS veya localhost) g
 ## Android/TV tarafındaki kaynak desteği ve doğrulama sınırları
 
 - Android BLE GATT köprüsü kaynakta mevcut; TV donanımı ve güvenli bağlamda Web Bluetooth desteği gerekir. Bluetooth Classic HID desteği garanti edilmez.
-- HTTPS relay kaynakta mevcut; kısa ömürlü eşleştirme, ayrı cihaz izinleri, iptal ve TLS. Canlı v114 dağıtımı doğrulanmadı.
+- HTTPS relay kaynakta mevcut; kısa ömürlü eşleştirme, ayrı cihaz izinleri, iptal ve TLS. Canlı v115 dağıtımı doğrulanmadı.
 - MediaProjection ekran kaydı/aktarım akışı, foreground service ve kayıt durumu kaynakta mevcut; Android oturum onayı, DRM/secure window ve cihaz politikası geçerlidir.
 - Mikrofon ve Android 10+ desteklenen dahili ses yakalama, ilgili Android izinlerine ve uygulama politikasına bağlıdır.
 - Uygulama kataloğu ve başlatma ile ilgili izinli TV API'leri mevcut; Android sisteminin diğer uygulamaları durdurma kısıtları devam eder.

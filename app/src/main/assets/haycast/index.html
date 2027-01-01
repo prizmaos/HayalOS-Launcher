@@ -826,7 +826,7 @@ function newClientId(){return Array.from(crypto.getRandomValues(new Uint8Array(1
 function readStored(key){try{return localStorage.getItem(key)||''}catch{return ''}}
 function writeStored(key,value){try{localStorage.setItem(key,value)}catch{}}
 function removeStored(key){try{localStorage.removeItem(key)}catch{}}
-const pwaVersion='114';
+const pwaVersion='115';
 let notificationSummaryRequest=null, notificationSummarySequence=0;
 function clearNotificationSummary(message='Bildirim özeti kapalı.'){
  notificationSummarySequence++;notificationSummaryRequest?.abort();notificationSummaryRequest=null;
@@ -1167,6 +1167,8 @@ function reorderRemoteGroups(shell,name,customOrder=null){
  if(name==='classic')delete shell.dataset.premiumLayout;else shell.dataset.premiumLayout=name;
  const order=customOrder===null?null:normalizePrimaryOrder(customOrder);if(order)shell.dataset.userOrder='true';else delete shell.dataset.userOrder;
  const children=(order?['.session',...order,'.remote-feedback']:remoteGroupOrder[name]).map(selector=>shell.querySelector(':scope > '+selector)).filter(Boolean);
+ // Keep the fixed alternate-route notice after feedback, whether hidden or visible.
+ const routeNotice=shell.querySelector(':scope > #routeFallbackNotice');if(routeNotice)children.push(routeNotice);
  if(children.length!==shell.children.length)return false;
  if(children.some((node,index)=>shell.children[index]!==node)){children.forEach(node=>shell.append(node))}
  const split=shell.querySelector('.v8split'),numbers=split?.querySelector('.v8numbers'),apps=split?.querySelector('.v8apps');

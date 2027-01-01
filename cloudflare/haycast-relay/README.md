@@ -8,7 +8,7 @@ HayCast uses a Cloudflare Worker with one Durable Object room per TV device. The
 - Origin: `https://haycast-relay.hayalos-relay.workers.dev`
 - Device endpoint: `/v1/{32-character-tv-device-id}/`
 - Health: `/health`
-- Previously documented rollout: v72, 2026-12-24, source `9fb5e1d` (device verification pending). Current source is PWA v114; neither current live version nor v114 rollout is confirmed. The authorized Cloudflare account exposed no Worker scripts and could not find this Worker on 2027-01-01. No deployment was changed.
+- Previously documented rollout: v72, 2026-12-24, source `9fb5e1d` (device verification pending). Current source is PWA v115; neither current live version nor v115 rollout is confirmed. The authorized Cloudflare account exposed no Worker scripts and could not find this Worker on 2027-01-01. No deployment was changed.
 
 The Android TV app generates a persistent 128-bit device ID and 256-bit secret. The secret is stored in Android encrypted preferences backed by Android Keystore. The TV connects to the Worker using WSS and opens a short-lived pairing code. A phone/tablet opens the HTTPS QR URL, requests pairing, and waits for explicit TV approval. Each approved device receives its own 256-bit token and independent scopes. Approved device records are restored from the Durable Object when the TV reconnects after an app restart; TV-side permission changes update only that device; revocation invalidates only that device.
 
