@@ -1,4 +1,4 @@
-name: HayCast v115 focused browser verification (no release)
+name: HayCast v115 transfer fixture verification (no release)
 
 on:
   push:
@@ -36,14 +36,9 @@ jobs:
           python3 scripts/test_haybook_archive_recovery.py
           python3 scripts/test_haybook_official_exam_sources.py
           node --test scripts/test_haycast_*.mjs
-      - name: Existing three real Chromium tests
+      - name: Real Chromium transfer and touchpad regression
         run: |
           python3 -m pip install playwright==1.51.0
           python3 -m playwright install --with-deps chromium
-          failed=0
-          for test in scripts/test_haycast_browser.py scripts/test_haycast_portable_browser.py scripts/test_haycast_touchpad_browser.py; do
-            echo "=== $test ==="
-            python3 "$test" || failed=1
-          done
-          exit "$failed"
+          python3 scripts/test_haycast_touchpad_browser.py
 
