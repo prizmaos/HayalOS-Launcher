@@ -5,6 +5,7 @@ import com.google.gson.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
@@ -93,14 +94,20 @@ class HayalDriveClient(
 
     fun listBackups(accessToken: String?): Result<List<DriveBackupFile>> = runCatching {
         check(authState(accessToken) == DriveAuthState.READY) { authState(accessToken).label }
-        val req = Request.Builder()
-            .url("https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&fields=files(id,name,size,modifiedTime)&orderBy=modifiedTime%20desc&pageSize=20")
-            .header("Authorization", "Bearer $accessToken")
-            .build()
-        client.newCall(req).execute().use { resp ->
-            if (resp.code == 401) throw IOException(DriveAuthState.EXPIRED.label)
-            check(resp.isSuccessful) { "Google Drive listeleme başarısız (HTTP ${resp.code})." }
-            parseFilesJson(boundedText(resp.body,512*1024))
+        DriveBackupListPolicy.collect { pageToken ->
+            val url="https://www.googleapis.com/drive/v3/files".toHttpUrl().newBuilder()
+                .addQueryParameter("spaces","appDataFolder")
+                .addQueryParameter("fields","nextPageToken,incompleteSearch,files(id,name,size,modifiedTime)")
+                .addQueryParameter("orderBy","modifiedTime desc")
+                .addQueryParameter("pageSize",DriveBackupListPolicy.LIMIT.toString()).apply{
+                    if(pageToken!=null)addQueryParameter("pageToken",pageToken)
+                }.build()
+            val req=Request.Builder().url(url).header("Authorization","Bearer $accessToken").build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 401) throw IOException(DriveAuthState.EXPIRED.label)
+                check(resp.isSuccessful) { "Google Drive listeleme başarısız (HTTP ${resp.code})." }
+                DriveBackupListPolicy.parsePage(boundedText(resp.body,512*1024))
+            }
         }
     }
 
