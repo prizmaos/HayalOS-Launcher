@@ -32,7 +32,8 @@ internal val hayDrivingArchive=listOf(
     DrivingSource("08.10.2016 • MEB yazılı sınavı","https://odsgm.meb.gov.tr/www/genel-mudurlugumuzce-08102016-tarihinde-yapilan-motorlu-tasit-surucu-kursiyerleri-sinavinin-soru-kitapciklari-ve-cevap-anahtarlari/icerik/179","Geçmiş sınav")
 )
 internal val hayDrivingBooks=listOf(
-    DrivingSource("MEB • 2026 güncel başvuru ve uygulama kılavuzu","https://www.meb.gov.tr/meb_iys_dosyalar/2026_07/6a6b50c06daf3993652350_MTSK_e-Sinav_Kilavuzu_2026.pdf","Kılavuz"),
+    DrivingSource("MEB • 2027 başvuru ve uygulama kılavuzu","https://odsgm.meb.gov.tr/www/motorlu-tasit-surucu-kursiyerleri-e-sinav-basvuru-ve-uygulama-kilavuzu-2027/icerik/1810","Güncel kılavuz"),
+    DrivingSource("MEB • 2026 başvuru ve uygulama kılavuzu (arşiv)","https://www.meb.gov.tr/meb_iys_dosyalar/2026_07/6a6b50c06daf3993652350_MTSK_e-Sinav_Kilavuzu_2026.pdf","Eski kılavuz"),
     DrivingSource("MEB • Trafik ve çevre, trafik adabı, ilk yardım ve direksiyon programları","https://ookgm.meb.gov.tr/www/motorlu-tasit-suruculeri-kursu-programlari/icerik/314","Ders programları"),
     DrivingSource("MEB • Araç tekniği dersi programı","https://ookgm.meb.gov.tr/meb_iys_dosyalar/2020_01/27160347_2020_1_Motorlu_TaYYt_Suruculeri_Kursu_Arac_TekniYi_Dersi_ProgramY.pdf","Ders programları"),
     DrivingSource("MEB • Trafik Adabı","https://ookgm.meb.gov.tr/meb_iys_dosyalar/2018_10/22101005_trafikte_adap_kapak_ve_iy_ekli.pdf","Trafik adabı"),
@@ -87,8 +88,8 @@ internal fun drivingDocuments(source:DrivingSource):List<DrivingSource>{
     }
     BookPanel(Modifier.fillMaxWidth()){
         Text("Ehliyet • Resmî kaynak kütüphanesi",color=gold,fontSize=19.sp,fontWeight=FontWeight.Bold)
-        Text("MEB 2026 kılavuzuna göre güncel gerçek e-sınav soru ve cevapları yayımlanmaz. Aşağıdaki 10 tarih, yayımlanmış eski yazılı sınav arşividir.",color=muted,fontSize=12.sp)
-        listOf("Son 10 yayımlanmış sınav","Güncel e-sınav ve cevaplar","Ücretsiz ders kaynakları","Resmî sonuç sorgulama","Eğitim videoları").forEachIndexed{i,title->
+        Text("MEB'in yayımladığı 10 eski yazılı sınav (2016–2018) ve resmî e-sınav örnekleri farklı kaynaklardır. Güncel e-sınavların tamamına ait son 10 oturum kamuya açık değildir; yayımlanan örnekler ve 2027 kılavuzu için MEB ekranını kullan.",color=muted,fontSize=12.sp)
+        listOf("10 tarihli MEB yazılı sınav arşivi","Resmî e-sınav örnekleri ve cevaplar","Ücretsiz ders kaynakları","Resmî sonuç sorgulama","Eğitim videoları").forEachIndexed{i,title->
             BookKey(title,Icons.Rounded.MenuBook,Modifier.fillMaxWidth(),tab==i){if(!busy){tab=i;selected=null;docs=emptyList();message=""}}
         }
         when(tab){
@@ -113,12 +114,15 @@ internal fun drivingDocuments(source:DrivingSource):List<DrivingSource>{
                 Text("Eski sınavlarda mevzuat ve uygulamalar değişmiş olabilir. Güncel kılavuzu esas alın. KGM PDF kitapları da HayBook okuyucusunda açılabilir.",color=muted,fontSize=11.sp)
             }
             1->{
-                Text("Resmî deneme ekranları ve ayrı cevap anahtarları",color=gold,fontSize=13.sp)
+                Text("Resmî örnek ekranları ve ayrı cevap anahtarları • HayBook denemelerinden bağımsız",color=gold,fontSize=13.sp)
                 liveTests.forEachIndexed{i,test->
                     BookKey(test.title,Icons.Rounded.PlayArrow,Modifier.fillMaxWidth()){open(test.url)}
                     BookKey(officialKeys[i].title,Icons.Rounded.PictureAsPdf,Modifier.fillMaxWidth()){onPdf(officialKeys[i])}
                 }
+                BookKey("MEB • Resmî örneklerin duyurusu ve cevap anahtarları",Icons.Rounded.OpenInNew,Modifier.fillMaxWidth()){open("https://odsgm.meb.gov.tr/www/motorlu-tasit-surucu-kursiyerleri-icin-e-sinav-denemesi-yayimlandi/icerik/760")}
+                BookKey("MEB • Yayımlanan gerçek e-sınav sorularının bir kısmı",Icons.Rounded.OpenInNew,Modifier.fillMaxWidth()){open("https://odsgm.meb.gov.tr/www/meb-motorlu-tasit-surucu-kursiyerleri-e-sinavi-sorulari-yayimlandi/icerik/1085")}
                 BookKey("MEB güncel deneme duyurusu",Icons.Rounded.OpenInNew,Modifier.fillMaxWidth()){open("https://odsgm.meb.gov.tr/www/motorlu-tasit-surucu-kursiyerlerine-yonelik-hazirlanan-e-sinav-ornek-sorulari-ve-deneme-uygulamasi-erisime-acildi/icerik/1547")}
+                Text("Dış MEB ekranındaki sonuçlar buraya otomatik aktarılmaz. HayBook'ta yalnız kendi yerel deneme sonuçların saklanır.",color=muted,fontSize=11.sp)
             }
             4->{
                 val videos=listOf(DrivingSource("MEB • B sınıfı direksiyon uygulaması","https://ookgm.meb.gov.tr/video/k_B_sinifi_yeni.mp4","Eğitim videosu"),DrivingSource("MEB • Motosiklet uygulaması","https://ookgm.meb.gov.tr/video/motor_b.mp4","Eğitim videosu"),DrivingSource("MEB • Römorklu araç uygulaması","https://ookgm.meb.gov.tr/video/R%C3%B6morklu_Araclar_Sinav_Yapimi_rev2_b.mp4","Eğitim videosu"))

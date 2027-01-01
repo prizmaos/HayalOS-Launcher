@@ -12,6 +12,12 @@ class HayBookRightsAndConfirmedSeriesTest{
         assertTrue(HayBookCatalogRights.wikiAllowed("Falaka","Falaka",0,setOf("Kategori:KM-Türkiye"),false))
         assertFalse(HayBookCatalogRights.wikiAllowed("Falaka","Falaka",0,setOf("Kategori:Lisans şablonu olmayan çeviriler","Kategori:KM-Türkiye"),false))
         assertFalse(HayBookCatalogRights.wikiAllowed("Falaka","Falaka",0,setOf("Kategori:KM-ABD"),false))
+        val current="Kategori:Türkiye'de yayımlanan kamu malı eserler"
+        assertTrue(HayBookCatalogRights.wikiAllowed("Nutuk","Nutuk",0,setOf(current),false))
+        assertFalse(HayBookCatalogRights.wikiAllowed("Nutuk","Nutuk",0,setOf(current,"Kategori:Telif bilgisi bulunmayan maddeler"),false))
+        assertFalse(HayBookCatalogRights.wikiAllowed("Nutuk","Nutuk",0,setOf(current,"Kategori:Kaynaksız metinler"),false))
+        assertFalse(HayBookCatalogRights.wikiAllowed("Nutuk","Nutuk",0,setOf("Kategori:Türkiye'de yayımı serbest eserler"),false))
+        assertFalse(HayBookCatalogRights.wikiAllowed("Nutuk","Başka eser",0,setOf(current),false))
     }
     @Test fun confirmedSeriesOnlyExact(){
         val good=HayBookCatalog(47,"Anne of Avonlea","Lucy Maud Montgomery","Çocuk ve masal","en")
