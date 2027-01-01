@@ -64,46 +64,75 @@ internal object HayTvDriveRecording {
     private fun retryableHttp(code:Int)=code==408||code==429||code in 500..599
     private fun request(url:String,access:String)=Request.Builder().url(url).header("Authorization","Bearer "+access)
     private fun escaped(value:String)=value.replace("\\","\\\\").replace("'","\\'")
-    @Synchronized private fun folder(access:String,parent:String,name:String):String{
-        val q="'"+escaped(parent)+"' in parents and name = '"+escaped(name)+"' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"
-        val url="https://www.googleapis.com/drive/v3/files".toHttpUrl().newBuilder()
-            .addQueryParameter("q",q).addQueryParameter("fields","files(id)").addQueryParameter("pageSize","100").build()
-        client.newCall(Request.Builder().url(url).header("Authorization","Bearer "+access).build()).execute().use{response->
-            if(response.code==401)throw DriveUnauthorized()
-            if(retryableHttp(response.code))throw IOException("Drive klasör sorgusu geçici olarak başarısız.")
-            check(response.isSuccessful){"Drive klasörü sorgulanamadı ("+response.code+")."}
-            val files=JSONObject(response.body?.string().orEmpty()).optJSONArray("files")
-            val existing=files?.optJSONObject(0)?.optString("id").orEmpty()
-            if(existing.isNotBlank())return existing
+    private fun listNamed(access:String,parent:String,name:String):List<HayTvDriveLookupPolicy.Entry>{
+        val q="'"+escaped(parent)+"' in parents and name = '"+escaped(name)+"' and trashed = false"
+        return HayTvDriveLookupPolicy.collect { pageToken ->
+            val url="https://www.googleapis.com/drive/v3/files".toHttpUrl().newBuilder()
+                .addQueryParameter("q",q).addQueryParameter("spaces","drive")
+                .addQueryParameter("fields","nextPageToken,incompleteSearch,files(id,mimeType,size,md5Checksum)")
+                .addQueryParameter("pageSize",HayTvDriveLookupPolicy.PAGE_SIZE.toString()).apply{
+                    if(pageToken!=null)addQueryParameter("pageToken",pageToken)
+                }.build()
+            client.newCall(Request.Builder().url(url).header("Authorization","Bearer "+access).build()).execute().use{response->
+                if(response.code==401)throw DriveUnauthorized()
+                if(retryableHttp(response.code))throw IOException("Drive hedef sorgusu geçici olarak başarısız.")
+                if(!response.isSuccessful)throw HayTvDriveLookupPolicy.DestinationException("Drive hedef sorgusu başarısız (HTTP ${response.code}).")
+                val body=response.body?:throw HayTvDriveLookupPolicy.DestinationException("Drive hedef yanıtı boş.")
+                val limit=512*1024
+                if(body.contentLength()>limit)throw HayTvDriveLookupPolicy.DestinationException("Drive hedef yanıtı çok büyük.")
+                val out=java.io.ByteArrayOutputStream()
+                val buffer=ByteArray(8192)
+                body.byteStream().use{input->
+                    while(true){
+                        val n=input.read(buffer,0,minOf(buffer.size,limit-out.size()+1))
+                        if(n<0)break
+                        if(n==0||out.size()+n>limit)throw HayTvDriveLookupPolicy.DestinationException("Drive hedef yanıtı çok büyük.")
+                        out.write(buffer,0,n)
+                    }
+                }
+                try{
+                    val result=JSONObject(out.toString("UTF-8"))
+                    if(!result.has("files")&&!result.has("incompleteSearch")&&!result.has("nextPageToken"))
+                        throw HayTvDriveLookupPolicy.DestinationException("Drive hedef yanıtı doğrulanamadı.")
+                    val files=if(result.has("files"))result.getJSONArray("files") else org.json.JSONArray()
+                    val entries=(0 until files.length()).map{index->
+                        val file=files.getJSONObject(index)
+                        HayTvDriveLookupPolicy.Entry(file.getString("id"),
+                            file.optString("mimeType").takeIf{it.isNotBlank()},
+                            file.optString("size").toLongOrNull(),
+                            file.optString("md5Checksum").takeIf{it.isNotBlank()})
+                    }
+                    HayTvDriveLookupPolicy.Page(entries,
+                        if(result.has("nextPageToken"))result.getString("nextPageToken").takeIf{it.isNotEmpty()} else null,
+                        if(result.has("incompleteSearch"))result.getBoolean("incompleteSearch") else false)
+                }catch(_:org.json.JSONException){
+                    throw HayTvDriveLookupPolicy.DestinationException("Drive hedef yanıtı doğrulanamadı.")
+                }
+            }
         }
-        val metadata=JSONObject().put("name",name).put("mimeType","application/vnd.google-apps.folder").put("parents",org.json.JSONArray().put(parent))
+    }
+    @Synchronized private fun folder(access:String,parent:String,name:String):String{
+        HayTvDriveLookupPolicy.existingFolder(listNamed(access,parent,name))?.let{return it}
+        val metadata=JSONObject().put("name",name).put("mimeType",HayTvDriveLookupPolicy.FOLDER_MIME).put("parents",org.json.JSONArray().put(parent))
         return client.newCall(request("https://www.googleapis.com/drive/v3/files?fields=id",access).post(metadata.toString().toRequestBody(jsonType)).build()).execute().use{response->
             if(response.code==401)throw DriveUnauthorized()
             if(retryableHttp(response.code))throw IOException("Drive klasörü geçici olarak oluşturulamadı.")
-            check(response.isSuccessful){"Drive klasörü oluşturulamadı ("+response.code+")."}
-            JSONObject(response.body?.string().orEmpty()).getString("id")
+            if(!response.isSuccessful)throw HayTvDriveLookupPolicy.DestinationException("Drive klasörü oluşturulamadı (HTTP ${response.code}).")
+            val id=JSONObject(response.body?.string().orEmpty()).getString("id")
+            if(!HayTvDriveLookupPolicy.validId(id))throw HayTvDriveLookupPolicy.DestinationException("Drive klasör kimliği doğrulanamadı.")
+            id
         }
     }
-    private fun digest(file:File):String {
+    private suspend fun digest(file:File):String {
         val md=MessageDigest.getInstance("MD5")
         file.inputStream().use{input->
             val buffer=ByteArray(128*1024)
-            while(true){val n=input.read(buffer);if(n<0)break;md.update(buffer,0,n)}
+            while(true){coroutineContext.ensureActive();val n=input.read(buffer);if(n<0)break;md.update(buffer,0,n)}
         }
         return md.digest().joinToString(""){"%02x".format(it.toInt() and 255)}
     }
-    private fun alreadyUploaded(access:String,parent:String,file:File,md5:String):Boolean{
-        val query="'"+escaped(parent)+"' in parents and name = '"+escaped(file.name)+"' and trashed = false"
-        val url="https://www.googleapis.com/drive/v3/files".toHttpUrl().newBuilder().addQueryParameter("q",query)
-            .addQueryParameter("fields","files(id,size,md5Checksum)").addQueryParameter("pageSize","100").build()
-        return client.newCall(Request.Builder().url(url).header("Authorization","Bearer "+access).build()).execute().use{r->
-            if(r.code==401)throw DriveUnauthorized()
-            if(retryableHttp(r.code))throw IOException("Drive geçici olarak erişilemiyor.")
-            check(r.isSuccessful){"Drive dosya kontrolü başarısız ("+r.code+")."}
-            val files=JSONObject(r.body?.string().orEmpty()).optJSONArray("files")?:return@use false
-            (0 until files.length()).any{index->files.optJSONObject(index)?.let{it.optLong("size")==file.length()&&it.optString("md5Checksum").equals(md5,true)}==true}
-        }
-    }
+    private fun alreadyUploaded(access:String,parent:String,file:File,md5:String):Boolean=
+        HayTvDriveLookupPolicy.alreadyUploaded(listNamed(access,parent,file.name),file.length(),md5)
     private data class UploadProgress(val code:Int,val range:String?,val body:String)
     private fun putChunk(url:HttpUrl,access:String,bytes:ByteArray,mime:String,range:String?):UploadProgress{
         val builder=Request.Builder().url(url).header("Authorization","Bearer "+access)
@@ -386,6 +415,9 @@ class HayTvDriveUploadWorker(ctx:Context,params:WorkerParameters):CoroutineWorke
             Result.success()
         }catch(cancel:CancellationException){
             HayTvDriveRecording.status(ctx,recordId,"Aktarım kesildi; yerel kayıt korundu.");throw cancel
+        }catch(conflict:HayTvDriveLookupPolicy.DestinationException){
+            HayTvDriveRecording.status(ctx,recordId,conflict.userMessage+" Yerel kayıt korundu.")
+            Result.failure()
         }catch(io:IOException){
             val retry=runAttemptCount<3
             HayTvDriveRecording.status(ctx,recordId,if(retry)"Ağ veya hedef hatası; yeniden denenecek." else "Aktarım başarısız; Kayıtlarım'dan yeniden dene.")

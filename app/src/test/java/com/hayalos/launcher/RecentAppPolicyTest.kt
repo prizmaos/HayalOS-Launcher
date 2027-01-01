@@ -83,4 +83,25 @@ class RecentAppPolicyTest {
         assertTrue(p.canAutoStop(active,true,mapOf(pkg to setOf(42)),pkg))
         assertFalse(p.canAutoStop(AppRuntimeEvidence.NOT_STOPPED_UNCONFIRMED,true,mapOf(pkg to setOf(42)),pkg))
     }
+
+    @Test fun completeProcessSnapshotNormalizesPrivateProcessNameAndRejectsTruncation(){
+        val p=RecentAppPolicy
+        val complete=" PID UID NAME\n101 10020 com.demo.app:worker\n102 10020 com.demo.app\n"
+        val normalized=p.normalizeProcessSnapshot(complete.reader().buffered())
+        assertEquals("PID UID NAME\n101 10020 com.demo.app\n102 10020 com.demo.app\n",normalized)
+        assertEquals(mapOf("com.demo.app" to setOf(101,102)),p.verifiedProcessSnapshot(normalized!!){10020})
+        val prefix="PID UID NAME\n"
+        val rows=(1..4096).joinToString(""){"$it 1 x\n"}
+        assertNotNull(p.normalizeProcessSnapshot((prefix+rows).reader().buffered()))
+        assertNull(p.normalizeProcessSnapshot((prefix+rows+"4097 1 x\n").reader().buffered()))
+        val longName="com.example."+"a".repeat(150)
+        val tooBig=(1..1000).joinToString(""){"$it 10020 $longName\n"}
+        assertNull(p.normalizeProcessSnapshot((prefix+tooBig).reader().buffered()))
+        assertNull(p.verifiedProcessSnapshot(prefix+(1..4097).joinToString(""){"$it 1 x\n"}){1})
+    }
+
+    @Test fun conflictingPidOwnershipIsUnverifiedRatherThanStoppable(){
+        val raw="PID UID NAME\n42 10020 com.demo.app\n42 10020 com.demo.other\n"
+        assertNull(RecentAppPolicy.verifiedProcessSnapshot(raw){10020})
+    }
 }
