@@ -1,6 +1,6 @@
-# HayCast PWA (ilk istemci katmanı)
+# HayCast PWA — v114 kaynak paketi
 
-Bu klasör, HayCast için telefon/tablet/masaüstü uyumlu web istemcisinin başlangıç uygulamasıdır.
+Bu klasör HayCast telefon, tablet ve masaüstü web istemcisidir. PWA HTML ve service worker sürümü v114; Android içindeki dört asset ve röle Worker içine gömülü kopyalar byte eşitliği ile denetlenir. Bu kaynak sürümü canlı dağıtım veya fiziksel cihaz kabulü değildir.
 
 ## Şu an çalışan istemci akışları
 
@@ -18,14 +18,14 @@ Bu statik istemci tek başına yeni bir bağlantı protokolü oluşturmaz. Mevcu
 
 PWA service worker ve kurulum deneyimi güvenli bağlam (HTTPS veya localhost) gerektirir. TV'nin mevcut HTTP sunucusu bu koşulu sağlamaz. Üretim dağıtımında TLS sonlandıran güvenli bir sunucu/ters proxy veya kimliği doğrulanmış relay gerekir. Yerel TV portunu internete doğrudan açmayın.
 
-## Henüz Android/TV tarafında eklenmesi gerekenler
+## Android/TV tarafındaki kaynak desteği ve doğrulama sınırları
 
-- Bluetooth LE GATT sunucusu ve Bluetooth Classic HID/komut köprüsü; web arayüzündeki bağlantı kartı bunları varmış gibi göstermez.
-- İnternet relay: cihaz kaydı, kısa ömürlü oturum, uçtan uca kimlik doğrulama, erişim iptali, rate limit ve TLS.
-- Gerçek ekran kaydı için Android MediaProjection izin akışı, foreground service, görünür kayıt bildirimi ve kayıt dosyası yönetimi.
-- Mikrofon ve Android 10+ desteklenen dahili ses yakalama izinleri; DRM/secure window kısıtlarına uyum.
-- Uygulama başlatma/kapatma ve uygulama kataloğu için TV tarafı izinli API'ler.
-- PWA'nın Android TV sunucusuna aynı-origin güvenli şekilde paketlenmesi ve cihazlarda test edilmesi.
+- Android BLE GATT köprüsü kaynakta mevcut; TV donanımı ve güvenli bağlamda Web Bluetooth desteği gerekir. Bluetooth Classic HID desteği garanti edilmez.
+- HTTPS relay kaynakta mevcut; kısa ömürlü eşleştirme, ayrı cihaz izinleri, iptal ve TLS. Canlı v114 dağıtımı doğrulanmadı.
+- MediaProjection ekran kaydı/aktarım akışı, foreground service ve kayıt durumu kaynakta mevcut; Android oturum onayı, DRM/secure window ve cihaz politikası geçerlidir.
+- Mikrofon ve Android 10+ desteklenen dahili ses yakalama, ilgili Android izinlerine ve uygulama politikasına bağlıdır.
+- Uygulama kataloğu ve başlatma ile ilgili izinli TV API'leri mevcut; Android sisteminin diğer uygulamaları durdurma kısıtları devam eder.
+- Paketli Android asset/LAN HTTP ve HTTPS relay farklı çalışma ortamlarıdır; fiziksel TV ve telefonla bağlantı/kurulum kabulü bekliyor.
 
 ## Yerel geliştirme
 
@@ -34,9 +34,9 @@ Bu klasörü HTTPS statik barındırmada yayınlayabilirsiniz. Ancak mevcut TV H
 
 ## GitHub üzerinden ayrı PWA indirme
 
-[**HayCast PWA ZIP dosyasını indir**](https://github.com/yataypak/HayalOS-Launcher/releases/download/latest-pwa/HayCast-PWA-latest.zip)
+[**HayCast PWA ZIP dosyasını indir**](https://github.com/prizmaos/HayalOS-Launcher/releases/download/latest-pwa/HayCast-PWA-latest.zip)
 
-ZIP paketi PWA'nın HTML, manifest, service worker, simge ve kurulum notlarını içerir. Bu paket Android APK değildir. PWA olarak kurulabilmesi için HTTPS üzerinden yayınlanması gerekir; ayrıca TV API'siyle eşleştirme için HayCast'in güvenli aynı-origin/relay yapılandırması gerekir. Kaynak kodunu doğrudan GitHub'dan incelemek için [haycast-pwa klasörünü aç](https://github.com/yataypak/HayalOS-Launcher/tree/main/haycast-pwa).
+Bu kaynak deposunun yayın bağlantısı için depo yetkisi gerekebilir; PWA paketi üretildiğinde erişilebilir olur. ZIP paketi PWA'nın HTML, manifest, service worker, simge ve kurulum notlarını içerir. Bu paket Android APK değildir. PWA olarak kurulabilmesi için HTTPS üzerinden yayınlanması gerekir; ayrıca TV API'siyle eşleştirme için HayCast'in güvenli aynı-origin/relay yapılandırması gerekir. Kaynak kodunu doğrudan GitHub'dan incelemek için [haycast-pwa klasörünü aç](https://github.com/prizmaos/HayalOS-Launcher/tree/main/haycast-pwa).
 
-### TV bildirim özeti (PWA v82)
+### TV bildirim özeti (v82’den beri)
 TV’deki cihaz izinlerinden **Bildirim özeti · yalnızca sayı** seçilirse, PWA yan menüsündeki **TV bildirim özeti** ekranı açıkken okunmamış ve toplam sayı güncellenir. Android bildirim erişimi verilmiş ve servis bağlı olmalıdır. İçerik, uygulama adı, mesaj veya kodlar aktarılmaz; arka plan push bildirimi yoktur. Kapatma, cihaz izni iptali veya bağlantı kesilmesi özeti temizler.
