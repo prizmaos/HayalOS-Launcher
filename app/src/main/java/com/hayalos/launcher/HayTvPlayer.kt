@@ -1204,6 +1204,7 @@ private fun HayTvPlayerSession.PlayerContent(
             prefs.getString(HayTvReadyStreamPolicy.preferenceKey(entryPlaybackKey), null), System.currentTimeMillis(),
             prefs.getString(HayTvReadyStreamPolicy.failureKey(entryPlaybackKey), null),
             preferCatalogOrder = preferReadyTvCatalogOrder)
+        else if (readyDirectoryEntry) HayTvReadyStreamPolicy.clean(urls)
         else urls
     }
     var alternateIndex by remember(entryPlaybackKey, playbackUrls) { mutableIntStateOf(0) }

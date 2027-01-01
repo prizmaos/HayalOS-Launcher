@@ -798,6 +798,7 @@ class LauncherRegressionGuards(unittest.TestCase):
         self.assertIn("HayTvReadyStreamPolicy.failureRecord(providerPlaybackUrl", player)
         self.assertIn("HayTvReadyStreamPolicy.clearFailureForSuccess", player)
         self.assertIn("HayTvReadyStreamPolicy.renderedSuccess", player)
+        self.assertIn("else if (readyDirectoryEntry) HayTvReadyStreamPolicy.clean(urls)", player)
         self.assertNotIn(".remove(HayTvReadyStreamPolicy.failureKey(entryPlaybackKey))", player)
         self.assertIn("now - lastPositionChange >= 25_000L", player)
         exam = source("HayBookExamPage.kt")
