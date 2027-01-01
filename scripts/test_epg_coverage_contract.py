@@ -47,3 +47,7 @@ class CoverageContract(TestCase):
         self.assertIn('var current by remember(sourceId,entries,programs,lockedKeys,manualTargets)',policy)
         self.assertIn('LaunchedEffect(sourceId,entries,programs,lockedKeys,manualTargets)',policy)
         self.assertIn('HayTvEpgCoveragePolicy.current(sourceId,entries,programs,lockedKeys,System.currentTimeMillis(),manualTargets)',policy)
+        player=(root/'app/src/main/java/com/hayalos/launcher/HayTvPlayer.kt').read_text()
+        self.assertEqual(player.count('val exact = listOf(entry.epgId, entry.id).filter { it.isNotBlank() }.distinct().flatMap { epgIndex[it.trim().lowercase(Locale.ROOT)].orEmpty() }'),2)
+        self.assertEqual(player.count('else if (exact.isNotEmpty()) exact else epgNameIndex['),2)
+        self.assertIn('listOf(key(entry.id),key(entry.epgId))',policy)
