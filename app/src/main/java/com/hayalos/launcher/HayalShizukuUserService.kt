@@ -76,21 +76,7 @@ class HayalShizukuUserService : IHayalShizukuUserService.Stub() {
         val process=runCatching { ProcessBuilder("/system/bin/ps","-A","-o","PID,UID,NAME").redirectError(File("/dev/null")).start() }.getOrNull()?:return ""
         val read=FutureTask<String>{
             process.inputStream.bufferedReader().use{reader->
-                val header=reader.readLine()?.trim().orEmpty()
-                if(header.split(Regex("\\s+")) != listOf("PID","UID","NAME"))return@FutureTask ""
-                val out=StringBuilder("PID UID NAME\n")
-                var numericRows=0
-                repeat(4096){
-                    val line=reader.readLine()?:return@FutureTask if(numericRows>0)out.toString() else ""
-                    val fields=line.trim().split(Regex("\\s+"),limit=3)
-                    if(fields.size==3&&fields[0].toIntOrNull()?.let{it>0}==true&&fields[1].toIntOrNull()?.let{it>=0}==true){
-                        numericRows++
-                        val name=fields[2].substringBefore(':')
-                        if(ShizukuCommandPolicy.acceptsPackageName(name)&&out.length<100000)
-                            out.append(fields[0]).append(' ').append(fields[1]).append(' ').append(name).append('\n')
-                    }
-                }
-                if(numericRows>0)out.toString() else ""
+                RecentAppPolicy.normalizeProcessSnapshot(reader).orEmpty()
             }
         }
         Thread(read,"hayalos-process-snapshot").apply{isDaemon=true;start()}

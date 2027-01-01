@@ -35,24 +35,57 @@ internal object HayTvReadyStreamPolicy {
     fun preferenceKey(entryKey: String) = "ready_stream_" + digest(entryKey)
     fun successRecord(url: String, now: Long) = "$now:" + digest(url)
     fun failureKey(entryKey: String) = "ready_stream_failed_" + digest(entryKey)
-    fun failureRecord(url: String, now: Long) = "$now:" + digest(url)
+
+    // Preserve independent short cooldowns. A single legacy "timestamp:hash"
+    // preference is a valid one-element list; no user data migration is needed.
+    private const val MAX_FAILURES = 8
+    private val recordPattern = Regex("^(\\d{1,19}):([a-f0-9]{64})$")
+    private data class Failure(val at: Long, val hash: String) {
+        fun encode() = "$at:$hash"
+    }
+
+    private fun recentFailures(raw: String?, now: Long): List<Failure> {
+        if (now < 0 || raw.isNullOrEmpty() || raw.length > MAX_FAILURES * 85) return emptyList()
+        return raw.split(';').mapNotNull { value ->
+            val match = recordPattern.matchEntire(value) ?: return@mapNotNull null
+            val at = match.groupValues[1].toLongOrNull() ?: return@mapNotNull null
+            if (at > now || now - at > FAILURE_TTL_MS) null
+            else Failure(at, match.groupValues[2])
+        }.sortedByDescending { it.at }.distinctBy { it.hash }.take(MAX_FAILURES)
+    }
+
+    fun failureRecord(url: String, now: Long, existing: String? = null): String {
+        val recent = recentFailures(existing, now)
+        if (now < 0 || !isUsableUrl(url)) return recent.joinToString(";") { it.encode() }
+        val next = Failure(now, digest(url))
+        return (listOf(next) + recent.filterNot { it.hash == next.hash }).take(MAX_FAILURES)
+            .joinToString(";") { it.encode() }
+    }
+
+    /** A recovered alternative does not prove that a different failed link recovered. */
+    fun clearFailureForSuccess(existing: String?, url: String, now: Long): String? =
+        recentFailures(existing, now).filterNot { it.hash == digest(url) }.joinToString(";") { it.encode() }.ifEmpty { null }
+
+    /** TV success requires actual rendered video; radio can legitimately be audio-only. */
+    fun renderedSuccess(isRadio: Boolean, firstFrameMs: Long, width: Int, height: Int): Boolean =
+        isRadio || (firstFrameMs >= 0 && width > 0 && height > 0)
 
     /** Reuse only a still-present URL that actually played, and forget old observations. */
     fun order(urls: List<String>, success: String?, now: Long, failure: String? = null, preferCatalogOrder: Boolean = false): List<String> {
         val clean = clean(urls)
-        fun match(record: String?, ttl: Long): String? {
-            val at = record?.substringBefore(':')?.toLongOrNull() ?: return null
-            if (at < 0 || at > now || now - at > ttl) return null
-            val hash = record.substringAfter(':')
-            return clean.firstOrNull { digest(it) == hash }
+        val preferred = if (preferCatalogOrder || now < 0) null else success?.let { value ->
+            val match = recordPattern.matchEntire(value)
+            val at = match?.groupValues?.get(1)?.toLongOrNull()
+            if (match == null || at == null || at > now || now - at > SUCCESS_TTL_MS) null
+            else clean.firstOrNull { digest(it) == match.groupValues[2] }
         }
+        val failed = recentFailures(failure, now).map { it.hash }.toSet()
+        val ranked = listOfNotNull(preferred) + clean.filterNot { it == preferred }
         // An explicit high-quality preference tries the publisher-directory's
         // existing order first (a hint, not a measured resolution guarantee).
-        // A recent playback failure still defers that URL, never removing it.
-        val preferred = if (preferCatalogOrder) null else match(success, SUCCESS_TTL_MS)
-        val failed = match(failure, FAILURE_TTL_MS)
-        val ranked = listOfNotNull(preferred) + clean.filterNot { it == preferred }
-        // Never discard the only usable provider URL; defer a recent failure instead.
-        return ranked.filterNot { it == failed } + ranked.filter { it == failed }
+        // All recently failed URLs remain available, but every healthy candidate
+        // is tried first, including when a different alternative recently played.
+        val (deferred, healthy) = ranked.partition { digest(it) in failed }
+        return healthy + deferred
     }
 }

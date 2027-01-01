@@ -8,7 +8,7 @@ HayCast uses a Cloudflare Worker with one Durable Object room per TV device. The
 - Origin: `https://haycast-relay.hayalos-relay.workers.dev`
 - Device endpoint: `/v1/{32-character-tv-device-id}/`
 - Health: `/health`
-- Current rollout: v72, 2026-12-24, source `9fb5e1d`, version `3c2f912a-0f07-41e5-9dbb-30bf4ded429c`, deployment `8b65c0b2-182e-4190-ba50-c0ea78e700e1`, 100% traffic (Cloudflare API verified; device verification pending).
+- Previously documented rollout: v72, 2026-12-24, source `9fb5e1d` (device verification pending). Current source is PWA v114; neither current live version nor v114 rollout is confirmed. The authorized Cloudflare account exposed no Worker scripts and could not find this Worker on 2027-01-01. No deployment was changed.
 
 The Android TV app generates a persistent 128-bit device ID and 256-bit secret. The secret is stored in Android encrypted preferences backed by Android Keystore. The TV connects to the Worker using WSS and opens a short-lived pairing code. A phone/tablet opens the HTTPS QR URL, requests pairing, and waits for explicit TV approval. Each approved device receives its own 256-bit token and independent scopes. Approved device records are restored from the Durable Object when the TV reconnects after an app restart; TV-side permission changes update only that device; revocation invalidates only that device.
 
@@ -38,7 +38,7 @@ The relay rejects unknown routes, unsupported methods, oversized request bodies,
 - A gamepad connected to the phone/tablet can use the browser Gamepad API to send mapped remote buttons. A gamepad connected directly to the TV remains subject to Android and individual game support.
 - MediaProjection recording, microphone capture and Android playback capture remain subject to Android runtime consent, app capture policy, DRM and secure-window restrictions.
 - BLE discovery still depends on compatible TV hardware and a browser supporting Web Bluetooth in a secure context.
-- The Cloudflare Worker deployment and source are updated through the connected account. Physical TV/phone interoperability, mobile-network failover, long-duration reconnects and large-file transfer still require real-device testing.
+- The source includes the Worker, not proof of deployment. Current deployment verification requires an authorized account for this Worker. Physical TV/phone interoperability, mobile-network failover, long-duration reconnects and large-file transfer still require real-device testing.
 
 ## Optional TURN relay for WebRTC
 
@@ -65,11 +65,17 @@ The paired-phone viewer offers four bitrate profiles for the TV-to-phone WebRTC 
 
 The selected profile is sent as a bounded signaling control message over the already-authenticated phone socket and the existing `screen` scope. The TV applies the bitrate and frame-rate limits to the active video sender; it does not change capture resolution. The viewer also reports received resolution, measured frame rate, estimated incoming bitrate and selected ICE-pair round-trip time when the browser exposes those WebRTC statistics. These values are diagnostics, not guaranteed network throughput. Profile changes require an active live stream. Physical-device and constrained-network testing is still required.
 
+## Verify a deployment (read-only)
+
+The public GET `/health` endpoint keeps the outer routing protocol at 3 for compatibility. New source also includes `roomProtocol: 4` and `pwaVersion: "114"` derived from the bundled service worker, with `Cache-Control: no-store`. The room health endpoint preserves its own protocol 4. A successful public response with only `protocol: 3` confirms reachability, not the deployed PWA version. No room identifier, pairing code, token, QR or account information is needed or returned.
+
+After a separately authorized deployment, compare public health's `pwaVersion` with the HTML and service worker versions in the exact source commit; then test pairing and actual commands with a real consented TV/phone. A matching public version does not prove physical pairing works. The existing source parity checker and relay health tests enforce these source contracts.
+
 ## Deploy
 
 From this folder, run `npx wrangler deploy` after authenticating Wrangler to the Cloudflare account. The Durable Object SQLite migration is declared in `wrangler.jsonc` for a fresh environment. Existing deployments must retain the already-applied migration rather than replaying it.
 
-### v75 kaynak uyumu (henüz canlı dağıtım doğrulanmadı)
+### Kaynak uyumu (v75’ten beri; güncel canlı dağıtım doğrulanmadı)
 TV bağlantı durumu ile oturum onayı ayrıdır. `/status` kumanda veya Player yetkisi ister; medya başlığı ve oynatma durumu yalnız Player yetkisiyle döner. PWA TV tema kimliğini takip edebilir veya telefondaki bağımsız görünümü kullanabilir. Eski röleye bağlı cihazlarda yeni durum alanları için Worker ve APK güncellemesi gerekir.
 
-PWA v82: `GET /notification-summary` ayrıca `notifications` cihaz izni ister. Sayılar yalnızca PWA özet ekranı açıkken alınır; bildirim içerikleri, uygulama adları ve resimleri iletilmez. Varsayılan kapalıdır; yeni APK ve Worker sürümü gereklidir.
+PWA v82’den beri: `GET /notification-summary` ayrıca `notifications` cihaz izni ister. Sayılar yalnızca PWA özet ekranı açıkken alınır; bildirim içerikleri, uygulama adları ve resimleri iletilmez. Varsayılan kapalıdır; yeni APK ve Worker sürümü gereklidir.

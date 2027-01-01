@@ -42,7 +42,9 @@ sw_text = (base / "sw.js").read_text(encoding="utf-8")
 sw_ver = re.search(r'CACHE\s*=\s*PREFIX\s*\+\s*"v(\d+)"', sw_text)
 pwa_ver = re.search(r"const pwaVersion='(\d+)'", html)
 assert sw_ver and pwa_ver and sw_ver.group(1) == pwa_ver.group(1), f"PWA version mismatch: sw={sw_ver and sw_ver.group(1)} html={pwa_ver and pwa_ver.group(1)}"
-print("Validated advanced preferences, local persistence and drawer bindings.")
+assert 'UI_SW.match(/const CACHE = PREFIX \\+ "v(\\d+)";/)' in worker, "Relay health version must be derived from the bundled service worker"
+assert 'relayHealth(ROUTER_PROTOCOL, request)' in worker and 'relayHealth(ROOM_PROTOCOL, request)' in worker
+print("Validated advanced preferences, local persistence, drawer bindings and relay health version.")
 
 # V8 groups, keyboard and Android section routes.
 for token in ('v8system','v8main','v8split','v8numbers','v8apps','v8input','v8media','v8tools','v8deck','v8lcd','v8SettingsTabs','v8LastCheck'):

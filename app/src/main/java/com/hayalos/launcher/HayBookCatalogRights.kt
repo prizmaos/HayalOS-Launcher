@@ -7,12 +7,15 @@ import java.net.URLEncoder
 
 /** Provider rights evidence is deliberately narrow, not worldwide legal clearance. */
 internal object HayBookCatalogRights {
-    private val wikiCategories=setOf("Kategori:KM-Türkiye","Kategori:KM-Türkiye-isimsiz","Kategori:KM-eski","Kategori:KM-serbest")
+    // Turkish Wikisource's current API exposes the expanded category name,
+    // not only the old template shorthand. Ambiguous or missing rights still fail closed.
+    private val wikiCategories=setOf("Kategori:KM-Türkiye","Kategori:KM-Türkiye-isimsiz","Kategori:KM-eski","Kategori:KM-serbest","Kategori:Türkiye'de yayımlanan kamu malı eserler")
+    private val uncertainWikiCategories=setOf("Kategori:Lisans şablonu olmayan çeviriler","Kategori:Telif bilgisi bulunmayan maddeler","Kategori:Kaynaksız metinler")
     fun gutenbergAllowed(id:Int,actualId:Int,copyright:Any?,languages:Set<String>,language:String,mimes:Set<String>):Boolean =
         id>0&&id==actualId&&copyright==false&&language in languages&&mimes.any{it=="text/plain"||it.startsWith("text/plain;")}
     fun wikiAllowed(requested:String,title:String,namespace:Int,categories:Set<String>,missing:Boolean):Boolean =
         !missing&&namespace==0&&requested.replace('_',' ').trim()==title&&categories.any{it in wikiCategories}&&
-            categories.none{it=="Kategori:Lisans şablonu olmayan çeviriler"}
+            categories.none{it in uncertainWikiCategories}
     private fun json(address:String):JSONObject {
         val connection=URL(address).openConnection() as HttpURLConnection
         connection.connectTimeout=10000;connection.readTimeout=12000;connection.instanceFollowRedirects=false

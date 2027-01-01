@@ -1198,12 +1198,13 @@ private fun HayTvPlayerSession.PlayerContent(
     val playableEntry = if (needsPortalResolution) resolvedPortalEntry else currentChannel
     val readyDirectoryEntry = playableEntry?.sourceId in setOf("hayalos-builtin-nexus-tr", "hayalos-builtin-radio-tr")
     val preferReadyTvCatalogOrder = playableEntry?.sourceId == "hayalos-builtin-nexus-tr" && highestVideoQuality
-    val playbackUrls = remember(entryPlaybackKey, playableEntry?.streamUrl, playableEntry?.alternateUrls, readyDirectoryEntry, preferReadyTvCatalogOrder) {
+    val playbackUrls = remember(entryPlaybackKey, playableEntry?.streamUrl, playableEntry?.alternateUrls, readyDirectoryEntry, preferReadyTvCatalogOrder, historyProfile) {
         val urls = (listOfNotNull(playableEntry?.streamUrl?.takeIf { it.isNotBlank() }) + if(historyProfile=="CHILD")emptyList()else playableEntry?.alternateUrls.orEmpty()).distinct()
-        if (readyDirectoryEntry) HayTvReadyStreamPolicy.order(urls,
+        if (readyDirectoryEntry && historyProfile=="MAIN") HayTvReadyStreamPolicy.order(urls,
             prefs.getString(HayTvReadyStreamPolicy.preferenceKey(entryPlaybackKey), null), System.currentTimeMillis(),
             prefs.getString(HayTvReadyStreamPolicy.failureKey(entryPlaybackKey), null),
             preferCatalogOrder = preferReadyTvCatalogOrder)
+        else if (readyDirectoryEntry) HayTvReadyStreamPolicy.clean(urls)
         else urls
     }
     var alternateIndex by remember(entryPlaybackKey, playbackUrls) { mutableIntStateOf(0) }
@@ -3647,9 +3648,15 @@ private fun HayTvPlayerSession.PlayerContent(
             !playerLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         if (reconnectJob?.isActive == true) return
         if (currentChannelForTracks.value?.sourceId?.startsWith("hayalos-builtin-") == true) {
-            if (readyDirectoryEntry && archiveSelection == null && !localTimeshiftEnabled && providerPlaybackUrl.isNotBlank()) {
-                prefs.edit().putString(HayTvReadyStreamPolicy.failureKey(entryPlaybackKey),
-                    HayTvReadyStreamPolicy.failureRecord(providerPlaybackUrl, System.currentTimeMillis())).apply()
+            if (readyDirectoryEntry && historyProfile=="MAIN" && canManageHayTvSources(context) &&
+                mayPlaySelectedEntry && archiveSelection == null && !localTimeshiftEnabled && !recordingActive &&
+                providerPlaybackUrl.isNotBlank() && activePlaybackUrl==providerPlaybackUrl &&
+                player.currentMediaItem?.mediaId==entryPlaybackKey &&
+                player.currentMediaItem?.localConfiguration?.uri?.toString()==providerPlaybackUrl &&
+                frameTracker.owns(player.currentMediaItem?.localConfiguration?.tag)) {
+                val failureKey=HayTvReadyStreamPolicy.failureKey(entryPlaybackKey)
+                prefs.edit().putString(failureKey,HayTvReadyStreamPolicy.failureRecord(providerPlaybackUrl,
+                    System.currentTimeMillis(),prefs.getString(failureKey,null))).apply()
             }
             if (latestAlternate.value()) return
         }
@@ -3769,7 +3776,7 @@ private fun HayTvPlayerSession.PlayerContent(
     val latestRecovery = rememberUpdatedState<() -> Unit> { recoverPlayback() }
     val latestReadyItem = rememberUpdatedState(currentChannel)
     val latestReadyPlaybackAllowed = rememberUpdatedState(mayPlaySelectedEntry)
-    LaunchedEffect(player, activePlaybackUrl, entryPlaybackKey) {
+    LaunchedEffect(player, activePlaybackUrl, entryPlaybackKey, frameTracker) {
         var bufferingSince = 0L
         var readySince = 0L
         val startedAt = android.os.SystemClock.elapsedRealtime()
@@ -3811,11 +3818,18 @@ private fun HayTvPlayerSession.PlayerContent(
                         if (initial == null) initialPosition = position
                         else if (position - initial >= 1_000L) {
                             if (firstProgressMs < 0L) firstProgressMs = now - startedAt
-                            if (!successRecorded && readyDirectoryEntry && activePlaybackUrl == providerPlaybackUrl &&
-                                archiveSelection == null && !localTimeshiftEnabled && !recordingActive && now - readySince >= 3_000L) {
+                            if (!successRecorded && readyDirectoryEntry && historyProfile=="MAIN" &&
+                                canManageHayTvSources(context) && mayPlaySelectedEntry && frameTracker.owns(item.localConfiguration?.tag) &&
+                                activePlaybackUrl == providerPlaybackUrl && archiveSelection == null && !localTimeshiftEnabled &&
+                                !recordingActive && now - readySince >= 3_000L &&
+                                HayTvReadyStreamPolicy.renderedSuccess(currentChannel?.let(::hayIsRadioEntry)==true,firstFrameMs,
+                                    player.videoSize.width,player.videoSize.height)) {
+                                val at=System.currentTimeMillis()
+                                val failureKey=HayTvReadyStreamPolicy.failureKey(entryPlaybackKey)
+                                val remaining=HayTvReadyStreamPolicy.clearFailureForSuccess(prefs.getString(failureKey,null),activePlaybackUrl,at)
                                 prefs.edit().putString(HayTvReadyStreamPolicy.preferenceKey(entryPlaybackKey),
-                                    HayTvReadyStreamPolicy.successRecord(activePlaybackUrl, System.currentTimeMillis()))
-                                    .remove(HayTvReadyStreamPolicy.failureKey(entryPlaybackKey)).apply()
+                                    HayTvReadyStreamPolicy.successRecord(activePlaybackUrl,at))
+                                    .apply { if(remaining==null)remove(failureKey) else putString(failureKey,remaining) }.apply()
                                 successRecorded = true
                             }
                         }
@@ -7777,7 +7791,13 @@ private fun HayTvPlayerSession.PlayerContent(
                     }
                     Text("Dinamik aralık sıkıştırması değildir. TV sistem sesi ve çoklu ekran ayrı çalışır; YouTube gömülü oynatıcı kendi kontrollerini de kullanabilir.",color=playerPanelMuted(),fontSize=10.sp)
                 }
-                HayPlayerSettingSwitch("En yüksek görüntü kalitesini tercih et","Otomatik seçimin üst kaliteye öncelik vermesi",highestVideoQuality){highestVideoQuality=it;prefs.edit().putBoolean("quality_highest",it).apply();player.trackSelectionParameters=player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).setMaxVideoSize(Int.MAX_VALUE,Int.MAX_VALUE).clearViewportSizeConstraints().setForceHighestSupportedBitrate(it).build()}
+                HayPlayerSettingSwitch("En yüksek görüntü kalitesini tercih et","Uyarlanabilir kalite yerine en yüksek desteklenen video bit hızını seçer; yavaş ağda takılabilir. 4K garantisi değildir.",highestVideoQuality){
+                    initialQuality.end()
+                    highestVideoQuality=it;prefs.edit().putBoolean("quality_highest",it).apply()
+                    player.trackSelectionParameters=player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                        .setMaxVideoSize(Int.MAX_VALUE,Int.MAX_VALUE).setMaxVideoBitrate(Int.MAX_VALUE).clearViewportSizeConstraints()
+                        .setForceLowestBitrate(false).setForceHighestSupportedBitrate(it).build()
+                }
                 Text("Ekran yenileme hızı",color=playerAccent(),fontWeight=FontWeight.Bold)
                 Text("Video FPS: ${refreshMatch.fps?.let{"%.2f".format(it)} ?: "—"} • Ekran: ${refreshMatch.actual?.hz?.let{"%.2f Hz".format(it)} ?: "—"} • Öneri: ${refreshMatch.candidate?.hz?.let{"%.2f Hz".format(it)} ?: "yok"}",color=playerPanelMuted(),fontSize=11.sp)
                 Text("Yalnız ana kullanıcı, destekli TV ve gerçek film/dizi FPS'si. Çözünürlük değişmez; mod isteği Android'e bağlıdır. Denemede ekran kısa süre karabilir.",color=playerPanelMuted(),fontSize=10.sp)

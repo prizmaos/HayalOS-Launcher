@@ -51,4 +51,43 @@ class HayTvReadyStreamPolicyTest {
         assertEquals(listOf(first), HayTvReadyStreamPolicy.order(listOf(first), success, now))
         assertFalse(success.contains(second))
     }
+    @Test fun successfulFallbackPreservesOtherFailedUrlsAndLegacyMigration() {
+        val high = "https://one.example.com/master.m3u8"
+        val mid = "https://two.example.com/second.m3u8"
+        val fallback = "https://three.example.com/live.m3u8"
+        val urls = listOf(high, mid, fallback)
+        val now = 1_000_000_000L
+        val legacy = HayTvReadyStreamPolicy.failureRecord(high, now)
+        val both = HayTvReadyStreamPolicy.failureRecord(mid, now + 1000, legacy)
+        val remaining = HayTvReadyStreamPolicy.clearFailureForSuccess(both, fallback, now + 2000)
+        assertEquals(listOf(fallback, high, mid), HayTvReadyStreamPolicy.order(urls,
+            HayTvReadyStreamPolicy.successRecord(fallback, now + 2000), now + 2000, remaining, preferCatalogOrder = true))
+        val recovered = HayTvReadyStreamPolicy.clearFailureForSuccess(remaining, high, now + 3000)
+        assertEquals(listOf(high, fallback, mid), HayTvReadyStreamPolicy.order(urls, null, now + 3000, recovered, preferCatalogOrder = true))
+        assertNull(HayTvReadyStreamPolicy.clearFailureForSuccess(recovered, mid, now + 4000))
+        assertEquals(urls, HayTvReadyStreamPolicy.order(urls, null,
+            now + HayTvReadyStreamPolicy.FAILURE_TTL_MS + 1001, remaining, preferCatalogOrder = true))
+        assertFalse(both.contains(high))
+        assertFalse(both.contains(mid))
+    }
+
+    @Test fun failureHistoryIsBoundedAndNeverRemovesTheLastCandidate() {
+        val urls = (0..9).map { "https://station$it.example.com/live.m3u8" }
+        val now = 1_000_000_000L
+        var history: String? = null
+        urls.forEachIndexed { index, url -> history = HayTvReadyStreamPolicy.failureRecord(url, now + index, history) }
+        assertEquals(8, history!!.split(';').size)
+        assertEquals(urls, HayTvReadyStreamPolicy.order(urls, null, now + 9, history, preferCatalogOrder = true))
+        assertEquals(listOf(urls.last()), HayTvReadyStreamPolicy.order(listOf(urls.last()), null, now + 9, history))
+        assertEquals(urls, HayTvReadyStreamPolicy.order(urls, null, now - 1, history, preferCatalogOrder = true))
+        assertEquals(urls, HayTvReadyStreamPolicy.order(urls, null, now + 9, "corrupt", preferCatalogOrder = true))
+    }
+
+    @Test fun tvProgressAloneIsNotAValidVideoSuccessObservation() {
+        assertFalse(HayTvReadyStreamPolicy.renderedSuccess(false, -1, 1920, 1080))
+        assertFalse(HayTvReadyStreamPolicy.renderedSuccess(false, 1000, 0, 0))
+        assertTrue(HayTvReadyStreamPolicy.renderedSuccess(false, 0, 1280, 720))
+        assertTrue(HayTvReadyStreamPolicy.renderedSuccess(true, -1, 0, 0))
+    }
+
 }
