@@ -1,0 +1,167 @@
+name: HayalOS combined audit candidate (no release)
+
+on:
+  push:
+    branches: ['lia/hayalos-combined-validation-20270101']
+    paths: ['.github/workflows/hayalos-combined-audit-candidate.yml']
+
+permissions:
+  contents: read
+
+env:
+  HAYALOS_GOOGLE_DRIVE_OAUTH_CLIENT_ID: ${{ vars.HAYALOS_GOOGLE_DRIVE_OAUTH_CLIENT_ID }}
+
+concurrency:
+  group: hayalos-combined-candidate-20270101
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    name: JVM and Android TV tests (candidate only)
+    if: github.repository == 'prizmaos/HayalOS-Launcher' && github.ref == 'refs/heads/lia/hayalos-combined-validation-20270101'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Prepare debug keystore if missing
+        run: bash scripts/ensure_debug_keystore.sh debug.keystore debug.keystore.base64
+      - name: JVM tests and instrumentation compilation
+        run: gradle --no-daemon --console=plain -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/debug.keystore" -Pandroid.injected.signing.store.password=android -Pandroid.injected.signing.key.alias=androiddebugkey -Pandroid.injected.signing.key.password=android testDebugUnitTest lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :ocrcomponent:assembleDebug :translationcomponent:assembleDebug :speechcomponent:assembleDebug :pdfcomponent:assembleDebug
+      - name: Test APK ve bileşen imzalarını eşleştir
+        shell: bash
+        run: |
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          certificate() {
+            "$signer" verify --print-certs "$1" | awk -F': ' '/certificate SHA-256 digest:/ {print tolower($NF)}' | sort -u
+          }
+          expected=$(certificate app/build/outputs/apk/debug/app-debug.apk)
+          [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
+          for module in translationcomponent ocrcomponent speechcomponent pdfcomponent; do
+            actual=$(certificate "$module/build/outputs/apk/debug/$module-debug.apk")
+            echo "$module: $actual"
+            test "$actual" = "$expected"
+          done
+      - name: Free disk space for Android emulator
+        run: |
+          df -h "$HOME"
+          # These preinstalled toolchains are not used by this Android/Gradle job.
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h "$HOME"
+          available_kb=$(df -Pk "$HOME" | awk 'NR==2 {print $4}')
+          if [ "$available_kb" -lt 10485760 ]; then
+            echo '::error::Android TV emulator requires at least 10 GiB free before installing the system image.'
+            exit 1
+          fi
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm
+      - name: Run all Android instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          cores: 4
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: |
+            adb install -r translationcomponent/build/outputs/apk/debug/translationcomponent-debug.apk
+            adb install -r ocrcomponent/build/outputs/apk/debug/ocrcomponent-debug.apk
+            adb install -r speechcomponent/build/outputs/apk/debug/speechcomponent-debug.apk
+            adb install -r pdfcomponent/build/outputs/apk/debug/pdfcomponent-debug.apk
+            gradle --no-daemon --console=plain -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/debug.keystore" -Pandroid.injected.signing.store.password=android -Pandroid.injected.signing.key.alias=androiddebugkey -Pandroid.injected.signing.key.password=android :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.optionalComponents=true
+      - name: Android testlerinde atlama olmadığını denetle
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          cases = [case for report in Path("app/build/outputs/androidTest-results/connected").rglob("TEST-*.xml")
+                   for case in ElementTree.parse(report).iter("testcase")]
+          assert cases and all(case.find("skipped") is None for case in cases), "Test sonucu eksik veya atlanmış"
+          print(f"{len(cases)} Android testi çalıştırıldı.")
+          PY
+      - name: Preserve test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HayalOS-test-reports-${{ github.run_number }}
+          path: |
+            app/build/reports/tests/
+            app/build/outputs/connected_android_test_additional_output/
+            !app/build/outputs/connected_android_test_additional_output/**/gallery/*-haybook.png
+            !app/build/outputs/connected_android_test_additional_output/**/gallery/*-haycast.png
+            !app/build/outputs/connected_android_test_additional_output/**/gallery/*-hayplayer.png
+            app/build/test-results/
+            app/build/reports/lint-results-*
+            app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/
+            updater/build/reports/lint-results-*
+            translationcomponent/build/reports/lint-results-*
+            ocrcomponent/build/reports/lint-results-*
+            speechcomponent/build/reports/lint-results-*
+            pdfcomponent/build/reports/lint-results-*
+            app/build/reports/androidTests/connected/
+            app/build/outputs/androidTest-results/connected/
+          if-no-files-found: ignore
+      - name: Preserve haybook theme screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HayalOS-haybook-theme-gallery-${{ github.run_number }}
+          path: app/build/outputs/connected_android_test_additional_output/**/gallery/*-haybook.png
+          if-no-files-found: ignore
+      - name: Preserve haycast theme screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HayalOS-haycast-theme-gallery-${{ github.run_number }}
+          path: app/build/outputs/connected_android_test_additional_output/**/gallery/*-haycast.png
+          if-no-files-found: ignore
+      - name: Preserve hayplayer theme screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HayalOS-hayplayer-theme-gallery-${{ github.run_number }}
+          path: app/build/outputs/connected_android_test_additional_output/**/gallery/*-hayplayer.png
+          if-no-files-found: ignore
+
+  pwa:
+    name: HayCast combined source and real browser checks (no deploy)
+    if: github.repository == 'prizmaos/HayalOS-Launcher' && github.ref == 'refs/heads/lia/hayalos-combined-validation-20270101'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Source and Node contracts
+        run: |
+          python3 scripts/check_launcher_regressions.py
+          python3 scripts/check_haycast_remote.py
+          python3 -m unittest discover -s scripts -p 'test_epg_coverage_contract.py'
+          python3 scripts/test_haybook_archive_recovery.py
+          python3 scripts/test_haybook_official_exam_sources.py
+          node --test scripts/test_haycast_*.mjs
+      - name: Existing three real Chromium tests
+        run: |
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
+          python3 scripts/test_haycast_browser.py
+          python3 scripts/test_haycast_portable_browser.py
+          python3 scripts/test_haycast_touchpad_browser.py
+
