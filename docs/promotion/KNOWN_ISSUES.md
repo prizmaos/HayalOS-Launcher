@@ -3,7 +3,7 @@
 - İmzalı Android 13 testinde film ve dizi fragmanları için YouTube 101/150 engeli görüldü. Gerçek oynatma doğrulanmadan kararlı yayın yapılmaz.
 - Bazı TV modelleri Home, Menü ve Geri tuşlarını işletim sisteminde yakalar. Fiziksel Mi Box, Mi Stick, Fire TV ve telefon doğrulamaları eksik.
 - Kanal ve radyo listelerinin ulaşılabilirliği, kalitesi ve yeniden sunum izinleri sağlayıcıya bağlıdır. Bağlantı kontrolü bir izin belgesi değildir.
-- Mobil tarayıcılarda ekran aktarımı, mikrofon ve kurulum desteği değişir. HayCast v114 güncel PWA/Android asset/Worker kaynak sürümüdür. Önceki belgelenmiş canlı dağıtım v72; güncel canlı Worker sürümü ve gerçek TV/telefon eşleştirme testi henüz doğrulanmadı.
+- Mobil tarayıcılarda ekran aktarımı, mikrofon ve kurulum desteği değişir. HayCast v115 güncel PWA/Android asset/Worker kaynak sürümüdür. Önceki belgelenmiş canlı dağıtım v72; güncel canlı Worker sürümü ve gerçek TV/telefon eşleştirme testi henüz doğrulanmadı.
 - Google Drive için Android OAuth istemcisi ve ilgili imza kaydı gerekir. PDF, OCR ve çeviri bileşenleri uygun sürüm ve mimari gerektirir.
 
 - Premium tasarımlar kaynak kodda; gerçek yeni tema ve HayBook/HayCast ekranlarının görsel karşılaştırması tamamlanmadı.
